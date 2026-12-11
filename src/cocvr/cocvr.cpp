@@ -61,6 +61,11 @@ static float g_vrFov = 75.0f;          // [VR] FovV: FOV vertical (graus) forcad
 static int g_basePitch = 0;            // [VR] BasePitch: 1 = o pitch do jogo (mouse) soma ao da cabeca; 0 = so o yaw do corpo vem do jogo
 static int g_headAim = 1;              // [VR] HeadAim: 1 = tambem grava fwd/up da camera (aim/codigo que le a camera segue a cabeca)
 static float g_lastFov = 55.0f;
+static int g_bodyYaw = 1;              // [VR] BodyYaw: 1 = o corpo do jogador (movimento/mira) segue o yaw da cabeca (quaternion em PlayerMovement+0xa0)
+static int g_bodySign = 1;             // [VR] BodySign: -1 inverte o sentido do yaw aplicado ao corpo (se andar for para o lado oposto)
+static bool g_bodyOk = false, g_calib = false; static float g_bodyHeading = 0, g_calibC = 0;   // heading (rad) da linha 0 da matriz do quaternion; c = heading da camera do jogo - heading do corpo
+static float g_bodyQ0[4];
+typedef void(__fastcall* RotUpd_t)(void* self, void* edx); static RotUpd_t o_RotUpd;   // 0x53f4d0: PlayerMovement rotation controller -> +0xa0
 static int g_headNode = 1;             // [VR] HeadNode: 1 = tambem gira a matriz de mundo do no da camera (bracos/arma seguem a cabeca)
 static void* g_pNode = nullptr; static float g_nodeOrig[16], g_nodePatched[16]; static bool g_nodePatchedValid = false;
 static vr::HeadPose g_usedPose{{0, 0, 0, 1}, {0, 0, 0}, false};   // pose usada no ultimo UpdateView
@@ -91,6 +96,35 @@ static void QRot(const float q[4], const float v[3], float o[3]) {
 }
 static bool WriteFloats(void* base, int off, const float* in, int n) {
     __try { memcpy((char*)base + off, in, n * sizeof(float)); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+
+static float Wrap(float a) { while (a > 3.14159265f) a -= 6.2831853f; while (a < -3.14159265f) a += 6.2831853f; return a; }
+// yaw relativo da cabeca (rad, CCW = esquerda) em relacao ao yaw de referencia
+static bool HeadRelYaw(float* out) {
+    vr::HeadPose h; if (!vr::GetHead(&h) || !h.valid) return false;
+    const float fz[3] = {0, 0, -1}; float hf[3]; QRot(h.q, fz, hf);
+    float a = -vr::RefYaw(); float x = hf[0] * std::cos(a) + hf[2] * std::sin(a), z = -hf[0] * std::sin(a) + hf[2] * std::cos(a);
+    *out = std::atan2(-x, -z); return true;
+}
+// Depois do controlador de rotacao do jogador: gira o quaternion (x,y,z,w) em +0xa0 pelo yaw da cabeca.
+// A matriz do quaternion (FUN_005381e0) fica em linhas = eixos locais no mundo; girar as linhas por D => q' = q (x) qz(-D).
+static void __fastcall H_RotUpd(void* self, void* edx) {
+    o_RotUpd(self, edx);
+    if (!g_bodyYaw || !g_headTrack || !vr::Active()) return;
+    float q[4]; if (!ReadFloats(self, 0xa0, q, 4)) return;
+    float n = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]); if (n < 0.5f || n > 1.5f) return;
+    g_bodyHeading = std::atan2(2 * (q[0] * q[1] - q[2] * q[3]), 1 - 2 * (q[1] * q[1] + q[2] * q[2])); g_bodyOk = true;
+    memcpy(g_bodyQ0, q, sizeof q);
+    if (!g_calib) return;                                  // calibracao feita no ApplyHead com a camera ainda nao alterada
+    float d; if (!HeadRelYaw(&d)) return; d *= (float)g_bodySign;
+    float zs = -std::sin(d * 0.5f), zc = std::cos(d * 0.5f);          // qz(-D) = (0,0,zs,zc)
+    float r[4];                                                        // q (x) qz : w = qw*zc - qz*zs ...
+    r[3] = q[3] * zc - q[2] * zs;
+    r[0] = q[3] * 0 + zc * q[0] + (q[1] * zs);          // v = qw*zv + zw*qv + qv x zv, zv=(0,0,zs)
+    r[1] = zc * q[1] - (q[0] * zs);
+    r[2] = q[3] * zs + zc * q[2];
+    WriteFloats(self, 0xa0, r, 4);
+    static unsigned k = 0; if ((k++ % 300) == 0) Log("Corpo: heading=%.1f c=%.1f D=%.1f q(%.3f %.3f %.3f %.3f)->(%.3f %.3f %.3f %.3f)", g_bodyHeading * 57.2958f, g_calibC * 57.2958f, d * 57.2958f, q[0], q[1], q[2], q[3], r[0], r[1], r[2], r[3]);
 }
 
 static void Basis(const float* f, const float* u, float B[9]) {   // colunas: f, r=f x u, u'=r x f
@@ -144,7 +178,10 @@ static void ApplyHead(void* cam, unsigned totalUpdates) {
     float u0[3]; if (!ReadFloats(cam, 0x04, pos, 3) || !ReadFloats(cam, 0x10, f0, 3) || !ReadFloats(cam, 0x28, u0, 3)) return;
     // base do corpo
     float right[3], fwd[3], up[3] = {0, 0, 1};
-    if (g_basePitch) { fwd[0] = f0[0]; fwd[1] = f0[1]; fwd[2] = f0[2]; }
+    bool useBody = g_bodyYaw && g_bodyOk;
+    if (useBody && !g_calib) { g_calibC = Wrap(std::atan2(f0[1], f0[0]) - g_bodyHeading); g_calib = true; Log("Calibracao do corpo: heading camera=%.1f corpo=%.1f c=%.1f graus", std::atan2(f0[1], f0[0]) * 57.2958f, g_bodyHeading * 57.2958f, g_calibC * 57.2958f); return; }
+    if (useBody && g_calib) { float Y = g_bodyHeading + g_calibC; fwd[0] = std::cos(Y); fwd[1] = std::sin(Y); fwd[2] = 0; g_bodyOk = false; }
+    else if (g_basePitch) { fwd[0] = f0[0]; fwd[1] = f0[1]; fwd[2] = f0[2]; }
     else { fwd[0] = f0[0]; fwd[1] = f0[1]; fwd[2] = 0; }
     if (!Norm(fwd)) return;
     Cross(fwd, up, right); if (!Norm(right)) return;
@@ -397,6 +434,7 @@ static bool PatchIat(const char* dll, const char* func, void* hook, void** orig)
 // ---------------------------------------------------------------- init
 struct Site { DWORD va; const BYTE* expect; int len; void* hook; void** orig; const char* name; };
 static const BYTE kSetProj[] = {0xf3,0x0f,0x10,0x44,0x24,0x04,0xf3,0x0f,0x10,0x4c,0x24,0x08,0x83,0xec,0x0c,0x56};
+static const BYTE kRotUpd[] = {0x57,0x8b,0xf9,0x83,0x7f,0x30,0x00,0x75,0x17,0x68,0xa8,0x04,0x00,0x00,0x68,0xa4};
 static const BYTE kUpdView[] = {0x83,0xec,0x7c,0x53,0x56,0x8b,0xf1,0x8b,0x8e,0x20,0x01,0x00,0x00,0x85,0xc9,0x57};
 
 static void Init(HMODULE self) {
@@ -413,6 +451,8 @@ static void Init(HMODULE self) {
     g_basePitch = (int)GetPrivateProfileIntA("VR", "BasePitch", 0, ini.c_str());
     g_headAim = (int)GetPrivateProfileIntA("VR", "HeadAim", 1, ini.c_str());
     g_headNode = (int)GetPrivateProfileIntA("VR", "HeadNode", 1, ini.c_str());
+    g_bodyYaw = (int)GetPrivateProfileIntA("VR", "BodyYaw", 1, ini.c_str());
+    g_bodySign = (int)GetPrivateProfileIntA("VR", "BodySign", 1, ini.c_str());
     Log("cocvr fase 1 | FovOverride=%d ExProbe=%d", g_fovOverride, g_exProbe);
     Log("VR=%d HeadTrack=%d FovV=%.0f BasePitch=%d HeadAim=%d", g_vr, g_headTrack, g_vrFov, g_basePitch, g_headAim);
 
@@ -420,6 +460,7 @@ static void Init(HMODULE self) {
     Site sites[] = {
         {0x4347c0, kSetProj, sizeof kSetProj, (void*)H_SetProj, (void**)&o_SetProj, "SetProjection"},
         {0x434ca0, kUpdView, sizeof kUpdView, (void*)H_UpdView, (void**)&o_UpdView, "UpdateView"},
+        {0x53f4d0, kRotUpd, sizeof kRotUpd, (void*)H_RotUpd, (void**)&o_RotUpd, "PlayerRotation"},
     };
     bool codeOk = true;
     for (auto& s : sites) if (memcmp((void*)s.va, s.expect, s.len)) { Log("Prologo de %s (0x%x) NAO confere: exe diferente do esperado, sem hooks de codigo", s.name, s.va); codeOk = false; }

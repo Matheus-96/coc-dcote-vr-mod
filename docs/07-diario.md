@@ -174,3 +174,8 @@ Traço de gameplay (3 frames idênticos): `SP UV → BS/ES[0 draws] → BS/ES[�
 
 ## 2026-12-11 — Fase 3 concluída
 **Teste (headset)**: rotação da cabeça perfeita; **F8 recentraliza (OK)**; com `HeadNode=1` os braços seguem a cabeça "mais ou menos" — sem arma não ficam visíveis, **reavaliar quando houver arma** (fase 5). Pendências herdadas: aim/interação seguirem a cabeça (`HeadAim`) não foi confirmado explicitamente; posição da cabeça (6DoF) só faz sentido com estéreo (fase 4); giro do corpo pelo stick direito (Touch, fase 5).
+
+## 2026-12-11 — Fase 3: head aim (movimento) — corpo segue o yaw da cabeça
+**Problema (usuário)**: ao girar a cabeça, o jogador continua andando na direção do corpo do jogo (o movimento lê o yaw do corpo, não a câmera).
+**RE**: `0x541e30` = `PlayerMovement::Update` (CoCPlayerMovement.cpp). Chama `0x53f4d0` (controlador de rotação; grava o **quaternion (x,y,z,w) em `this+0xa0`**), depois `0x541660` (posição), e converte o quaternion em matriz com `0x5381e0` (matriz D3D = `R(q)` sem transpor: **linhas = eixos locais no mundo**, linha 0 = frente). Matriz de mundo do nó da câmera: linha 0 = frente (log `Node ...`).
+**Implementado** (`BodyYaw=1`): hook em `0x53f4d0` (prólogo conferido): depois do original, `q' = q ⊗ qz(−D)` com `D` = yaw relativo da cabeça (CCW=esquerda); `ApplyHead` passa a usar como base de yaw da câmera o heading do corpo **antes** do patch (`atan2(m1,m0)` do quaternion + constante `c` calibrada no 1º frame, sem patch), para não somar duas vezes. `BodySign=-1` inverte o sentido se andar for para o lado oposto. Log: `Calibracao do corpo ...`, `Corpo: ...` a cada 300 frames. **Hipóteses a confirmar**: ordem x,y,z,w do quaternion; sentido de D; movimento realmente lê `+0xa0` depois do hook.
