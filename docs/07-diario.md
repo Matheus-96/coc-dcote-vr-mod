@@ -27,3 +27,23 @@ Entradas em ordem cronológica; a mais recente fica no final. Registre resultado
 - Backup dos originais antes de instalar: `C:\Users\User1\Dev\coc-vr-downloads\backup-originals\` (`CoCMainWin32.exe` SHA-1 `84ad7487…`, `CoCDCoTELauncher.exe` SHA-1 `b890a414…`). O patch também faz o próprio backup e restaura byte a byte ao desinstalar.
 - O que o patch faz (do readme dele): substitui o launcher; instala ASI loader + plugin `CoCHD.asi` em `Engine\`; marca o exe como Large Address Aware (**muda o SHA-1 do exe, só o bit do cabeçalho; os offsets de código não mudam**); fullscreen vira janela sem borda e o monitor fica em 60 Hz durante o jogo; trava 60 FPS; config em `Engine\scripts\CoCHD.ini`, log em `CoCHD.log` com `Log=1`.
 - Instalador aberto para o usuário clicar em instalar (GUI, sem modo silencioso).
+
+## 2026-12-11 — Fase 0 concluída: xrprobe com headset
+
+**Resultado (medido, Quest 2 via Virtual Desktop, GPU RX 9060 XT)**
+- Com o Streamer rodando e o Quest conectado, o Virtual Desktop **definiu sozinho o `ActiveRuntime`** (64-bit: `virtualdesktop-openxr.json`; WOW6432Node: `virtualdesktop-openxr-32.json`). Não foi preciso `XR_RUNTIME_JSON` nem mexer no registro.
+- Processo 32-bit criou sessão OpenXR + D3D11 e rodou o laço completo (estados 1→5, SYNCHRONIZED/VISIBLE/FOCUSED). Sistema: `Oculus Quest2`, tracking de orientação e posição.
+- Swapchain recomendado: **2112x2304 por olho**, formato 29 (`R8G8B8A8_UNORM_SRGB`). FOV por olho ≈ L −49° / R +45° / U +48° / D −50° (assimétrico).
+- Taxa: período médio previsto 14,78 ms (~68 Hz medido com frames sem render incluídos; o headset estava em 72 Hz por padrão). 120 Hz ainda não testado (`XR_FB_display_refresh_rate` está disponível).
+- Adaptador exigido pelo runtime: a RX 9060 XT.
+
+**Conclusão**: risco "OpenXR 32-bit no Virtual Desktop" **eliminado**. Rota de entrega de frames: OpenXR **no próprio processo do jogo** (D3D11 no lado OpenXR); falta provar a ponte D3D9→D3D11 (D3D9Ex com surface compartilhada, ou D3D9On12 não é necessário).
+
+**Pendente**: confirmar visualmente vermelho/azul no headset (pergunta ao usuário).
+
+## 2026-12-11 — Fase 1: plugin `src/cocvr` (cocvr.asi)
+
+- Hooks (MinHook v1.3.4): `SetProjection` `0x4347c0` e `UpdateView` `0x434ca0` por endereço com checagem dos 16 bytes do prólogo (só mexe se o exe confere; o exe com LAA tem o mesmo código); IAT de `Direct3DCreate9` → `IDirect3D9::CreateDevice` → `IDirect3DDevice9::Present`. Encadeia com os hooks equivalentes do patch HD.
+- `cocvr.ini`: `Log`, `FovOverride` (prova do gancho). Log em `Engine\scripts\cocvr.log`: por segundo, FPS de Present e, por câmera, updates/s, FOV, aspect, posição, forward.
+- Instalado com `scripts\deploy.bat` em `Engine\scripts\`. Build: `scripts\build.bat`.
+- **Ainda não executado dentro do jogo.** Próximo: usuário joga ~30 s e eu leio o `cocvr.log` para identificar a câmera do jogador.
