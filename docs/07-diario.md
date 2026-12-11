@@ -108,3 +108,16 @@ Plugin atualizado: `ExProbe` = 0 off / 2 textura compartilhada no device normal 
 - Thread OpenXR: laço `xrWaitFrame/BeginFrame/EndFrame` na taxa do display, camada **quad** (tela virtual) fixa no espaço LOCAL, posicionada à frente da cabeça (só yaw) no primeiro frame e recentrada com **F8**. Pede `RefreshRate` (120) via `xrRequestDisplayRefreshRateFB`.
 - Parâmetros no ini: `ScreenWidthCm`, `ScreenDistCm`, `StageState` (estado D3D12 do recurso desembrulhado; a spec não o define), `RefreshRate`.
 - **Ainda não testado com headset.**
+
+## 2026-12-11 — Fase 2: ponte D3D9On12 → OpenXR rodando com headset
+
+**Medido (log, Quest 2 via Virtual Desktop, ~50 s de jogo, `StageState=0`)**:
+- Sequência completa OK: runtime VDXR → adaptador RX 9060 XT (FL 0xc000) → sessão OpenXR D3D12 → `Direct3DCreate9On12` com nosso device/fila → sessão FOCUSED → tela virtual posicionada → frames copiados (`copiado=1` desde o frame 0). **Nenhum erro de Unwrap/Return, nenhum crash.**
+- Backbuffer do jogo: 1920x1080, D3DFMT 21 (X8R8G8B8), **MSAA 4x** (o `StretchRect` resolve para o estágio sem problema). Recurso D3D12 desembrulhado: DXGI 87 (`B8G8R8A8_UNORM`). Swapchain OpenXR: formato 91 (`B8G8R8A8_UNORM_SRGB`), 3 imagens. Formatos oferecidos pelo VDXR em D3D12: 29 91 28 87 93 88 10 40 20 45 55.
+- Jogo se manteve em **~60 Present/s** (cai a ~18/s só em carregamento).
+- Custo da ponte (síncrona): **1,0 a 6,8 ms por frame (média ≈ 3,5 ms)**, orçamento de 16,6 ms. A variação vem da espera de fence; dá para melhorar com ring de allocators/fences sem espera de CPU.
+- **Taxa de display: 13,9 ms = 72 Hz.** `XR_FB_display_refresh_rate` listou **só `72`** como suportada; o pedido de 120 não teve efeito. Logo, **120 Hz depende do app Virtual Desktop/Quest** (configuração do usuário), não do OpenXR.
+- Com 72 Hz e jogo a 60 fps a cadência é irregular (não múltiplo): precisa de 120 Hz (decisão Q13) ou 60 Hz.
+- `StageState=0` (COMMON) funcionou sem barreira para o recurso desembrulhado. Sem camada de debug D3D12 disponível, a correção do estado ainda não está verificada além de "não deu erro".
+
+**Pendente**: feedback visual do usuário (nitidez, cores, posição da tela, fluidez).
