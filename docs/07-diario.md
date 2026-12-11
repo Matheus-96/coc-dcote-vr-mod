@@ -47,3 +47,13 @@ Entradas em ordem cronológica; a mais recente fica no final. Registre resultado
 - `cocvr.ini`: `Log`, `FovOverride` (prova do gancho). Log em `Engine\scripts\cocvr.log`: por segundo, FPS de Present e, por câmera, updates/s, FOV, aspect, posição, forward.
 - Instalado com `scripts\deploy.bat` em `Engine\scripts\`. Build: `scripts\build.bat`.
 - **Ainda não executado dentro do jogo.** Próximo: usuário joga ~30 s e eu leio o `cocvr.log` para identificar a câmera do jogador.
+
+## 2026-12-11 — Fase 1: primeiro log do jogo (cocvr.log)
+
+**Medido** (GOG + patch HD 1.3 + cocvr, 1920x1080 janela, ~2 min no capítulo 1):
+- Plugin carrega; hooks `SetProjection`, `UpdateView`, IAT `Direct3DCreate9`, `CreateDevice`, `Present` todos OK; coexiste com o patch HD. Present a 60/s (cai a 20–25/s em carregamentos).
+- Só **2 câmeras** (`04550E64`, `0455317C`, endereços de heap desta execução) chamam `SetProjection`. FOV = **55°** (vertical), aspect 1,7778 (corrigido pelo Widescreen Fix).
+- `04550E64` chamou `SetProjection` **a cada frame** (1244 chamadas): é a candidata à câmera do jogador (FOV recalculado todo frame pelo `CoCPlayerFovManager`).
+- **`UpdateView` (`0x434ca0`) não disparou em gameplay** (0 updates/s; só 1 chamada isolada na outra câmera). Posição/forward em `+0x04/+0x10` ficaram zerados. Logo, **a matriz de view do jogador é escrita por outro caminho**; `0x434ca0` não serve como gancho de posição.
+
+**Próximo**: log estendido (matriz de view/projeção lidas via `+0x114`/`+0x110`, `node` em `+0x120`, `setProj/s`) para ver se a view muda ao andar/olhar e identificar o escritor. Aguardando nova rodada de jogo.

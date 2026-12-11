@@ -28,14 +28,14 @@ static void Log(const char* fmt, ...) {
 
 // ---------------------------------------------------------------- camera (HfeCamera)
 // Offsets: docs/01-alvo-e-engenharia-reversa.md
-struct CamStat { void* self; unsigned updates, projCalls, totalUpdates; };
+struct CamStat { void* self; unsigned updates, projCalls, totalUpdates, projSec; };
 static CamStat g_cams[64];
 static int g_camCount = 0;
 
 static CamStat* Stat(void* self) {
     for (int i = 0; i < g_camCount; ++i) if (g_cams[i].self == self) return &g_cams[i];
     if (g_camCount >= 64) return nullptr;
-    g_cams[g_camCount] = { self, 0, 0, 0 };
+    g_cams[g_camCount] = { self, 0, 0, 0, 0 };
     return &g_cams[g_camCount++];
 }
 static bool ReadFloats(const void* base, int off, float* out, int n) {
@@ -50,7 +50,7 @@ static SetProj_t o_SetProj; static UpdView_t o_UpdView;
 static void __fastcall H_SetProj(void* self, void* edx, float fov, float aspect) {
     EnterCriticalSection(&g_lock);
     CamStat* s = Stat(self);
-    if (s) { ++s->projCalls; if (s->projCalls <= 3) Log("SetProjection cam=%p fov=%.2f aspect=%.4f%s", self, fov, aspect, g_fovOverride > 0 ? " (override ativo)" : ""); }
+    if (s) { ++s->projCalls; ++s->projSec; if (s->projCalls <= 3) Log("SetProjection cam=%p fov=%.2f aspect=%.4f%s", self, fov, aspect, g_fovOverride > 0 ? " (override ativo)" : ""); }
     LeaveCriticalSection(&g_lock);
     if (g_fovOverride > 0) fov = (float)g_fovOverride;
     o_SetProj(self, edx, fov, aspect);
@@ -81,12 +81,21 @@ static HRESULT STDMETHODCALLTYPE H_Present(IDirect3DDevice9* dev, const RECT* a,
         Log("--- 1s: %u Present | cameras vistas: %d", g_frames, g_camCount);
         for (int i = 0; i < g_camCount; ++i) {
             CamStat& s = g_cams[i];
-            if (!s.updates && !s.projCalls) continue;
-            float proj[2] = {0, 0}, pos[3] = {0, 0, 0}, fwd[3] = {0, 0, 0};
+            if (!s.updates && !s.projSec) continue;
+            float proj[2] = {0, 0}, pos[3] = {0, 0, 0}, fwd[3] = {0, 0, 0}, ptrs[4] = {0, 0, 0, 0}, vm[16] = {0}, pm[16] = {0};
             ReadFloats(s.self, 0x48, proj, 2); ReadFloats(s.self, 0x04, pos, 3); ReadFloats(s.self, 0x10, fwd, 3);
-            Log("  cam %p: %u updates/s | fov=%.2f aspect=%.4f | pos(%.1f %.1f %.1f) fwd(%.3f %.3f %.3f) | projCalls=%u",
-                s.self, s.updates, proj[0], proj[1], pos[0], pos[1], pos[2], fwd[0], fwd[1], fwd[2], s.projCalls);
-            s.updates = 0;
+            void *pProj = nullptr, *pView = nullptr, *node = nullptr; float far_ = 0;
+            ReadFloats(s.self, 0x110, (float*)&pProj, 1); ReadFloats(s.self, 0x114, (float*)&pView, 1);
+            ReadFloats(s.self, 0x120, (float*)&node, 1); ReadFloats(s.self, 0x164, &far_, 1);
+            if (pView) ReadFloats(pView, 0, vm, 16);
+            if (pProj) ReadFloats(pProj, 0, pm, 16);
+            Log("  cam %p: view-updates/s=%u setProj/s=%u | fov=%.2f aspect=%.4f far=%.0f | node=%p | pos(%.1f %.1f %.1f) fwd(%.3f %.3f %.3f)",
+                s.self, s.updates, s.projSec, proj[0], proj[1], far_, node, pos[0], pos[1], pos[2], fwd[0], fwd[1], fwd[2]);
+            Log("     view[%p]: %.3f %.3f %.3f %.3f | %.3f %.3f %.3f %.3f | %.3f %.3f %.3f %.3f | %.3f %.3f %.3f %.3f", pView,
+                vm[0], vm[1], vm[2], vm[3], vm[4], vm[5], vm[6], vm[7], vm[8], vm[9], vm[10], vm[11], vm[12], vm[13], vm[14], vm[15]);
+            Log("     proj[%p]: %.3f %.3f %.3f %.3f | %.3f %.3f %.3f %.3f | %.3f %.3f %.3f %.3f | %.3f %.3f %.3f %.3f", pProj,
+                pm[0], pm[1], pm[2], pm[3], pm[4], pm[5], pm[6], pm[7], pm[8], pm[9], pm[10], pm[11], pm[12], pm[13], pm[14], pm[15]);
+            s.updates = 0; s.projSec = 0;
         }
         LeaveCriticalSection(&g_lock);
         g_frames = 0; g_lastReport = now;
