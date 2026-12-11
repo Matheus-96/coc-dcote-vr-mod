@@ -61,6 +61,8 @@ static float g_vrFov = 75.0f;          // [VR] FovV: FOV vertical (graus) forcad
 static int g_basePitch = 0;            // [VR] BasePitch: 1 = o pitch do jogo (mouse) soma ao da cabeca; 0 = so o yaw do corpo vem do jogo
 static int g_headAim = 1;              // [VR] HeadAim: 1 = tambem grava fwd/up da camera (aim/codigo que le a camera segue a cabeca)
 static float g_lastFov = 55.0f;
+static int g_headNode = 1;             // [VR] HeadNode: 1 = tambem gira a matriz de mundo do no da camera (bracos/arma seguem a cabeca)
+static void* g_pNode = nullptr; static float g_nodeOrig[16], g_nodePatched[16]; static bool g_nodePatchedValid = false;
 static vr::HeadPose g_usedPose{{0, 0, 0, 1}, {0, 0, 0}, false};   // pose usada no ultimo UpdateView
 typedef void(__fastcall* Frustum_t)(void* self, void* edx);        // 0x434c30: recalcula os 4 planos do frustum a partir da matriz de view (+0x114)
 
@@ -91,6 +93,45 @@ static bool WriteFloats(void* base, int off, const float* in, int n) {
     __try { memcpy((char*)base + off, in, n * sizeof(float)); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 
+static void Basis(const float* f, const float* u, float B[9]) {   // colunas: f, r=f x u, u'=r x f
+    float ff[3] = {f[0], f[1], f[2]}, r[3], uu[3]; Norm(ff); Cross(ff, u, r); if (!Norm(r)) { r[0] = 1; r[1] = r[2] = 0; } Cross(r, ff, uu); Norm(uu);
+    for (int i = 0; i < 3; ++i) { B[i * 3 + 0] = ff[i]; B[i * 3 + 1] = r[i]; B[i * 3 + 2] = uu[i]; }
+}
+// Restaura a matriz do no se ainda for a que nos gravamos (se o jogo a recalculou, deixa quieta).
+static void RestoreNode() {
+    if (!g_nodePatchedValid) return;
+    g_nodePatchedValid = false;
+    float cur[16]; if (!ReadFloats(g_pNode, 0x30, cur, 16)) return;
+    if (!memcmp(cur, g_nodePatched, sizeof cur)) WriteFloats(g_pNode, 0x30, g_nodeOrig, 16);
+}
+// Gira a orientacao (3x3) da matriz de mundo do no por Rd = Bn * B0^T, que leva o referencial (f0,u0) do jogo ao da cabeca (nf,nu).
+static void PatchNode(void* node, const float* f0, const float* u0, const float* nf, const float* nu) {
+    float n[16]; if (!ReadFloats(node, 0x30, n, 16)) return;
+    float B0[9], Bn[9], Rd[9];
+    Basis(f0, u0, B0); Basis(nf, nu, Bn);
+    for (int i = 0; i < 3; ++i) for (int j = 0; j < 3; ++j) { float a = 0; for (int k = 0; k < 3; ++k) a += Bn[i * 3 + k] * B0[j * 3 + k]; Rd[i * 3 + j] = a; }
+    // convencao: linhas ou colunas de n contem o eixo "frente" do jogo?
+    float ff[3] = {f0[0], f0[1], f0[2]}; Norm(ff);
+    float bestRow = 0, bestCol = 0;
+    for (int i = 0; i < 3; ++i) {
+        float r[3] = {n[i * 4], n[i * 4 + 1], n[i * 4 + 2]}, c[3] = {n[i], n[4 + i], n[8 + i]};
+        if (Norm(r)) bestRow = std::fmax(bestRow, std::fabs(r[0] * ff[0] + r[1] * ff[1] + r[2] * ff[2]));
+        if (Norm(c)) bestCol = std::fmax(bestCol, std::fabs(c[0] * ff[0] + c[1] * ff[1] + c[2] * ff[2]));
+    }
+    static int logged = 0;
+    if (logged++ < 3) Log("Node %p: eixo frente do jogo casa com linha=%.3f coluna=%.3f | m: %.3f %.3f %.3f %.3f | %.3f %.3f %.3f %.3f | %.3f %.3f %.3f %.3f | %.1f %.1f %.1f %.1f",
+        node, bestRow, bestCol, n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], n[9], n[10], n[11], n[12], n[13], n[14], n[15]);
+    bool rows = bestRow >= bestCol; if (std::fmax(bestRow, bestCol) < 0.98f) return;   // nao reconheceu a convencao: nao mexe
+    float o[16]; memcpy(o, n, sizeof o);
+    for (int i = 0; i < 3; ++i) {
+        float v[3] = {rows ? n[i * 4] : n[i], rows ? n[i * 4 + 1] : n[4 + i], rows ? n[i * 4 + 2] : n[8 + i]}, w[3];
+        for (int a = 0; a < 3; ++a) w[a] = Rd[a * 3] * v[0] + Rd[a * 3 + 1] * v[1] + Rd[a * 3 + 2] * v[2];
+        if (rows) { o[i * 4] = w[0]; o[i * 4 + 1] = w[1]; o[i * 4 + 2] = w[2]; } else { o[i] = w[0]; o[4 + i] = w[1]; o[8 + i] = w[2]; }
+    }
+    memcpy(g_nodeOrig, n, sizeof n); memcpy(g_nodePatched, o, sizeof o);
+    if (WriteFloats(node, 0x30, o, 16)) { g_pNode = node; g_nodePatchedValid = true; }
+}
+
 // Depois do UpdateView original: troca a orientacao da camera pela da cabeca (corpo = yaw do jogo; cabeca = pose do headset
 // relativa ao yaw de referencia do recentrar), refaz a matriz de view (LookAtRH, igual ao jogo) e os planos do frustum.
 // Mundo do jogo: Z para cima, mao direita. OpenXR (x,y,z) -> corpo (x, -z, y): direita=X, frente=Y, cima=Z.
@@ -100,7 +141,7 @@ static void ApplyHead(void* cam, unsigned totalUpdates) {
     void* node = nullptr; if (!ReadFloats(cam, 0x120, (float*)&node, 1) || !node) return;
     vr::HeadPose h; if (!vr::GetHead(&h) || !h.valid) return;
     float pos[3], f0[3], v;
-    if (!ReadFloats(cam, 0x04, pos, 3) || !ReadFloats(cam, 0x10, f0, 3)) return;
+    float u0[3]; if (!ReadFloats(cam, 0x04, pos, 3) || !ReadFloats(cam, 0x10, f0, 3) || !ReadFloats(cam, 0x28, u0, 3)) return;
     // base do corpo
     float right[3], fwd[3], up[3] = {0, 0, 1};
     if (g_basePitch) { fwd[0] = f0[0]; fwd[1] = f0[1]; fwd[2] = f0[2]; }
@@ -130,6 +171,7 @@ static void ApplyHead(void* cam, unsigned totalUpdates) {
     if (!WriteFloats(pView, 0, m, 16)) return;
     if (g_headAim) { WriteFloats(cam, 0x10, nf, 3); WriteFloats(cam, 0x28, nu, 3); }
     ((Frustum_t)0x434c30)(cam, nullptr);
+    if (g_headNode) PatchNode(node, f0, u0, nf, nu);
     g_usedPose = h;
     static unsigned n = 0;
     if ((n++ % 300) == 0) {
@@ -140,6 +182,7 @@ static void ApplyHead(void* cam, unsigned totalUpdates) {
 }
 
 static void __fastcall H_UpdView(void* self, void* edx) {
+    if (g_headNode) RestoreNode();
     o_UpdView(self, edx);
     EnterCriticalSection(&g_lock);
     CamStat* s = Stat(self);
@@ -369,6 +412,7 @@ static void Init(HMODULE self) {
     g_vrFov = (float)GetPrivateProfileIntA("VR", "FovV", 75, ini.c_str());
     g_basePitch = (int)GetPrivateProfileIntA("VR", "BasePitch", 0, ini.c_str());
     g_headAim = (int)GetPrivateProfileIntA("VR", "HeadAim", 1, ini.c_str());
+    g_headNode = (int)GetPrivateProfileIntA("VR", "HeadNode", 1, ini.c_str());
     Log("cocvr fase 1 | FovOverride=%d ExProbe=%d", g_fovOverride, g_exProbe);
     Log("VR=%d HeadTrack=%d FovV=%.0f BasePitch=%d HeadAim=%d", g_vr, g_headTrack, g_vrFov, g_basePitch, g_headAim);
 

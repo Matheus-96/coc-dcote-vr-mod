@@ -166,3 +166,8 @@ Traço de gameplay (3 frames idênticos): `SP UV → BS/ES[0 draws] → BS/ES[�
 - Exibição (monoscópica): em gameplay o frame vira uma **janela** (quad no espaço LOCAL) orientada na direção da pose usada para desenhar aquele frame, com tamanho pelo FOV/aspecto, seguindo só a posição da cabeça; assim a latência vira borda preta, não balanço da imagem. Menu/loading continuam na tela de cinema.
 - Novas chaves `[VR]` no ini (opcionais): `HeadTrack`(1) `FovV`(75) `BasePitch`(0) `HeadAim`(1).
 **Pendente (teste humano)**: olhar em volta muda a imagem sem enjoo? direção certa (yaw/pitch/roll)? F8 recentra? o aim/interação segue a câmera (HeadAim) ou só o nó? Log: linhas `Cabeca:` a cada 300 frames em `cocvr.log`.
+
+## 2026-12-11 — Fase 3: teste do usuário e correção dos braços
+**Teste (headset)**: rotação da cabeça "perfeita"; **braços não acompanham** (ficam no aim do jogo/mouse). F8 não testado (fica para depois).
+**Hipótese [hipótese]**: braços/arma derivam do nó de cena (`cam+0x120`, matriz de mundo em `node+0x30`), só a câmera foi girada. **Tentativa** (`HeadNode=1`, padrão): depois de calcular a orientação da cabeça, gira a parte 3x3 de `node+0x30` por Rd (referencial do jogo → cabeça; detecta em tempo de execução se os eixos estão em linhas ou colunas: log `Node ...: eixo frente casa com linha=/coluna=`), e restaura a matriz original no início do próximo `UpdateView` se o jogo não a recalculou (evita acumular). Não testada. Convenções de matriz do engine: D3D row-major (`0x536dd0` = multiplicação).
+**Se não resolver**: braços usam outra cadeia (ver `CoCPlayerArms*`, `CoCPlayerArmIK`); próximo passo é medir quem lê `node+0x30`/escreve a pose dos braços.
