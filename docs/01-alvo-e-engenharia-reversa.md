@@ -65,3 +65,18 @@ Esses dois pontos (`0x4347c0` e `0x434ca0`) são o gancho natural para head trac
 - Conforto: `CoCCameraShake*.cpp`, `CoCPlayerCameraAnimation.cpp`, `VM_FUNCTION_ENABLECAMERACHANGESINCUTSCENES`.
 - Mãos/armas: `CoCPlayerArms*.cpp`, `CoCPlayerArmIK.cpp` (há IK de braço na engine).
 
+
+## Confirmado em execução (cocvr.log, 2026-12-11, exe GOG 1.0(A) + patch HD 1.3)
+
+| Fato | Evidência |
+|---|---|
+| **`0x434ca0` (`UpdateView`) é o gancho da câmera do jogador** | Em gameplay dispara 60x/s; no menu não dispara. (A primeira rodada de log foi feita ainda no menu) |
+| Câmeras | 2 instâncias de `HfeCamera` chamam `SetProjection`. A do jogador/cena tem `node` (`+0x120`) ≠ 0, `SetProjection` 60x/s e `UpdateView` 60x/s. A outra só 1x (provavelmente menu/inventário 3D) |
+| FOV | **55° vertical**, aspect 1,7778 (com Widescreen Fix), near 8,0, far 50000 |
+| Sistema de coordenadas | **Z para cima**, mão direita. `up` = (0,0,1) |
+| Matriz de view | **Exatamente `D3DXMatrixLookAtRH(pos, pos+fwd*1000, up)`**, layout D3D (linhas = [x.x y.x z.x 0]…, translação na linha 3). Conferido numericamente contra uma amostra do log |
+| Campos | `+0x04` pos, `+0x10` forward, `+0x28` up são atualizados a partir do nó antes do LookAt. `*(cam+0x114)` → matriz de view; `*(cam+0x110)` → projeção |
+| Escala | Altura do olho em pé ≈ 180 unidades; sugere **1 unidade ≈ 1 cm** **[hipótese]** |
+| Projeção | `[1.081 0 0 0; 0 1.921 0 0; 0 0 -1 -1; 0 0 -8.001 0]` — D3DXMatrixPerspectiveFovRH com far muito grande |
+
+Consequência para o plano: head tracking = pós-processar a view depois do `UpdateView` original (compor a rotação da cabeça sobre `fwd/up` e recalcular a matriz), e substituir a projeção por olho. Os planos de frustum (`+0x50`) vêm da projeção em `SetProjection` e precisam acompanhar o FOV do headset.

@@ -14,6 +14,7 @@ static FILE* g_log = nullptr;
 static CRITICAL_SECTION g_lock;
 static std::string g_dir;
 static int g_fovOverride = 0;
+static int g_exProbe = 0;      // 1 = troca Direct3DCreate9 por Direct3DCreate9Ex e testa texturas compartilhadas
 
 static void Log(const char* fmt, ...) {
     if (!g_log) return;
@@ -70,14 +71,18 @@ typedef IDirect3D9*(WINAPI* Create9_t)(UINT);
 static Present_t o_Present; static CreateDevice_t o_CreateDevice; static Create9_t o_Create9;
 static bool g_presentHooked = false, g_createDeviceHooked = false;
 
-static unsigned g_frames = 0; static DWORD g_lastReport = 0;
+static unsigned g_frames = 0; static DWORD g_lastReport = 0; static unsigned g_reports = 0; static bool g_sharedTested = false; static unsigned g_totalFrames = 0;
+
+static void SharedTextureTest(IDirect3DDevice9* dev);
 
 static HRESULT STDMETHODCALLTYPE H_Present(IDirect3DDevice9* dev, const RECT* a, const RECT* b, HWND w, const RGNDATA* c) {
-    ++g_frames;
+    ++g_frames; ++g_totalFrames;
+    if (g_exProbe && !g_sharedTested && g_totalFrames >= 120) { g_sharedTested = true; SharedTextureTest(dev); }
     DWORD now = GetTickCount();
     if (!g_lastReport) g_lastReport = now;
     if (now - g_lastReport >= 1000) {
         EnterCriticalSection(&g_lock);
+        bool dumpM = (g_reports++ % 5) == 0;
         Log("--- 1s: %u Present | cameras vistas: %d", g_frames, g_camCount);
         for (int i = 0; i < g_camCount; ++i) {
             CamStat& s = g_cams[i];
@@ -87,6 +92,7 @@ static HRESULT STDMETHODCALLTYPE H_Present(IDirect3DDevice9* dev, const RECT* a,
             void *pProj = nullptr, *pView = nullptr, *node = nullptr; float far_ = 0;
             ReadFloats(s.self, 0x110, (float*)&pProj, 1); ReadFloats(s.self, 0x114, (float*)&pView, 1);
             ReadFloats(s.self, 0x120, (float*)&node, 1); ReadFloats(s.self, 0x164, &far_, 1);
+            if (!dumpM) { Log("  cam %p: view-updates/s=%u setProj/s=%u fov=%.2f pos(%.1f %.1f %.1f) fwd(%.3f %.3f %.3f)", s.self, s.updates, s.projSec, proj[0], pos[0], pos[1], pos[2], fwd[0], fwd[1], fwd[2]); s.updates = 0; s.projSec = 0; continue; }
             if (pView) ReadFloats(pView, 0, vm, 16);
             if (pProj) ReadFloats(pProj, 0, pm, 16);
             Log("  cam %p: view-updates/s=%u setProj/s=%u | fov=%.2f aspect=%.4f far=%.0f | node=%p | pos(%.1f %.1f %.1f) fwd(%.3f %.3f %.3f)",
@@ -103,6 +109,17 @@ static HRESULT STDMETHODCALLTYPE H_Present(IDirect3DDevice9* dev, const RECT* a,
     return o_Present(dev, a, b, w, c);
 }
 
+static void SharedTextureTest(IDirect3DDevice9* dev) {
+    IDirect3DDevice9Ex* ex = nullptr;
+    HRESULT q = dev->QueryInterface(__uuidof(IDirect3DDevice9Ex), (void**)&ex);
+    Log("ExProbe: QueryInterface(IDirect3DDevice9Ex) -> 0x%08lx", q);
+    if (ex) ex->Release();
+    IDirect3DTexture9* tex = nullptr; HANDLE shared = nullptr;
+    HRESULT hr = dev->CreateTexture(1024, 1024, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &tex, &shared);
+    Log("ExProbe: CreateTexture com handle compartilhado -> 0x%08lx handle=%p", hr, shared);
+    if (tex) tex->Release();
+}
+
 static HRESULT STDMETHODCALLTYPE H_CreateDevice(IDirect3D9* d3d, UINT ad, D3DDEVTYPE t, HWND hw, DWORD fl, D3DPRESENT_PARAMETERS* pp, IDirect3DDevice9** out) {
     HRESULT hr = o_CreateDevice(d3d, ad, t, hw, fl, pp, out);
     Log("CreateDevice -> 0x%08lx | %ux%u windowed=%d", hr, pp ? pp->BackBufferWidth : 0, pp ? pp->BackBufferHeight : 0, pp ? pp->Windowed : -1);
@@ -114,7 +131,16 @@ static HRESULT STDMETHODCALLTYPE H_CreateDevice(IDirect3D9* d3d, UINT ad, D3DDEV
 }
 
 static IDirect3D9* WINAPI H_Create9(UINT v) {
-    IDirect3D9* d3d = o_Create9(v);
+    IDirect3D9* d3d = nullptr;
+    if (g_exProbe) {
+        typedef HRESULT(WINAPI * Create9Ex_t)(UINT, IDirect3D9Ex**);
+        auto fn = (Create9Ex_t)GetProcAddress(GetModuleHandleA("d3d9.dll"), "Direct3DCreate9Ex");
+        IDirect3D9Ex* ex = nullptr;
+        HRESULT hr = fn ? fn(v, &ex) : E_FAIL;
+        Log("ExProbe: Direct3DCreate9Ex -> 0x%08lx", hr);
+        if (SUCCEEDED(hr)) d3d = ex;
+    }
+    if (!d3d) d3d = o_Create9(v);
     Log("Direct3DCreate9(%u) -> %p", v, d3d);
     if (d3d && !g_createDeviceHooked) {
         void** vt = *(void***)d3d;
@@ -155,7 +181,8 @@ static void Init(HMODULE self) {
     std::string ini = g_dir + "cocvr.ini";
     if (GetPrivateProfileIntA("General", "Log", 1, ini.c_str())) g_log = fopen((g_dir + "cocvr.log").c_str(), "w");
     g_fovOverride = (int)GetPrivateProfileIntA("General", "FovOverride", 0, ini.c_str());
-    Log("cocvr fase 1 | FovOverride=%d", g_fovOverride);
+    g_exProbe = (int)GetPrivateProfileIntA("General", "ExProbe", 0, ini.c_str());
+    Log("cocvr fase 1 | FovOverride=%d ExProbe=%d", g_fovOverride, g_exProbe);
 
     // so mexe no codigo se for o exe esperado (prologos conferidos)
     Site sites[] = {

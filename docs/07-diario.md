@@ -57,3 +57,12 @@ Entradas em ordem cronológica; a mais recente fica no final. Registre resultado
 - **`UpdateView` (`0x434ca0`) não disparou em gameplay** (0 updates/s; só 1 chamada isolada na outra câmera). Posição/forward em `+0x04/+0x10` ficaram zerados. Logo, **a matriz de view do jogador é escrita por outro caminho**; `0x434ca0` não serve como gancho de posição.
 
 **Próximo**: log estendido (matriz de view/projeção lidas via `+0x114`/`+0x110`, `node` em `+0x120`, `setProj/s`) para ver se a view muda ao andar/olhar e identificar o escritor. Aguardando nova rodada de jogo.
+
+## 2026-12-11 — Fase 1: câmera do jogador identificada
+
+Segundo log, já em gameplay (giro lento e caminhada no capítulo 1):
+- `UpdateView` (`0x434ca0`) dispara **60x/s** e a matriz de view muda com o giro → **é o gancho certo**. O "0 updates" da primeira rodada era o menu.
+- Verificado numericamente: a view é `D3DXMatrixLookAtRH` com mundo Z-up. Detalhes em `01-alvo-e-engenharia-reversa.md` (seção "Confirmado em execução").
+- Câmera do jogador/cena: `node` ≠ 0, FOV 55°, far 50000.
+
+**Experimento preparado (`ExProbe=1` em `cocvr.ini`)**: troca `Direct3DCreate9` por `Direct3DCreate9Ex` e, no frame 120, testa (a) `QueryInterface(IDirect3DDevice9Ex)` e (b) `CreateTexture` com handle compartilhado. Decide se a ponte D3D9→OpenXR pode ser zero-copy. Aguardando rodada de jogo do usuário. Se falhar: renderizar com um segundo dispositivo D3D9Ex + cópia, ou D3D9On12/DXVK (ver `03-possibilidades-e-dificuldades.md`).
