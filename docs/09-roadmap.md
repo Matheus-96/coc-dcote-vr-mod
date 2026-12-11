@@ -9,9 +9,9 @@ Visão geral do que foi feito e do que vem. Critérios de aceite detalhados de c
 | 0 | Investigação, grill de escopo, docs | Decisões Q1–Q16 registradas |
 | 1 | Sonda OpenXR 32-bit + plugin `.asi` com hooks de câmera | OpenXR 32-bit via VDXR funciona; `UpdateView`/`SetProjection` confirmados a 60/s; patch HD coexiste |
 | 2 | Ponte de frames D3D9On12 → OpenXR D3D12, tela virtual | Jogo em "tela de cinema" no Quest 2, nítido, fluido, 120 Hz (jogo 60 fps), ponte ≈ 2,5 ms, gamma correto |
-| 2b | Mapa de render (BeginScene) | Coletado: 2 passadas/frame sob `FUN_004b7450`; **análise estática ainda pendente** |
+| 2b | Mapa de render (BeginScene) | Primeira captura era da **tela de loading** (`FUN_004b7450`); recaptura em gameplay estável instalada, aguardando teste |
 
-## Próximo (aguardando autorização)
+## Em andamento (autorizada em 2026-12-11)
 **2c — Análise do mapa de render (só RE, sem mudar o jogo)**: decompilar `FUN_004b7450`, `FUN_00457040`, `FUN_00401410`; achar quem chama `0x4b4bba`; classificar as 2 passadas (cena × overlay/pós); ver passadas em menu/cutscene. Saída: ponto de reentrada para renderizar por olho, registrado em `01-alvo-e-engenharia-reversa.md`.
 
 ## Fases seguintes

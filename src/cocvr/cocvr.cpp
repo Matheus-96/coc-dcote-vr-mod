@@ -54,11 +54,18 @@ typedef void(__fastcall* SetProj_t)(void* self, void* edx, float fovDeg, float a
 typedef void(__fastcall* UpdView_t)(void* self, void* edx);                                  // 0x434ca0
 static SetProj_t o_SetProj; static UpdView_t o_UpdView;
 
+static bool g_uvThisFrame = false, g_tracing = false; static unsigned g_gameFrames = 0, g_traceDone = 0, g_draws = 0;
+static char g_trace[3000]; static int g_traceLen = 0;
+static void Tr(const char* fmt, ...) {
+    if (!g_tracing || g_traceLen > 2800) return;
+    va_list ap; va_start(ap, fmt); g_traceLen += vsnprintf(g_trace + g_traceLen, sizeof g_trace - g_traceLen, fmt, ap); va_end(ap);
+}
 static void __fastcall H_SetProj(void* self, void* edx, float fov, float aspect) {
     EnterCriticalSection(&g_lock);
     CamStat* s = Stat(self);
     if (s) { ++s->projCalls; ++s->projSec; if (s->projCalls <= 3) Log("SetProjection cam=%p fov=%.2f aspect=%.4f%s", self, fov, aspect, g_fovOverride > 0 ? " (override ativo)" : ""); }
     LeaveCriticalSection(&g_lock);
+    Tr("SP(%p,%.0f) ", self, fov);
     if (g_fovOverride > 0) fov = (float)g_fovOverride;
     o_SetProj(self, edx, fov, aspect);
 }
@@ -67,7 +74,7 @@ static void __fastcall H_UpdView(void* self, void* edx) {
     EnterCriticalSection(&g_lock);
     CamStat* s = Stat(self);
     if (s) { ++s->updates; ++s->totalUpdates; }
-    g_sawUpdateView = true;
+    g_sawUpdateView = true; g_uvThisFrame = true; Tr("UV(%p) ", self);
     LeaveCriticalSection(&g_lock);
 }
 
@@ -107,19 +114,26 @@ static void ScanStack(const char* tag, void* sp) {
     Log("  %s: %s", tag, line);
 }
 static HRESULT STDMETHODCALLTYPE H_BeginScene(IDirect3DDevice9* d) {
-    ++g_bsInFrame;
-    if (g_sawUpdateView && g_loggedFrames < 4) { char t[40]; snprintf(t, sizeof t, "BeginScene #%u ret=+%05x", g_bsInFrame, (unsigned)((DWORD)_ReturnAddress() - (DWORD)g_exe)); ScanStack(t, _AddressOfReturnAddress()); }
+    ++g_bsInFrame; g_draws = 0;
+    if (g_tracing) { char t[40]; snprintf(t, sizeof t, "BeginScene #%u ret=+%05x", g_bsInFrame, (unsigned)((DWORD)_ReturnAddress() - (DWORD)g_exe)); ScanStack(t, _AddressOfReturnAddress()); Tr("BS "); }
     return o_BeginScene(d);
 }
-static HRESULT STDMETHODCALLTYPE H_EndScene(IDirect3DDevice9* d) { return o_EndScene(d); }
+static HRESULT STDMETHODCALLTYPE H_EndScene(IDirect3DDevice9* d) { Tr("ES[draws=%u] ", g_draws); if (g_tracing) { char t[40]; snprintf(t, sizeof t, "EndScene ret=+%05x", (unsigned)((DWORD)_ReturnAddress() - (DWORD)g_exe)); ScanStack(t, _AddressOfReturnAddress()); } return o_EndScene(d); }
+typedef HRESULT(STDMETHODCALLTYPE* Draw_t)(IDirect3DDevice9*, ...);
+static HRESULT(STDMETHODCALLTYPE* o_DIP)(IDirect3DDevice9*, D3DPRIMITIVETYPE, INT, UINT, UINT, UINT, UINT);
+static HRESULT(STDMETHODCALLTYPE* o_DP)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UINT, UINT);
+static HRESULT STDMETHODCALLTYPE H_DIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT b, UINT mi, UINT nv, UINT si, UINT pc) { ++g_draws; return o_DIP(d, t, b, mi, nv, si, pc); }
+static HRESULT STDMETHODCALLTYPE H_DP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT sv, UINT pc) { ++g_draws; return o_DP(d, t, sv, pc); }
 
 static unsigned g_frames = 0; static DWORD g_lastReport = 0; static unsigned g_reports = 0; static bool g_sharedTested = false; static unsigned g_totalFrames = 0;
 
 static void SharedTextureTest(IDirect3DDevice9* dev);
 
 static HRESULT STDMETHODCALLTYPE H_Present(IDirect3DDevice9* dev, const RECT* a, const RECT* b, HWND w, const RGNDATA* c) {
-    if (g_sawUpdateView && g_loggedFrames < 4) { Log("frame %u: %u BeginScene", g_loggedFrames, g_bsInFrame); ++g_loggedFrames; }
-    g_bsInFrame = 0;
+    if (g_tracing) { Tr("PRESENT"); Log("TRACE frame %u: %s", g_traceDone, g_trace); ++g_traceDone; g_tracing = false; }
+    if (g_uvThisFrame) { ++g_gameFrames; g_uvThisFrame = false; } 
+    g_traceLen = 0; g_trace[0] = 0; g_bsInFrame = 0;
+    if (g_gameFrames >= 600 && g_traceDone < 3) g_tracing = true;
     ++g_frames; ++g_totalFrames;
     if (vr::Active()) vr::OnPresent(dev);
     if (g_exProbe && !g_sharedTested && g_totalFrames >= 120) { g_sharedTested = true; SharedTextureTest(dev); }
@@ -180,7 +194,7 @@ static HRESULT STDMETHODCALLTYPE H_CreateDevice(IDirect3D9* d3d, UINT ad, D3DDEV
     Log("CreateDevice -> 0x%08lx | %ux%u windowed=%d", hr, pp ? pp->BackBufferWidth : 0, pp ? pp->BackBufferHeight : 0, pp ? pp->Windowed : -1);
     if (SUCCEEDED(hr) && out && *out) {
         void** vt = *(void***)(*out);
-        if (vr::Active() && !o_BeginScene) { if (MH_CreateHook(vt[41], (void*)H_BeginScene, (void**)&o_BeginScene) == MH_OK) MH_EnableHook(vt[41]); Log("Hook BeginScene (device do jogo) %p", vt[41]); }
+        if (vr::Active() && !o_BeginScene) { if (MH_CreateHook(vt[41], (void*)H_BeginScene, (void**)&o_BeginScene) == MH_OK) MH_EnableHook(vt[41]); Log("Hook BeginScene (device do jogo) %p", vt[41]); if (MH_CreateHook(vt[42], (void*)H_EndScene, (void**)&o_EndScene) == MH_OK) MH_EnableHook(vt[42]); if (MH_CreateHook(vt[82], (void*)H_DIP, (void**)&o_DIP) == MH_OK) MH_EnableHook(vt[82]); if (MH_CreateHook(vt[81], (void*)H_DP, (void**)&o_DP) == MH_OK) MH_EnableHook(vt[81]); }
         if (!g_presentHooked && MH_CreateHook(vt[17], (void*)H_Present, (void**)&o_Present) == MH_OK && MH_EnableHook(vt[17]) == MH_OK) { g_presentHooked = true; Log("Hook Present ok"); }
     }
     return hr;
@@ -215,7 +229,6 @@ static bool HookRealDeviceMethods() {
         void** vt = *(void***)dev;
         void *pPresent = vt[17], *pBegin = vt[41], *pEnd = vt[42];
         ok = MH_CreateHook(pPresent, (void*)H_Present, (void**)&o_Present) == MH_OK && MH_EnableHook(pPresent) == MH_OK;
-        MH_CreateHook(pEnd, (void*)H_EndScene, (void**)&o_EndScene); MH_EnableHook(pEnd);
         Log("dummy device: Present real=%p BeginScene=%p EndScene=%p -> hooks %s", pPresent, pBegin, pEnd, ok ? "ok" : "FALHOU");
         g_presentHooked = ok;
         dev->Release();

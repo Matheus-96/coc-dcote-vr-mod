@@ -31,11 +31,13 @@ Arquitetura vigente (`src/cocvr/vr.cpp`): nós criamos device + fila D3D12 no ad
 - Custo da ponte síncrona: **0,7–3,5 ms/frame** (orçamento 16,6 ms).
 - Resultado visual (usuário): tela de cinema nítida, sem tremer, fluida; cinza corrigido com o hook real.
 
-## 5. Mapa de render (descoberta mais recente; ainda NÃO analisado a fundo)
-O gameplay faz **2 `BeginScene` por frame**. Varredura heurística de pilha (o exe não usa frame pointers) deu, de forma idêntica em frames consecutivos:
-- `BeginScene #1`: retorno em `0x40142b` ⊂ `FUN_00401410` (43 bytes; provável wrapper de `BeginScene`) ← `0x4b74b1` ⊂ **`FUN_004b7450`** (0x4b7450–0x4b76ec, 669 bytes) ← `0x4b4bba` (**fora de função reconhecida pelo Ghidra**) ← `0x553e33` ⊂ `FUN_00553dd0` (123 bytes, aparece repetido na pilha: despacho/travessia recursiva).
-- `BeginScene #2`: ← `0x457073` ⊂ `FUN_00457040` (0x457040–0x457128, 233 bytes) ← `0x4b7651` ⊂ **a mesma `FUN_004b7450`** ← `0x4b4bba` ← `0x553e33`.
-Leitura **[hipótese]**: `FUN_004b7450` executa duas passadas de render por frame (uma pelo wrapper `0x401410`, outra por `0x457040`) e é o candidato a "renderizar a cena" — ponto onde reentrar por olho. Pode ser cena + pós-processo/overlay em vez de duas cenas; **falta decompilar `FUN_004b7450`, `FUN_00457040`, `FUN_00401410` e ver quem chama `0x4b4bba`** e se há mais passadas em outras situações (menu, cutscene, sombras).
+## 5. Mapa de render (fase 2c, em andamento)
+**Correção (2026-12-11)**: a primeira captura de pilha estava no alvo errado. `FUN_004b7450` contém a string `CoCStateGameLoadingScreen.cpp`: é o **render da tela de carregamento**. A captura pegou os primeiros frames após o primeiro `UpdateView`, que ocorreram no loading (~18 fps). Decompilado:
+- `FUN_004b7450(float dt)` (loading): `BeginScene` via `FUN_00401410` → desenha elementos da tela de loading (`FUN_004b7010`, `FUN_004b6500`...) → `FUN_00457040` (Present) → `FUN_004b7d40/7ad0`... Não é a cena do jogo.
+- `FUN_00401410` = wrapper de `BeginScene` (`vtable+0xA4` = índice 41) com `FUN_00456230/50` (lock/unlock da engine).
+- `FUN_00457040(a,b)` = wrapper de **`Present`** (`vtable+0x44` = índice 17): `WaitForSingleObject(mutex)`, trata `D3DERR_DEVICELOST` (`0x887...`), zera tabelas de estado de render (`in_ECX[0x9c..]=-1`) e libera. O objeto `this` (ECX) é o gerenciador do device (`CoCD3DManager`), com `[0]`=mutex e `[0x1a]`=`IDirect3DDevice9*`.
+- `FUN_00553dd0`: laço de espera com callback (`param_1[1]`) e timeout — infraestrutura do loading, não render.
+**Consequência**: o mapa de render de **gameplay** ainda não existe. A instrumentação foi trocada: após 600 frames de gameplay (com `UpdateView` ativo), registra 3 frames com a **sequência de eventos** (`UV`, `SP`, `BS`, `ES[draws=N]`, `PRESENT`) e a pilha de `BeginScene`/`EndScene` (hooks no device do jogo, incl. contagem de `DrawIndexedPrimitive`/`DrawPrimitive`). Pendente: rodar e analisar.
 
 ## 6. Riscos e incógnitas abertas
 - Técnica de estéreo (re-render da cena vs. duplicar draw calls): decidir após a análise da seção 5. Cuidar de oclusão (queries), HUD/efeitos, sombras/mapas dependentes da câmera, culling por frustum.

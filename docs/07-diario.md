@@ -150,3 +150,6 @@ Plugin atualizado: `ExProbe` = 0 off / 2 textura compartilhada no device normal 
 
 ## 2026-12-11 — Mapa de render coletado; docs consolidados
 Varredura de pilha no `BeginScene` (2 por frame) coletada e resolvida no Ghidra (ver `08-discovery.md` §5). Criados `08-discovery.md` e `09-roadmap.md`. **Pedido do usuário: não iniciar a próxima fase ainda** (aguardando autorização; a análise 2c e a fase 3 não foram começadas).
+
+## 2026-12-11 — Fase 2c iniciada: correção do mapa de render
+Decompilação de `FUN_004b7450` mostrou que é o render da **tela de loading** (string `CoCStateGameLoadingScreen.cpp`); o mapa anterior estava no alvo errado. `FUN_00401410` = wrapper de BeginScene, `FUN_00457040` = wrapper de Present (`CoCD3DManager`). Nova instrumentação instalada: traço de eventos por frame (UV/SP/BS/ES/draws/PRESENT) após 600 frames de gameplay. Aguardando teste do usuário.
