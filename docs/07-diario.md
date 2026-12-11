@@ -88,3 +88,13 @@ Plugin atualizado: `ExProbe` = 0 off / 2 textura compartilhada no device normal 
 - `CreateTexture` RT/DEFAULT com `pSharedHandle` → **`0x8876086c` (`D3DERR_INVALIDCALL`)**, handle nulo.
 
 **Conclusão**: compartilhamento direto de textura a partir do device D3D9 comum **não funciona** neste driver. Rota 1 descartada. Próximo: `ExProbe=3` (D3D9On12).
+
+## 2026-12-11 — Fase 2: D3D9On12 FUNCIONA com o jogo
+
+**`ExProbe=3` (medido)**: com um detour no `Direct3DCreate9` real do d3d9.dll (dentro da cadeia do patch HD), o jogo **abre e roda normal sobre D3D9On12**: 60 fps, câmera e hooks funcionando, `windowed=1` (patch HD ativo).
+- `QueryInterface(IDirect3DDevice9On12)` → OK; `GetD3D12Device` → OK (ponteiro válido).
+- Textura compartilhada continua `INVALIDCALL` (esperado; não é a rota).
+
+**Conclusão**: rota de entrega de frames = **D3D9On12 → `UnwrapUnderlyingResource` → cópia D3D12 para o swapchain OpenXR D3D12** (VDXR 32-bit expõe `XR_KHR_D3D12_enable`). Nós criamos o device e a fila D3D12 (no adaptador exigido pelo runtime) e os entregamos ao D3D9On12 via `D3D9ON12_ARGS`.
+
+**Fatos sobre a API** (spec `microsoft/DirectX-Specs/d3d/TranslationLayerResourceInterop.md`, SDK `d3d9on12.h` 10.0.26100): `ppD3D12Queues[0]` opcional (se nulo, 9On12 cria a sua); `NumQueues` 0 ou 1; Unwrap agenda esperas na fila passada para trabalho pendente; recurso fica "emprestado" até `ReturnUnderlyingResource(res, n, valores, fences)`; nenhum uso D3D9 do recurso enquanto emprestado. **A spec não diz em qual `D3D12_RESOURCE_STATE` o recurso chega nem se a fila precisa ser uma das registradas**: será descoberto por teste (`StageState` no ini).
