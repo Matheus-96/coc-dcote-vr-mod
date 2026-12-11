@@ -121,3 +121,14 @@ Plugin atualizado: `ExProbe` = 0 off / 2 textura compartilhada no device normal 
 - `StageState=0` (COMMON) funcionou sem barreira para o recurso desembrulhado. Sem camada de debug D3D12 disponível, a correção do estado ainda não está verificada além de "não deu erro".
 
 **Pendente**: feedback visual do usuário (nitidez, cores, posição da tela, fluidez).
+
+## 2026-12-11 — Fase 2: feedback visual do usuário e correção de ordem do gamma
+
+**Feedback do usuário (headset)**: a tela apareceu à frente como uma grande tela de cinema; **nítida, sem tremer, "perfeita"** em fluidez; **um pouco acinzentada**.
+
+**Hipótese para o cinza**: o patch HD aplica o gamma/brilho do jogo numa passada própria dentro do seu hook de `Present`; nosso hook ficava **por fora** (hookávamos a entrada do vtable que o patch HD já tinha trocado), então copiávamos o backbuffer **antes** do gamma. 
+**Correção**: criar um device 9On12 descartável só para descobrir os endereços **reais** dos métodos (`Present` = vtable[17], `BeginScene` = [41], `EndScene` = [42]) e hookar esses por MinHook. Assim o nosso `OnPresent` roda por dentro da cadeia, depois do gamma e do limitador do patch HD. (`HookRealDeviceMethods` em `cocvr.cpp`; ativa só com VR.)
+
+**Também nesta versão (pesquisa para o estéreo)**: log do backtrace de cada `BeginScene` nos 4 primeiros frames depois do início do gameplay e contagem de `BeginScene` por frame. Objetivo: achar a função da engine que renderiza a cena do jogador (que precisaremos chamar duas vezes, uma por olho).
+
+**Pendente**: o usuário confirmar se o cinza sumiu; 120 Hz (só o app Virtual Desktop/Quest pode oferecer).

@@ -36,6 +36,7 @@ void Log(const char* fmt, ...) {
 struct CamStat { void* self; unsigned updates, projCalls, totalUpdates, projSec; };
 static CamStat g_cams[64];
 static int g_camCount = 0;
+static bool g_sawUpdateView = false;
 
 static CamStat* Stat(void* self) {
     for (int i = 0; i < g_camCount; ++i) if (g_cams[i].self == self) return &g_cams[i];
@@ -65,6 +66,7 @@ static void __fastcall H_UpdView(void* self, void* edx) {
     EnterCriticalSection(&g_lock);
     CamStat* s = Stat(self);
     if (s) { ++s->updates; ++s->totalUpdates; }
+    g_sawUpdateView = true;
     LeaveCriticalSection(&g_lock);
 }
 
@@ -75,11 +77,35 @@ typedef IDirect3D9*(WINAPI* Create9_t)(UINT);
 static Present_t o_Present; static CreateDevice_t o_CreateDevice; static Create9_t o_Create9;
 static bool g_presentHooked = false, g_createDeviceHooked = false;
 
+typedef HRESULT(STDMETHODCALLTYPE* Scene_t)(IDirect3DDevice9*);
+static Scene_t o_BeginScene, o_EndScene;
+static unsigned g_bsInFrame = 0, g_loggedFrames = 0;
+static HMODULE g_exe = nullptr;
+
+static void LogStack(const char* tag, void* const* fr, int n) {
+    char line[600]; int o = 0;
+    DWORD base = (DWORD)g_exe;
+    for (int i = 0; i < n && o < 560; ++i) {
+        DWORD a = (DWORD)fr[i];
+        if (a >= base && a < base + 0x4e0000) o += snprintf(line + o, sizeof line - o, "exe+%05x ", a - base);
+        else o += snprintf(line + o, sizeof line - o, "%08x ", a);
+    }
+    Log("  %s: %s", tag, line);
+}
+static HRESULT STDMETHODCALLTYPE H_BeginScene(IDirect3DDevice9* d) {
+    ++g_bsInFrame;
+    if (g_sawUpdateView && g_loggedFrames < 4) { void* fr[14]; USHORT n = CaptureStackBackTrace(1, 14, fr, nullptr); char t[32]; snprintf(t, sizeof t, "BeginScene #%u", g_bsInFrame); LogStack(t, fr, n); }
+    return o_BeginScene(d);
+}
+static HRESULT STDMETHODCALLTYPE H_EndScene(IDirect3DDevice9* d) { return o_EndScene(d); }
+
 static unsigned g_frames = 0; static DWORD g_lastReport = 0; static unsigned g_reports = 0; static bool g_sharedTested = false; static unsigned g_totalFrames = 0;
 
 static void SharedTextureTest(IDirect3DDevice9* dev);
 
 static HRESULT STDMETHODCALLTYPE H_Present(IDirect3DDevice9* dev, const RECT* a, const RECT* b, HWND w, const RGNDATA* c) {
+    if (g_sawUpdateView && g_loggedFrames < 4) { Log("frame %u: %u BeginScene", g_loggedFrames, g_bsInFrame); ++g_loggedFrames; }
+    g_bsInFrame = 0;
     ++g_frames; ++g_totalFrames;
     if (vr::Active()) vr::OnPresent(dev);
     if (g_exProbe && !g_sharedTested && g_totalFrames >= 120) { g_sharedTested = true; SharedTextureTest(dev); }
@@ -157,6 +183,33 @@ static IDirect3D9* WINAPI H_Real9(UINT v) {
     return d ? d : o_Real9(v);
 }
 
+// Cria um device 9On12 descartavel so para descobrir os enderecos REAIS dos metodos (o patch HD so troca o vtable
+// do device do jogo). Hookar o metodo real deixa nosso codigo POR DENTRO da cadeia do patch HD (gamma, limitador).
+static bool HookRealDeviceMethods() {
+    typedef IDirect3D9*(WINAPI * C_t)(UINT, D3D9ON12_ARGS*, UINT);
+    auto fn = (C_t)GetProcAddress(GetModuleHandleA("d3d9.dll"), "Direct3DCreate9On12");
+    if (!fn) return false;
+    D3D9ON12_ARGS a = {}; vr::FillOn12Args(&a);
+    IDirect3D9* d3d = fn(D3D_SDK_VERSION, &a, 1); if (!d3d) { Log("dummy: Direct3DCreate9On12 falhou"); return false; }
+    HWND w = CreateWindowExA(0, "STATIC", "cocvr", WS_POPUP, 0, 0, 64, 64, nullptr, nullptr, nullptr, nullptr);
+    D3DPRESENT_PARAMETERS pp = {}; pp.Windowed = TRUE; pp.SwapEffect = D3DSWAPEFFECT_DISCARD; pp.hDeviceWindow = w; pp.BackBufferWidth = 64; pp.BackBufferHeight = 64; pp.BackBufferFormat = D3DFMT_UNKNOWN;
+    IDirect3DDevice9* dev = nullptr;
+    HRESULT hr = d3d->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, w, D3DCREATE_SOFTWARE_VERTEXPROCESSING, &pp, &dev);
+    bool ok = false;
+    if (SUCCEEDED(hr) && dev) {
+        void** vt = *(void***)dev;
+        void *pPresent = vt[17], *pBegin = vt[41], *pEnd = vt[42];
+        ok = MH_CreateHook(pPresent, (void*)H_Present, (void**)&o_Present) == MH_OK && MH_EnableHook(pPresent) == MH_OK;
+        MH_CreateHook(pBegin, (void*)H_BeginScene, (void**)&o_BeginScene); MH_EnableHook(pBegin);
+        MH_CreateHook(pEnd, (void*)H_EndScene, (void**)&o_EndScene); MH_EnableHook(pEnd);
+        Log("dummy device: Present real=%p BeginScene=%p EndScene=%p -> hooks %s", pPresent, pBegin, pEnd, ok ? "ok" : "FALHOU");
+        g_presentHooked = ok;
+        dev->Release();
+    } else Log("dummy device: CreateDevice 0x%08lx", hr);
+    d3d->Release(); if (w) DestroyWindow(w);
+    return ok;
+}
+
 static IDirect3D9* WINAPI H_Create9(UINT v) {
     if (g_vr && !g_realHooked && !vr::Active()) { if (vr::Init(g_ini.c_str())) g_exProbe = 3; else g_vr = 0; }
     if (g_exProbe == 3 && !g_realHooked) {
@@ -165,6 +218,7 @@ static IDirect3D9* WINAPI H_Create9(UINT v) {
         MH_STATUS r = real ? MH_CreateHook(real, (void*)H_Real9, (void**)&o_Real9) : MH_ERROR_NOT_CREATED;
         if (r == MH_OK) r = MH_EnableHook(real);
         Log("Probe: detour no Direct3DCreate9 real -> %s", MH_StatusToString(r));
+        if (vr::Active()) HookRealDeviceMethods();
     }
     IDirect3D9* d3d = o_Create9(v);
     Log("Direct3DCreate9(%u) -> %p", v, d3d);
@@ -203,6 +257,7 @@ static const BYTE kUpdView[] = {0x83,0xec,0x7c,0x53,0x56,0x8b,0xf1,0x8b,0x8e,0x2
 
 static void Init(HMODULE self) {
     char path[MAX_PATH]; GetModuleFileNameA(self, path, MAX_PATH);
+    g_exe = GetModuleHandleA(nullptr);
     g_dir = path; g_dir = g_dir.substr(0, g_dir.find_last_of("\\/") + 1);
     std::string ini = g_dir + "cocvr.ini";
     if (GetPrivateProfileIntA("General", "Log", 1, ini.c_str())) g_log = fopen((g_dir + "cocvr.log").c_str(), "w");
