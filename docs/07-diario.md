@@ -39,7 +39,7 @@ Entradas em ordem cronológica; a mais recente fica no final. Registre resultado
 
 **Conclusão**: risco "OpenXR 32-bit no Virtual Desktop" **eliminado**. Rota de entrega de frames: OpenXR **no próprio processo do jogo** (D3D11 no lado OpenXR); falta provar a ponte D3D9→D3D11 (D3D9Ex com surface compartilhada, ou D3D9On12 não é necessário).
 
-**Pendente**: confirmar visualmente vermelho/azul no headset (pergunta ao usuário).
+**Confirmado visualmente pelo usuário**: cada olho viu uma cor (vermelho/azul). Fase 0 concluída.
 
 ## 2026-12-11 — Fase 1: plugin `src/cocvr` (cocvr.asi)
 
