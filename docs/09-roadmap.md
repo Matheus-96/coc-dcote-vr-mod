@@ -14,14 +14,16 @@ Visão geral do que foi feito e do que vem. Critérios de aceite detalhados de c
 ## Concluída em 2026-12-11
 **2c — Análise do render**: ponto de reentrada identificado (`HfeScene::Render` `0x45b1e0`; SetTransform `0x425490`). Pendências técnicas que a fase 4 deve resolver: o objeto do mundo (`0x5d4cb7`) chama `Present` por dentro; passada de texturas dinâmicas deve rodar 1×; custo ×2 dos ≈585 draws.
 
-## Em andamento (autorizada em 2026-12-11)
-**Fase 3 — cabeça controla a câmera**: implementada (ver `07-diario.md`), **aguardando teste com headset**. Pendente da fase: aim/interação seguirem a cabeça (confirmar `HeadAim`), giro do corpo no stick direito (Touch, fase 5).
-**Não iniciar a fase 4 sem autorização.**
+## Concluída em 2026-12-11
+**Fase 3 — cabeça controla a câmera**: rotação perfeita, F8 OK, janela monoscópica ancorada na pose. Braços seguem "mais ou menos" (`HeadNode`); reavaliar com arma na fase 5.
+
+## Próximo (aguardando autorização)
+**Fase 4 — estéreo real.** Não iniciar sem autorização.
 
 ## Fases seguintes
 | Fase | Objetivo | Critério de aceite |
 |---|---|---|
-| 3 | **Cabeça controla a câmera** (monoscópico): compor rotação da cabeça no `UpdateView`, aim segue a cabeça, giro do corpo no stick direito, recentralizar | Olhar em volta no headset muda o que o jogo desenha sem enjoo; cabeça nunca perde controle |
+| 3 ✔ | **Cabeça controla a câmera** (monoscópico): compor rotação da cabeça no `UpdateView`, aim segue a cabeça, giro do corpo no stick direito, recentralizar | Olhar em volta no headset muda o que o jogo desenha sem enjoo; cabeça nunca perde controle |
 | 4 | **Estéreo real**: render por olho (projeção assimétrica do OpenXR, IPD), swapchain por olho, camada de projeção | Profundidade correta nos dois olhos; ≥ 60 fps de jogo sem artefatos de oclusão |
 | 5 | **Controles Touch + conforto**: mapeamento completo, bob/shake off, efeitos de insanidade suavizados, vignette opcional, snap turn opcional | Capítulo 1 (`01_house`) jogável do início ao fim com cabeça + Touch |
 | 5b | **Menus/inventário/diário/loading/vídeos** em painel curvo (cylinder layer); cutscenes que arrastam a câmera → tela virtual | Nenhuma situação força movimento de câmera no headset |
