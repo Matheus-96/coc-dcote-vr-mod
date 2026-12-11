@@ -4,8 +4,8 @@
 #include <windows.h>
 #include <d3d9.h>
 #include <d3d9on12.h>
-#include <d3d12.h>
 #include <MinHook.h>
+#include "vr.h"
 #include <cstdio>
 #include <cstdarg>
 #include <cstring>
@@ -16,9 +16,11 @@ static FILE* g_log = nullptr;
 static CRITICAL_SECTION g_lock;
 static std::string g_dir;
 static int g_fovOverride = 0;
+static int g_vr = 0;
+static std::string g_ini;
 static int g_exProbe = 0;      // 0 = off | 2 = testa textura compartilhada no device normal | 3 = roda o jogo sobre D3D9On12 (1 = D3D9Ex: descartado, crasha o jogo)
 
-static void Log(const char* fmt, ...) {
+void Log(const char* fmt, ...) {
     if (!g_log) return;
     char buf[1024];
     va_list ap; va_start(ap, fmt); vsnprintf(buf, sizeof buf, fmt, ap); va_end(ap);
@@ -79,6 +81,7 @@ static void SharedTextureTest(IDirect3DDevice9* dev);
 
 static HRESULT STDMETHODCALLTYPE H_Present(IDirect3DDevice9* dev, const RECT* a, const RECT* b, HWND w, const RGNDATA* c) {
     ++g_frames; ++g_totalFrames;
+    if (vr::Active()) vr::OnPresent(dev);
     if (g_exProbe && !g_sharedTested && g_totalFrames >= 120) { g_sharedTested = true; SharedTextureTest(dev); }
     DWORD now = GetTickCount();
     if (!g_lastReport) g_lastReport = now;
@@ -149,12 +152,13 @@ static IDirect3D9* WINAPI H_Real9(UINT v) {
     typedef IDirect3D9*(WINAPI * Create9On12_t)(UINT, D3D9ON12_ARGS*, UINT);
     auto fn = (Create9On12_t)GetProcAddress(GetModuleHandleA("d3d9.dll"), "Direct3DCreate9On12");
     IDirect3D9* d = nullptr;
-    if (fn) { D3D9ON12_ARGS a = {}; a.Enable9On12 = TRUE; d = fn(v, &a, 1); }
+    if (fn) { D3D9ON12_ARGS a = {}; if (vr::Active()) vr::FillOn12Args(&a); else a.Enable9On12 = TRUE; d = fn(v, &a, 1); }
     Log("Probe: Direct3DCreate9On12 %s -> %p", fn ? "ok" : "ausente", d);
     return d ? d : o_Real9(v);
 }
 
 static IDirect3D9* WINAPI H_Create9(UINT v) {
+    if (g_vr && !g_realHooked && !vr::Active()) { if (vr::Init(g_ini.c_str())) g_exProbe = 3; else g_vr = 0; }
     if (g_exProbe == 3 && !g_realHooked) {
         g_realHooked = true;
         void* real = (void*)GetProcAddress(GetModuleHandleA("d3d9.dll"), "Direct3DCreate9");
@@ -203,8 +207,10 @@ static void Init(HMODULE self) {
     std::string ini = g_dir + "cocvr.ini";
     if (GetPrivateProfileIntA("General", "Log", 1, ini.c_str())) g_log = fopen((g_dir + "cocvr.log").c_str(), "w");
     g_fovOverride = (int)GetPrivateProfileIntA("General", "FovOverride", 0, ini.c_str());
+    g_ini = ini; g_vr = (int)GetPrivateProfileIntA("VR", "Enable", 0, ini.c_str());
     g_exProbe = (int)GetPrivateProfileIntA("General", "ExProbe", 0, ini.c_str());
     Log("cocvr fase 1 | FovOverride=%d ExProbe=%d", g_fovOverride, g_exProbe);
+    Log("VR=%d", g_vr);
 
     // so mexe no codigo se for o exe esperado (prologos conferidos)
     Site sites[] = {

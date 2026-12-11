@@ -98,3 +98,13 @@ Plugin atualizado: `ExProbe` = 0 off / 2 textura compartilhada no device normal 
 **Conclusão**: rota de entrega de frames = **D3D9On12 → `UnwrapUnderlyingResource` → cópia D3D12 para o swapchain OpenXR D3D12** (VDXR 32-bit expõe `XR_KHR_D3D12_enable`). Nós criamos o device e a fila D3D12 (no adaptador exigido pelo runtime) e os entregamos ao D3D9On12 via `D3D9ON12_ARGS`.
 
 **Fatos sobre a API** (spec `microsoft/DirectX-Specs/d3d/TranslationLayerResourceInterop.md`, SDK `d3d9on12.h` 10.0.26100): `ppD3D12Queues[0]` opcional (se nulo, 9On12 cria a sua); `NumQueues` 0 ou 1; Unwrap agenda esperas na fila passada para trabalho pendente; recurso fica "emprestado" até `ReturnUnderlyingResource(res, n, valores, fences)`; nenhum uso D3D9 do recurso enquanto emprestado. **A spec não diz em qual `D3D12_RESOURCE_STATE` o recurso chega nem se a fila precisa ser uma das registradas**: será descoberto por teste (`StageState` no ini).
+
+## 2026-12-11 — Fase 2: módulo VR (tela virtual) escrito
+
+`src/cocvr/vr.cpp`/`vr.h`, ligado por `[VR] Enable=1` no `cocvr.ini`:
+- `vr::Init` (antes do `Direct3DCreate9`): instância OpenXR com `XR_KHR_D3D12_enable` (+ `XR_FB_display_refresh_rate` se existir), device e fila D3D12 no adaptador exigido pelo runtime, sessão, espaços LOCAL e VIEW, thread de frames. Sem runtime/headset → loga e o jogo segue plano.
+- `FillOn12Args`: o detour do `Direct3DCreate9` real passa nossa fila/device ao `Direct3DCreate9On12`.
+- `vr::OnPresent` (a cada Present, antes do real): `StretchRect` do backbuffer → textura-estágio D3D9 → `UnwrapUnderlyingResource` → `CopyResource` para a imagem do swapchain OpenXR (barreiras RT↔COPY_DEST) → `ReturnUnderlyingResource` com a fence. Síncrono (espera a fence), serve de prova.
+- Thread OpenXR: laço `xrWaitFrame/BeginFrame/EndFrame` na taxa do display, camada **quad** (tela virtual) fixa no espaço LOCAL, posicionada à frente da cabeça (só yaw) no primeiro frame e recentrada com **F8**. Pede `RefreshRate` (120) via `xrRequestDisplayRefreshRateFB`.
+- Parâmetros no ini: `ScreenWidthCm`, `ScreenDistCm`, `StageState` (estado D3D12 do recurso desembrulhado; a spec não o define), `RefreshRate`.
+- **Ainda não testado com headset.**
