@@ -1,0 +1,31 @@
+# Roadmap
+
+Visão geral do que foi feito e do que vem. Critérios de aceite detalhados de cada fase estão em `05-plano.md`; decisões em `04-decisoes.md`; descobertas em `08-discovery.md`.
+**Regra atual (pedido do usuário, 2026-12-11): não iniciar a próxima fase sem autorização explícita.**
+
+## Concluído
+| Fase | Entrega | Resultado |
+|---|---|---|
+| 0 | Investigação, grill de escopo, docs | Decisões Q1–Q16 registradas |
+| 1 | Sonda OpenXR 32-bit + plugin `.asi` com hooks de câmera | OpenXR 32-bit via VDXR funciona; `UpdateView`/`SetProjection` confirmados a 60/s; patch HD coexiste |
+| 2 | Ponte de frames D3D9On12 → OpenXR D3D12, tela virtual | Jogo em "tela de cinema" no Quest 2, nítido, fluido, 120 Hz (jogo 60 fps), ponte ≈ 2,5 ms, gamma correto |
+| 2b | Mapa de render (BeginScene) | Coletado: 2 passadas/frame sob `FUN_004b7450`; **análise estática ainda pendente** |
+
+## Próximo (aguardando autorização)
+**2c — Análise do mapa de render (só RE, sem mudar o jogo)**: decompilar `FUN_004b7450`, `FUN_00457040`, `FUN_00401410`; achar quem chama `0x4b4bba`; classificar as 2 passadas (cena × overlay/pós); ver passadas em menu/cutscene. Saída: ponto de reentrada para renderizar por olho, registrado em `01-alvo-e-engenharia-reversa.md`.
+
+## Fases seguintes
+| Fase | Objetivo | Critério de aceite |
+|---|---|---|
+| 3 | **Cabeça controla a câmera** (monoscópico): compor rotação da cabeça no `UpdateView`, aim segue a cabeça, giro do corpo no stick direito, recentralizar | Olhar em volta no headset muda o que o jogo desenha sem enjoo; cabeça nunca perde controle |
+| 4 | **Estéreo real**: render por olho (projeção assimétrica do OpenXR, IPD), swapchain por olho, camada de projeção | Profundidade correta nos dois olhos; ≥ 60 fps de jogo sem artefatos de oclusão |
+| 5 | **Controles Touch + conforto**: mapeamento completo, bob/shake off, efeitos de insanidade suavizados, vignette opcional, snap turn opcional | Capítulo 1 (`01_house`) jogável do início ao fim com cabeça + Touch |
+| 5b | **Menus/inventário/diário/loading/vídeos** em painel curvo (cylinder layer); cutscenes que arrastam a câmera → tela virtual | Nenhuma situação força movimento de câmera no headset |
+| 6 | **Marco: capítulo 1 completo em estéreo** + polimento (escala, performance, fence sem espera) | Capítulo 1 sem crash, sem desconforto grave |
+| 7 (futuro) | Nível D: mãos e armas flutuantes (sem IK) | Arma segue controle; design não deve impedir (decisão Q1) |
+
+## Riscos que podem mudar o plano
+1. Passada de cena não reentrante → fallback: duplicar draw calls num proxy D3D9.
+2. Oclusão/queries e dependências de câmera (sombras, culling) quebrarem no 2º render.
+3. Escala do mundo ≠ 1 u/cm → ajustar escala de IPD/translação.
+4. Custo por frame: dois renders a 60 fps pode estourar CPU do jogo (mono-thread) → medir antes de investir.

@@ -147,3 +147,6 @@ Plugin atualizado: `ExProbe` = 0 off / 2 textura compartilhada no device normal 
 **Mudança**: `BeginScene` agora é hookado no vtable do device **do jogo** (o jogo chama esse endereço) e o chamador é obtido por **varredura heurística de pilha** (valores em `.text` do exe logo após um `CALL`). Objetivo: mapear a cadeia de chamadas até a função que renderiza a cena do jogador.
 
 **Fase 2 (tela virtual) concluída.** Próximo: mapa de render → fase 3/4 (cabeça controla a câmera, estéreo).
+
+## 2026-12-11 — Mapa de render coletado; docs consolidados
+Varredura de pilha no `BeginScene` (2 por frame) coletada e resolvida no Ghidra (ver `08-discovery.md` §5). Criados `08-discovery.md` e `09-roadmap.md`. **Pedido do usuário: não iniciar a próxima fase ainda** (aguardando autorização; a análise 2c e a fase 3 não foram começadas).
