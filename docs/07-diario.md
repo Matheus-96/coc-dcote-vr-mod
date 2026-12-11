@@ -80,3 +80,11 @@ Segundo log, já em gameplay (giro lento e caminhada no capítulo 1):
 4. DXVK (Vulkan), mais trabalhoso.
 
 Plugin atualizado: `ExProbe` = 0 off / 2 textura compartilhada no device normal / 3 D3D9On12. Próxima rodada: `ExProbe=2`.
+
+## 2026-12-11 — Fase 2: textura compartilhada no device D3D9 comum
+
+**`ExProbe=2` (medido, RX 9060 XT, driver 32.0.32029.2010)**: o jogo roda normal (60 fps, sem crash). No frame 120:
+- `QueryInterface(IDirect3DDevice9Ex)` → `E_NOINTERFACE` (esperado);
+- `CreateTexture` RT/DEFAULT com `pSharedHandle` → **`0x8876086c` (`D3DERR_INVALIDCALL`)**, handle nulo.
+
+**Conclusão**: compartilhamento direto de textura a partir do device D3D9 comum **não funciona** neste driver. Rota 1 descartada. Próximo: `ExProbe=3` (D3D9On12).
