@@ -3,6 +3,8 @@
 // Carregado pelo Ultimate ASI Loader (Engine\dinput8.dll) a partir de Engine\scripts\.
 #include <windows.h>
 #include <d3d9.h>
+#include <d3d9on12.h>
+#include <d3d12.h>
 #include <MinHook.h>
 #include <cstdio>
 #include <cstdarg>
@@ -14,7 +16,7 @@ static FILE* g_log = nullptr;
 static CRITICAL_SECTION g_lock;
 static std::string g_dir;
 static int g_fovOverride = 0;
-static int g_exProbe = 0;      // 1 = troca Direct3DCreate9 por Direct3DCreate9Ex e testa texturas compartilhadas
+static int g_exProbe = 0;      // 0 = off | 2 = testa textura compartilhada no device normal | 3 = roda o jogo sobre D3D9On12 (1 = D3D9Ex: descartado, crasha o jogo)
 
 static void Log(const char* fmt, ...) {
     if (!g_log) return;
@@ -112,11 +114,21 @@ static HRESULT STDMETHODCALLTYPE H_Present(IDirect3DDevice9* dev, const RECT* a,
 static void SharedTextureTest(IDirect3DDevice9* dev) {
     IDirect3DDevice9Ex* ex = nullptr;
     HRESULT q = dev->QueryInterface(__uuidof(IDirect3DDevice9Ex), (void**)&ex);
-    Log("ExProbe: QueryInterface(IDirect3DDevice9Ex) -> 0x%08lx", q);
+    Log("Probe: QueryInterface(IDirect3DDevice9Ex) -> 0x%08lx", q);
     if (ex) ex->Release();
+    IDirect3DDevice9On12* on12 = nullptr;
+    q = dev->QueryInterface(__uuidof(IDirect3DDevice9On12), (void**)&on12);
+    Log("Probe: QueryInterface(IDirect3DDevice9On12) -> 0x%08lx", q);
+    if (on12) {
+        ID3D12Device* d12 = nullptr;
+        HRESULT h = on12->GetD3D12Device(__uuidof(ID3D12Device), (void**)&d12);
+        Log("Probe: GetD3D12Device -> 0x%08lx dev=%p", h, d12);
+        if (d12) d12->Release();
+        on12->Release();
+    }
     IDirect3DTexture9* tex = nullptr; HANDLE shared = nullptr;
     HRESULT hr = dev->CreateTexture(1024, 1024, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &tex, &shared);
-    Log("ExProbe: CreateTexture com handle compartilhado -> 0x%08lx handle=%p", hr, shared);
+    Log("Probe: CreateTexture RT/DEFAULT com handle compartilhado -> 0x%08lx handle=%p", hr, shared);
     if (tex) tex->Release();
 }
 
@@ -130,17 +142,27 @@ static HRESULT STDMETHODCALLTYPE H_CreateDevice(IDirect3D9* d3d, UINT ad, D3DDEV
     return hr;
 }
 
+static Create9_t o_Real9 = nullptr;
+static bool g_realHooked = false;
+// Detour no Direct3DCreate9 REAL do d3d9.dll: fica por dentro da cadeia do patch HD (que ainda hooka CreateDevice/Present)
+static IDirect3D9* WINAPI H_Real9(UINT v) {
+    typedef IDirect3D9*(WINAPI * Create9On12_t)(UINT, D3D9ON12_ARGS*, UINT);
+    auto fn = (Create9On12_t)GetProcAddress(GetModuleHandleA("d3d9.dll"), "Direct3DCreate9On12");
+    IDirect3D9* d = nullptr;
+    if (fn) { D3D9ON12_ARGS a = {}; a.Enable9On12 = TRUE; d = fn(v, &a, 1); }
+    Log("Probe: Direct3DCreate9On12 %s -> %p", fn ? "ok" : "ausente", d);
+    return d ? d : o_Real9(v);
+}
+
 static IDirect3D9* WINAPI H_Create9(UINT v) {
-    IDirect3D9* d3d = nullptr;
-    if (g_exProbe) {
-        typedef HRESULT(WINAPI * Create9Ex_t)(UINT, IDirect3D9Ex**);
-        auto fn = (Create9Ex_t)GetProcAddress(GetModuleHandleA("d3d9.dll"), "Direct3DCreate9Ex");
-        IDirect3D9Ex* ex = nullptr;
-        HRESULT hr = fn ? fn(v, &ex) : E_FAIL;
-        Log("ExProbe: Direct3DCreate9Ex -> 0x%08lx", hr);
-        if (SUCCEEDED(hr)) d3d = ex;
+    if (g_exProbe == 3 && !g_realHooked) {
+        g_realHooked = true;
+        void* real = (void*)GetProcAddress(GetModuleHandleA("d3d9.dll"), "Direct3DCreate9");
+        MH_STATUS r = real ? MH_CreateHook(real, (void*)H_Real9, (void**)&o_Real9) : MH_ERROR_NOT_CREATED;
+        if (r == MH_OK) r = MH_EnableHook(real);
+        Log("Probe: detour no Direct3DCreate9 real -> %s", MH_StatusToString(r));
     }
-    if (!d3d) d3d = o_Create9(v);
+    IDirect3D9* d3d = o_Create9(v);
     Log("Direct3DCreate9(%u) -> %p", v, d3d);
     if (d3d && !g_createDeviceHooked) {
         void** vt = *(void***)d3d;

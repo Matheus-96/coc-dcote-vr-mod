@@ -66,3 +66,17 @@ Segundo log, já em gameplay (giro lento e caminhada no capítulo 1):
 - Câmera do jogador/cena: `node` ≠ 0, FOV 55°, far 50000.
 
 **Experimento preparado (`ExProbe=1` em `cocvr.ini`)**: troca `Direct3DCreate9` por `Direct3DCreate9Ex` e, no frame 120, testa (a) `QueryInterface(IDirect3DDevice9Ex)` e (b) `CreateTexture` com handle compartilhado. Decide se a ponte D3D9→OpenXR pode ser zero-copy. Aguardando rodada de jogo do usuário. Se falhar: renderizar com um segundo dispositivo D3D9Ex + cópia, ou D3D9On12/DXVK (ver `03-possibilidades-e-dificuldades.md`).
+
+## 2026-12-11 — Fase 2: D3D9Ex descartado
+
+**Experimento `ExProbe=1`** (substituir `Direct3DCreate9` por `Direct3DCreate9Ex`): o jogo **crasha** na inicialização, `0xC0000005` em `CoCMainWin32.exe+0x670e` (VA `0x40670e`), dentro de `FUN_00406450` (init do D3D, `CoCD3DManager.cpp`). Essa função cria um vertex buffer na pool DEFAULT e faz `Lock`; o código escreve no ponteiro devolvido sem checar. Num device D3D9Ex o `Lock` de recurso DEFAULT não dinâmico é proibido, então o ponteiro vem nulo. **Causa provável** (não confirmada com depurador). Também: o experimento pulou a cadeia do patch HD (`windowed=0` no log), o que é um fator de confusão, mas não explica o ponteiro nulo.
+
+**Conclusão**: o device do jogo tem de continuar sendo D3D9 comum. Compartilhamento zero-copy via D3D9Ex não é viável.
+
+**Rotas restantes** para levar a imagem ao OpenXR:
+1. Textura compartilhada criada no device D3D9 comum (`CreateTexture` com `pSharedHandle`) — oficialmente só D3D9Ex; testar se o driver aceita (`ExProbe=2`).
+2. **D3D9On12** (`Direct3DCreate9On12`, API documentada do Windows 10+): o jogo continua em D3D9 comum, e `UnwrapUnderlyingResource` entrega o recurso D3D12, que o VDXR aceita (`XR_KHR_D3D12_enable`) — como no mod de Splinter Cell (`ExProbe=3`). Implementado com detour no `Direct3DCreate9` real para ficar dentro da cadeia do patch HD.
+3. Fallback: leitura por CPU (`GetRenderTargetData`) → upload D3D11. Lento (2 olhos 2112x2304 a 60 fps), serve só de prova.
+4. DXVK (Vulkan), mais trabalhoso.
+
+Plugin atualizado: `ExProbe` = 0 off / 2 textura compartilhada no device normal / 3 D3D9On12. Próxima rodada: `ExProbe=2`.
