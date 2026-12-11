@@ -80,3 +80,17 @@ Esses dois pontos (`0x4347c0` e `0x434ca0`) são o gancho natural para head trac
 | Projeção | `[1.081 0 0 0; 0 1.921 0 0; 0 0 -1 -1; 0 0 -8.001 0]` — D3DXMatrixPerspectiveFovRH com far muito grande |
 
 Consequência para o plano: head tracking = pós-processar a view depois do `UpdateView` original (compor a rotação da cabeça sobre `fwd/up` e recalcular a matriz), e substituir a projeção por olho. Os planos de frustum (`+0x50`) vêm da projeção em `SetProjection` e precisam acompanhar o FOV do headset.
+
+
+## Render de gameplay (fase 2c; detalhes em `08-discovery.md` §5)
+| Endereço | Nome (nosso) | O que é |
+|---|---|---|
+| `0x58eb30` | `RenderFrame` | chama `Scene_Render(dev)` + `0x5dbac0` + `0x5da510` |
+| `0x45b1e0` | `HfeScene::Render(dev)` (thiscall) | seta VIEW/PROJ, passada de texturas dinâmicas, laço de objetos (virtual +8) |
+| `0x425490` | `Dev_SetTransform(type, m)` (thiscall) | cache de estado; 2=VIEW, 3=PROJ |
+| `0x434f70` / `0x434fa0` | `Camera_GetViewMatrix` / `Camera_GetProjMatrix` | `camera+0x114` / (`+0x110` [hipótese]) |
+| `0x49b070` | `Characters_UpdateDynTextures` | 0 draws; Begin/EndScene próprios |
+| `0x5d4cb7…0x5d4dc3` | `WorldObject_Render` (Ghidra não definiu função) | `BeginScene`, ≈585 draws, `EndScene`, chama Present |
+| `0x401410` | `Dev_BeginScene` | wrapper com lock |
+| `0x457040` | `Dev_Present` | wrapper com mutex/lost-device |
+| `0x4b7450` | `LoadingScreen_Render` | só loading |

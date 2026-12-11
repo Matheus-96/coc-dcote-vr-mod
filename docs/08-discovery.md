@@ -31,13 +31,27 @@ Arquitetura vigente (`src/cocvr/vr.cpp`): nós criamos device + fila D3D12 no ad
 - Custo da ponte síncrona: **0,7–3,5 ms/frame** (orçamento 16,6 ms).
 - Resultado visual (usuário): tela de cinema nítida, sem tremer, fluida; cinza corrigido com o hook real.
 
-## 5. Mapa de render (fase 2c, em andamento)
-**Correção (2026-12-11)**: a primeira captura de pilha estava no alvo errado. `FUN_004b7450` contém a string `CoCStateGameLoadingScreen.cpp`: é o **render da tela de carregamento**. A captura pegou os primeiros frames após o primeiro `UpdateView`, que ocorreram no loading (~18 fps). Decompilado:
-- `FUN_004b7450(float dt)` (loading): `BeginScene` via `FUN_00401410` → desenha elementos da tela de loading (`FUN_004b7010`, `FUN_004b6500`...) → `FUN_00457040` (Present) → `FUN_004b7d40/7ad0`... Não é a cena do jogo.
-- `FUN_00401410` = wrapper de `BeginScene` (`vtable+0xA4` = índice 41) com `FUN_00456230/50` (lock/unlock da engine).
-- `FUN_00457040(a,b)` = wrapper de **`Present`** (`vtable+0x44` = índice 17): `WaitForSingleObject(mutex)`, trata `D3DERR_DEVICELOST` (`0x887...`), zera tabelas de estado de render (`in_ECX[0x9c..]=-1`) e libera. O objeto `this` (ECX) é o gerenciador do device (`CoCD3DManager`), com `[0]`=mutex e `[0x1a]`=`IDirect3DDevice9*`.
-- `FUN_00553dd0`: laço de espera com callback (`param_1[1]`) e timeout — infraestrutura do loading, não render.
-**Consequência**: o mapa de render de **gameplay** ainda não existe. A instrumentação foi trocada: após 600 frames de gameplay (com `UpdateView` ativo), registra 3 frames com a **sequência de eventos** (`UV`, `SP`, `BS`, `ES[draws=N]`, `PRESENT`) e a pilha de `BeginScene`/`EndScene` (hooks no device do jogo, incl. contagem de `DrawIndexedPrimitive`/`DrawPrimitive`). Pendente: rodar e analisar.
+## 5. Mapa de render (fase 2c — análise concluída, 2026-12-11)
+**Nota**: a primeira captura era da tela de loading (`FUN_004b7450`, string `CoCStateGameLoadingScreen.cpp`), descartada. Abaixo, o que vale para **gameplay**, medido com traço de eventos após 600 frames estáveis (3 frames idênticos).
+
+### Sequência por frame (observada)
+`SP(cam,55) UV(cam)` → `BeginScene/EndScene [0 draws]` → `BeginScene/EndScene [≈585 draws]` → `Present`. (Um 3º `BeginScene` aparece dentro do `Present` e é interno do d3d9on12: ignorar.) `SetProjection` + `UpdateView` rodam **antes** de qualquer BeginScene, uma vez por frame, mesma câmera `0x04470E64`.
+
+### Cadeia de chamadas (offsets = endereço − 0x400000 já somado; endereços absolutos)
+`FUN_0058eb30` (render de um frame; `if (this[4]==0)`: obtém device `FUN_00401290`, chama `FUN_0045b1e0(dev)`, depois `FUN_005dbac0`, `FUN_005da510`) → **`FUN_0045b1e0(dev)`** = render de `HfeScene` (`.\HfeScene.cpp`), `thiscall` com `this`=cena:
+1. `FUN_00425490(2, FUN_00434f70())` e `FUN_00425490(3, FUN_00434fa0())` com a câmera da cena (`this+0x10`): **SetTransform(VIEW=2, PROJECTION=3)** a partir de `camera+0x114` (matriz view) e do ponteiro de projeção (`FUN_00434fa0`, `camera+0x110` **[hipótese]**).
+2. `FUN_0049b070(dev, this+0xc)` — passada 1 (**0 draws**): monta/atualiza texturas dinâmicas de personagens animados (`CoCAnimatedCharacter.h`, partes danificadas, até 8 slots; Begin/EndScene próprios sobre render-target) — **não é a cena**.
+3. Laço sobre os objetos da cena (`FUN_00478bc0`, `HfeScene.cpp`): para cada objeto visível (`FUN_0045db20`), chama o método virtual `vtable+8(dev, this+0xc)`. Um desses objetos (código em `0x5d4cb7…0x5d4dc3`, **não reconhecido pelo Ghidra como função** — precisa de "create function" manual) faz `BeginScene` (ret `0x5d4dc3`), ≈585 draws, `EndScene` (`0x5d4d33`) e chama o wrapper de `Present` (`FUN_00457040`). É o renderizador do mundo.
+
+### Peças de infraestrutura confirmadas
+- `FUN_00425490(int type, float* m4x4)` = **`SetTransform` do wrapper de device da engine** (`HfeDirect3DDevice.inl`): copia 64 bytes para o cache de estado (`this+0x8cc+type*0x40`, tipos 0..9, bit 0x100 = segundo banco) e marca sujo. O device só é atualizado depois, ao desenhar. **É o ponto ideal de interceptação** para trocar VIEW/PROJECTION por olho.
+- `FUN_00401410` = wrapper de `BeginScene` (lock `FUN_00456230/50` + `vtable+0xA4`); `FUN_00457040` = wrapper de `Present` (mutex, `D3DERR_DEVICELOST`, zera caches de estado).
+- `FUN_004b6370` (ret `0x4b63ea`) é despacho de mensagens/eventos no meio da pilha (não é render); `FUN_00568250`, `FUN_004b54c0` idem.
+
+### Implicações para o estéreo (fase 4)
+- **Ponto de reentrada**: `FUN_0045b1e0(dev)` (this = cena). Dá para chamá-la duas vezes por frame, uma por olho, entre SetProjection/UpdateView e o Present, trocando VIEW/PROJ via hook de `FUN_00425490` (ou escrevendo em `camera+0x110/0x114`). Hook de `FUN_0045b1e0` com chamada dupla evita duplicar draw calls.
+- **Cuidados**: (a) o objeto do mundo chama `Present` por dentro → o 2º render do mesmo frame **não pode** chamar o Present de novo (precisa neutralizar `FUN_00457040` na 1ª passada ou fazer o Present só no fim); (b) a passada 1 (texturas dinâmicas de personagens) deve rodar uma vez só; (c) ≈585 draws × 2 → custo de CPU do jogo duplica na parte de desenho (medir); (d) os planos do frustum (culling) são por câmera: o culling por olho precisa de frustum que cubra ambos (ou usar o da cabeça com margem).
+- **Alternativa se (a) for inviável**: proxy D3D9 que duplica draw calls por olho (rota B das decisões).
 
 ## 6. Riscos e incógnitas abertas
 - Técnica de estéreo (re-render da cena vs. duplicar draw calls): decidir após a análise da seção 5. Cuidar de oclusão (queries), HUD/efeitos, sombras/mapas dependentes da câmera, culling por frustum.

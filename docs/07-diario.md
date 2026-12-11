@@ -153,3 +153,6 @@ Varredura de pilha no `BeginScene` (2 por frame) coletada e resolvida no Ghidra 
 
 ## 2026-12-11 — Fase 2c iniciada: correção do mapa de render
 Decompilação de `FUN_004b7450` mostrou que é o render da **tela de loading** (string `CoCStateGameLoadingScreen.cpp`); o mapa anterior estava no alvo errado. `FUN_00401410` = wrapper de BeginScene, `FUN_00457040` = wrapper de Present (`CoCD3DManager`). Nova instrumentação instalada: traço de eventos por frame (UV/SP/BS/ES/draws/PRESENT) após 600 frames de gameplay. Aguardando teste do usuário.
+
+## 2026-12-11 — Fase 2c concluída
+Traço de gameplay (3 frames idênticos): `SP UV → BS/ES[0 draws] → BS/ES[≈585 draws] → Present`. Cadeia: `RenderFrame 0x58eb30 → HfeScene::Render 0x45b1e0` (seta VIEW/PROJ via `Dev_SetTransform 0x425490`, passada 1 de texturas dinâmicas de personagens `0x49b070`, laço de objetos → objeto do mundo em `0x5d4cb7` com os ≈585 draws e que chama o Present por dentro). Registrado em `08-discovery.md` §5 e `01-...md`. Fase 3 não iniciada.
