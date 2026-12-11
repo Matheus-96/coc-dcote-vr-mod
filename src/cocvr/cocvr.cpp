@@ -1,0 +1,174 @@
+// cocvr.asi - fase 1: observa a camera do jogo (HfeCamera) e o Present, escreve cocvr.log.
+// Alvo: CoCMainWin32.exe GOG 1.0(A). Enderecos: docs/01-alvo-e-engenharia-reversa.md
+// Carregado pelo Ultimate ASI Loader (Engine\dinput8.dll) a partir de Engine\scripts\.
+#include <windows.h>
+#include <d3d9.h>
+#include <MinHook.h>
+#include <cstdio>
+#include <cstdarg>
+#include <cstring>
+#include <string>
+
+// ---------------------------------------------------------------- log / config
+static FILE* g_log = nullptr;
+static CRITICAL_SECTION g_lock;
+static std::string g_dir;
+static int g_fovOverride = 0;
+
+static void Log(const char* fmt, ...) {
+    if (!g_log) return;
+    char buf[1024];
+    va_list ap; va_start(ap, fmt); vsnprintf(buf, sizeof buf, fmt, ap); va_end(ap);
+    EnterCriticalSection(&g_lock);
+    SYSTEMTIME t; GetLocalTime(&t);
+    fprintf(g_log, "%02d:%02d:%02d.%03d %s\n", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, buf);
+    fflush(g_log);
+    LeaveCriticalSection(&g_lock);
+}
+
+// ---------------------------------------------------------------- camera (HfeCamera)
+// Offsets: docs/01-alvo-e-engenharia-reversa.md
+struct CamStat { void* self; unsigned updates, projCalls, totalUpdates; };
+static CamStat g_cams[64];
+static int g_camCount = 0;
+
+static CamStat* Stat(void* self) {
+    for (int i = 0; i < g_camCount; ++i) if (g_cams[i].self == self) return &g_cams[i];
+    if (g_camCount >= 64) return nullptr;
+    g_cams[g_camCount] = { self, 0, 0, 0 };
+    return &g_cams[g_camCount++];
+}
+static bool ReadFloats(const void* base, int off, float* out, int n) {
+    __try { memcpy(out, (const char*)base + off, n * sizeof(float)); return true; }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+
+typedef void(__fastcall* SetProj_t)(void* self, void* edx, float fovDeg, float aspect);     // 0x4347c0
+typedef void(__fastcall* UpdView_t)(void* self, void* edx);                                  // 0x434ca0
+static SetProj_t o_SetProj; static UpdView_t o_UpdView;
+
+static void __fastcall H_SetProj(void* self, void* edx, float fov, float aspect) {
+    EnterCriticalSection(&g_lock);
+    CamStat* s = Stat(self);
+    if (s) { ++s->projCalls; if (s->projCalls <= 3) Log("SetProjection cam=%p fov=%.2f aspect=%.4f%s", self, fov, aspect, g_fovOverride > 0 ? " (override ativo)" : ""); }
+    LeaveCriticalSection(&g_lock);
+    if (g_fovOverride > 0) fov = (float)g_fovOverride;
+    o_SetProj(self, edx, fov, aspect);
+}
+static void __fastcall H_UpdView(void* self, void* edx) {
+    o_UpdView(self, edx);
+    EnterCriticalSection(&g_lock);
+    CamStat* s = Stat(self);
+    if (s) { ++s->updates; ++s->totalUpdates; }
+    LeaveCriticalSection(&g_lock);
+}
+
+// ---------------------------------------------------------------- D3D9
+typedef HRESULT(STDMETHODCALLTYPE* Present_t)(IDirect3DDevice9*, const RECT*, const RECT*, HWND, const RGNDATA*);
+typedef HRESULT(STDMETHODCALLTYPE* CreateDevice_t)(IDirect3D9*, UINT, D3DDEVTYPE, HWND, DWORD, D3DPRESENT_PARAMETERS*, IDirect3DDevice9**);
+typedef IDirect3D9*(WINAPI* Create9_t)(UINT);
+static Present_t o_Present; static CreateDevice_t o_CreateDevice; static Create9_t o_Create9;
+static bool g_presentHooked = false, g_createDeviceHooked = false;
+
+static unsigned g_frames = 0; static DWORD g_lastReport = 0;
+
+static HRESULT STDMETHODCALLTYPE H_Present(IDirect3DDevice9* dev, const RECT* a, const RECT* b, HWND w, const RGNDATA* c) {
+    ++g_frames;
+    DWORD now = GetTickCount();
+    if (!g_lastReport) g_lastReport = now;
+    if (now - g_lastReport >= 1000) {
+        EnterCriticalSection(&g_lock);
+        Log("--- 1s: %u Present | cameras vistas: %d", g_frames, g_camCount);
+        for (int i = 0; i < g_camCount; ++i) {
+            CamStat& s = g_cams[i];
+            if (!s.updates && !s.projCalls) continue;
+            float proj[2] = {0, 0}, pos[3] = {0, 0, 0}, fwd[3] = {0, 0, 0};
+            ReadFloats(s.self, 0x48, proj, 2); ReadFloats(s.self, 0x04, pos, 3); ReadFloats(s.self, 0x10, fwd, 3);
+            Log("  cam %p: %u updates/s | fov=%.2f aspect=%.4f | pos(%.1f %.1f %.1f) fwd(%.3f %.3f %.3f) | projCalls=%u",
+                s.self, s.updates, proj[0], proj[1], pos[0], pos[1], pos[2], fwd[0], fwd[1], fwd[2], s.projCalls);
+            s.updates = 0;
+        }
+        LeaveCriticalSection(&g_lock);
+        g_frames = 0; g_lastReport = now;
+    }
+    return o_Present(dev, a, b, w, c);
+}
+
+static HRESULT STDMETHODCALLTYPE H_CreateDevice(IDirect3D9* d3d, UINT ad, D3DDEVTYPE t, HWND hw, DWORD fl, D3DPRESENT_PARAMETERS* pp, IDirect3DDevice9** out) {
+    HRESULT hr = o_CreateDevice(d3d, ad, t, hw, fl, pp, out);
+    Log("CreateDevice -> 0x%08lx | %ux%u windowed=%d", hr, pp ? pp->BackBufferWidth : 0, pp ? pp->BackBufferHeight : 0, pp ? pp->Windowed : -1);
+    if (SUCCEEDED(hr) && out && *out && !g_presentHooked) {
+        void** vt = *(void***)(*out);
+        if (MH_CreateHook(vt[17], (void*)H_Present, (void**)&o_Present) == MH_OK && MH_EnableHook(vt[17]) == MH_OK) { g_presentHooked = true; Log("Hook Present ok"); }
+    }
+    return hr;
+}
+
+static IDirect3D9* WINAPI H_Create9(UINT v) {
+    IDirect3D9* d3d = o_Create9(v);
+    Log("Direct3DCreate9(%u) -> %p", v, d3d);
+    if (d3d && !g_createDeviceHooked) {
+        void** vt = *(void***)d3d;
+        if (MH_CreateHook(vt[16], (void*)H_CreateDevice, (void**)&o_CreateDevice) == MH_OK && MH_EnableHook(vt[16]) == MH_OK) { g_createDeviceHooked = true; Log("Hook CreateDevice ok"); }
+    }
+    return d3d;
+}
+
+// Troca o slot da IAT do exe para Direct3DCreate9 (mesma tecnica do patch HD; encadeia com ele)
+static bool PatchIat(const char* dll, const char* func, void* hook, void** orig) {
+    BYTE* base = (BYTE*)GetModuleHandleA(nullptr);
+    auto* dos = (IMAGE_DOS_HEADER*)base; auto* nt = (IMAGE_NT_HEADERS*)(base + dos->e_lfanew);
+    auto& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+    for (auto* d = (IMAGE_IMPORT_DESCRIPTOR*)(base + dir.VirtualAddress); d->Name; ++d) {
+        if (_stricmp((char*)(base + d->Name), dll)) continue;
+        auto* names = (IMAGE_THUNK_DATA*)(base + d->OriginalFirstThunk);
+        auto* iat = (IMAGE_THUNK_DATA*)(base + d->FirstThunk);
+        for (; names->u1.AddressOfData; ++names, ++iat) {
+            if (IMAGE_SNAP_BY_ORDINAL(names->u1.Ordinal)) continue;
+            if (strcmp(((IMAGE_IMPORT_BY_NAME*)(base + names->u1.AddressOfData))->Name, func)) continue;
+            DWORD old; VirtualProtect(&iat->u1.Function, 4, PAGE_READWRITE, &old);
+            *orig = (void*)iat->u1.Function; iat->u1.Function = (DWORD)hook;
+            VirtualProtect(&iat->u1.Function, 4, old, &old);
+            return true;
+        }
+    }
+    return false;
+}
+
+// ---------------------------------------------------------------- init
+struct Site { DWORD va; const BYTE* expect; int len; void* hook; void** orig; const char* name; };
+static const BYTE kSetProj[] = {0xf3,0x0f,0x10,0x44,0x24,0x04,0xf3,0x0f,0x10,0x4c,0x24,0x08,0x83,0xec,0x0c,0x56};
+static const BYTE kUpdView[] = {0x83,0xec,0x7c,0x53,0x56,0x8b,0xf1,0x8b,0x8e,0x20,0x01,0x00,0x00,0x85,0xc9,0x57};
+
+static void Init(HMODULE self) {
+    char path[MAX_PATH]; GetModuleFileNameA(self, path, MAX_PATH);
+    g_dir = path; g_dir = g_dir.substr(0, g_dir.find_last_of("\\/") + 1);
+    std::string ini = g_dir + "cocvr.ini";
+    if (GetPrivateProfileIntA("General", "Log", 1, ini.c_str())) g_log = fopen((g_dir + "cocvr.log").c_str(), "w");
+    g_fovOverride = (int)GetPrivateProfileIntA("General", "FovOverride", 0, ini.c_str());
+    Log("cocvr fase 1 | FovOverride=%d", g_fovOverride);
+
+    // so mexe no codigo se for o exe esperado (prologos conferidos)
+    Site sites[] = {
+        {0x4347c0, kSetProj, sizeof kSetProj, (void*)H_SetProj, (void**)&o_SetProj, "SetProjection"},
+        {0x434ca0, kUpdView, sizeof kUpdView, (void*)H_UpdView, (void**)&o_UpdView, "UpdateView"},
+    };
+    bool codeOk = true;
+    for (auto& s : sites) if (memcmp((void*)s.va, s.expect, s.len)) { Log("Prologo de %s (0x%x) NAO confere: exe diferente do esperado, sem hooks de codigo", s.name, s.va); codeOk = false; }
+
+    if (MH_Initialize() != MH_OK) { Log("MH_Initialize falhou"); return; }
+    if (codeOk) for (auto& s : sites) {
+        MH_STATUS r = MH_CreateHook((void*)s.va, s.hook, s.orig);
+        if (r == MH_OK) r = MH_EnableHook((void*)s.va);
+        Log("Hook %s @0x%x -> %s", s.name, s.va, MH_StatusToString(r));
+    }
+    void* orig = nullptr;
+    bool ok = PatchIat("d3d9.dll", "Direct3DCreate9", (void*)H_Create9, &orig);
+    o_Create9 = (Create9_t)orig;
+    Log("IAT Direct3DCreate9: %s", ok ? "ok" : "NAO encontrado");
+}
+
+BOOL APIENTRY DllMain(HMODULE h, DWORD reason, LPVOID) {
+    if (reason == DLL_PROCESS_ATTACH) { DisableThreadLibraryCalls(h); InitializeCriticalSection(&g_lock); Init(h); }
+    return TRUE;
+}
