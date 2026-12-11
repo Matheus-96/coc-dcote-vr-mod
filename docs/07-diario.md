@@ -132,3 +132,18 @@ Plugin atualizado: `ExProbe` = 0 off / 2 textura compartilhada no device normal 
 **Também nesta versão (pesquisa para o estéreo)**: log do backtrace de cada `BeginScene` nos 4 primeiros frames depois do início do gameplay e contagem de `BeginScene` por frame. Objetivo: achar a função da engine que renderiza a cena do jogador (que precisaremos chamar duas vezes, uma por olho).
 
 **Pendente**: o usuário confirmar se o cinza sumiu; 120 Hz (só o app Virtual Desktop/Quest pode oferecer).
+
+## 2026-12-11 — Fase 2 concluída: gamma OK, 120 Hz OK
+
+**Feedback do usuário**: com a correção do hook, "funcionou tudo perfeito" (cinza resolvido; hipótese do gamma confirmada).
+
+**Medido (log, Quest 2 via Virtual Desktop)**:
+- `XR_FB_display_refresh_rate` agora lista **120** (o usuário habilitou no Virtual Desktop/Quest). Pedido de 120 aceito: **período de display 8,35 ms = 120 Hz**, estável. Jogo a 60 fps → razão exata 1:2 (decisão Q13 cumprida).
+- Custo da ponte: **0,7–3,5 ms/frame** (síncrona), p.ex. média ≈ 2,5 ms.
+- `dummy device`: endereços reais em `d3d9on12`: `Present`=`0x73D602A0`, `BeginScene`=`0x73CE6570`, `EndScene`=`0x73CE6670` (valem só nesta execução/ASLR).
+- Gameplay tem **2 `BeginScene` por frame**.
+- O backtrace via `CaptureStackBackTrace` só deu 2 frames **dentro do d3d9.dll** (o exe é compilado sem frame pointers e o hook estava no método interno do 9On12, que o jogo chama via wrappers do d3d9.dll).
+
+**Mudança**: `BeginScene` agora é hookado no vtable do device **do jogo** (o jogo chama esse endereço) e o chamador é obtido por **varredura heurística de pilha** (valores em `.text` do exe logo após um `CALL`). Objetivo: mapear a cadeia de chamadas até a função que renderiza a cena do jogador.
+
+**Fase 2 (tela virtual) concluída.** Próximo: mapa de render → fase 3/4 (cabeça controla a câmera, estéreo).

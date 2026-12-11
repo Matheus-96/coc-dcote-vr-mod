@@ -10,6 +10,7 @@
 #include <cstdarg>
 #include <cstring>
 #include <string>
+#include <intrin.h>
 
 // ---------------------------------------------------------------- log / config
 static FILE* g_log = nullptr;
@@ -92,9 +93,22 @@ static void LogStack(const char* tag, void* const* fr, int n) {
     }
     Log("  %s: %s", tag, line);
 }
+// Varredura heuristica da pilha: o exe nao usa frame pointers, entao CaptureStackBackTrace para cedo.
+// Aceita valores que apontam para .text do exe logo depois de uma instrucao CALL.
+static void ScanStack(const char* tag, void* sp) {
+    DWORD base = (DWORD)g_exe, lo = base + 0x1000, hi = base + 0x228000;
+    DWORD* p = (DWORD*)sp; char line[700]; int o = 0, found = 0;
+    for (int i = 0; i < 2048 && found < 16 && o < 640; ++i) {
+        DWORD v; __try { v = p[i]; } __except (EXCEPTION_EXECUTE_HANDLER) { break; }
+        if (v < lo || v >= hi) continue;
+        const BYTE* c = (const BYTE*)v;
+        if (c[-5] == 0xE8 || c[-2] == 0xFF || c[-3] == 0xFF || c[-6] == 0xFF) { o += snprintf(line + o, sizeof line - o, "+%05x(%d) ", v - base, i); ++found; }
+    }
+    Log("  %s: %s", tag, line);
+}
 static HRESULT STDMETHODCALLTYPE H_BeginScene(IDirect3DDevice9* d) {
     ++g_bsInFrame;
-    if (g_sawUpdateView && g_loggedFrames < 4) { void* fr[14]; USHORT n = CaptureStackBackTrace(1, 14, fr, nullptr); char t[32]; snprintf(t, sizeof t, "BeginScene #%u", g_bsInFrame); LogStack(t, fr, n); }
+    if (g_sawUpdateView && g_loggedFrames < 4) { char t[40]; snprintf(t, sizeof t, "BeginScene #%u ret=+%05x", g_bsInFrame, (unsigned)((DWORD)_ReturnAddress() - (DWORD)g_exe)); ScanStack(t, _AddressOfReturnAddress()); }
     return o_BeginScene(d);
 }
 static HRESULT STDMETHODCALLTYPE H_EndScene(IDirect3DDevice9* d) { return o_EndScene(d); }
@@ -164,9 +178,10 @@ static void SharedTextureTest(IDirect3DDevice9* dev) {
 static HRESULT STDMETHODCALLTYPE H_CreateDevice(IDirect3D9* d3d, UINT ad, D3DDEVTYPE t, HWND hw, DWORD fl, D3DPRESENT_PARAMETERS* pp, IDirect3DDevice9** out) {
     HRESULT hr = o_CreateDevice(d3d, ad, t, hw, fl, pp, out);
     Log("CreateDevice -> 0x%08lx | %ux%u windowed=%d", hr, pp ? pp->BackBufferWidth : 0, pp ? pp->BackBufferHeight : 0, pp ? pp->Windowed : -1);
-    if (SUCCEEDED(hr) && out && *out && !g_presentHooked) {
+    if (SUCCEEDED(hr) && out && *out) {
         void** vt = *(void***)(*out);
-        if (MH_CreateHook(vt[17], (void*)H_Present, (void**)&o_Present) == MH_OK && MH_EnableHook(vt[17]) == MH_OK) { g_presentHooked = true; Log("Hook Present ok"); }
+        if (vr::Active() && !o_BeginScene) { if (MH_CreateHook(vt[41], (void*)H_BeginScene, (void**)&o_BeginScene) == MH_OK) MH_EnableHook(vt[41]); Log("Hook BeginScene (device do jogo) %p", vt[41]); }
+        if (!g_presentHooked && MH_CreateHook(vt[17], (void*)H_Present, (void**)&o_Present) == MH_OK && MH_EnableHook(vt[17]) == MH_OK) { g_presentHooked = true; Log("Hook Present ok"); }
     }
     return hr;
 }
@@ -200,7 +215,6 @@ static bool HookRealDeviceMethods() {
         void** vt = *(void***)dev;
         void *pPresent = vt[17], *pBegin = vt[41], *pEnd = vt[42];
         ok = MH_CreateHook(pPresent, (void*)H_Present, (void**)&o_Present) == MH_OK && MH_EnableHook(pPresent) == MH_OK;
-        MH_CreateHook(pBegin, (void*)H_BeginScene, (void**)&o_BeginScene); MH_EnableHook(pBegin);
         MH_CreateHook(pEnd, (void*)H_EndScene, (void**)&o_EndScene); MH_EnableHook(pEnd);
         Log("dummy device: Present real=%p BeginScene=%p EndScene=%p -> hooks %s", pPresent, pBegin, pEnd, ok ? "ok" : "FALHOU");
         g_presentHooked = ok;
