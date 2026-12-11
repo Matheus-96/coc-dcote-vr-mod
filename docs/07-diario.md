@@ -156,3 +156,13 @@ Decompilação de `FUN_004b7450` mostrou que é o render da **tela de loading** 
 
 ## 2026-12-11 — Fase 2c concluída
 Traço de gameplay (3 frames idênticos): `SP UV → BS/ES[0 draws] → BS/ES[≈585 draws] → Present`. Cadeia: `RenderFrame 0x58eb30 → HfeScene::Render 0x45b1e0` (seta VIEW/PROJ via `Dev_SetTransform 0x425490`, passada 1 de texturas dinâmicas de personagens `0x49b070`, laço de objetos → objeto do mundo em `0x5d4cb7` com os ≈585 draws e que chama o Present por dentro). Registrado em `08-discovery.md` §5 e `01-...md`. Fase 3 não iniciada.
+
+## 2026-12-11 — Fase 3 iniciada (autorizada pelo usuário): cabeça controla a câmera — implementada, NÃO testada com headset
+**RE (REA/Ghidra, sem execução)**: `0x434ca0` UpdateView: se há nó (`+0x120`), puxa a matriz de mundo do nó (`node+0x30`, via `0x435e60`/`0x435d00`), posição de `node+0xc`, e `0x434a20` deriva `cam+0x10` (fwd), `+0x28` (up), `+0x1c` (3º vetor) e copia a matriz para `cam+0x124`; depois `D3DXMatrixLookAtRH(*(cam+0x114), pos, pos+fwd*1000, up)`. `0x434c30` = recalcula os 4 planos do frustum a partir da inversa da matriz de view (`cam+0x114`), grava em `cam+0x50..`.
+**Implementado** (`cocvr.cpp` `ApplyHead`, `vr.cpp`):
+- Thread OpenXR publica a pose da cabeça (VIEW em LOCAL, prevista para o próximo display) a cada frame.
+- Depois do `UpdateView` original, na câmera do jogador (`node`≠0, ≥5 updates): base do corpo = yaw do jogo (`BasePitch=0`) ; cabeça = pose do headset relativa ao yaw de referência (fixado ao recentrar, **F8**; também ao voltar de gameplay para menu). Mapa OpenXR→jogo: (x,y,z)→(direita=x, frente=−z, cima=y). Recalcula a view (LookAtRH idêntico ao do jogo), grava `cam+0x10/+0x28` (`HeadAim=1`, para que código que lê a câmera siga a cabeça) e chama `0x434c30` (frustum).
+- FOV da câmera do jogador forçado em `SetProjection` (`[VR] FovV`, padrão 75°).
+- Exibição (monoscópica): em gameplay o frame vira uma **janela** (quad no espaço LOCAL) orientada na direção da pose usada para desenhar aquele frame, com tamanho pelo FOV/aspecto, seguindo só a posição da cabeça; assim a latência vira borda preta, não balanço da imagem. Menu/loading continuam na tela de cinema.
+- Novas chaves `[VR]` no ini (opcionais): `HeadTrack`(1) `FovV`(75) `BasePitch`(0) `HeadAim`(1).
+**Pendente (teste humano)**: olhar em volta muda a imagem sem enjoo? direção certa (yaw/pitch/roll)? F8 recentra? o aim/interação segue a câmera (HeadAim) ou só o nó? Log: linhas `Cabeca:` a cada 300 frames em `cocvr.log`.

@@ -14,8 +14,9 @@ Visão geral do que foi feito e do que vem. Critérios de aceite detalhados de c
 ## Concluída em 2026-12-11
 **2c — Análise do render**: ponto de reentrada identificado (`HfeScene::Render` `0x45b1e0`; SetTransform `0x425490`). Pendências técnicas que a fase 4 deve resolver: o objeto do mundo (`0x5d4cb7`) chama `Present` por dentro; passada de texturas dinâmicas deve rodar 1×; custo ×2 dos ≈585 draws.
 
-## Próximo (aguardando autorização)
-**Fase 3 — cabeça controla a câmera.** Não iniciar sem autorização.
+## Em andamento (autorizada em 2026-12-11)
+**Fase 3 — cabeça controla a câmera**: implementada (ver `07-diario.md`), **aguardando teste com headset**. Pendente da fase: aim/interação seguirem a cabeça (confirmar `HeadAim`), giro do corpo no stick direito (Touch, fase 5).
+**Não iniciar a fase 4 sem autorização.**
 
 ## Fases seguintes
 | Fase | Objetivo | Critério de aceite |

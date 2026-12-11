@@ -11,6 +11,7 @@
 #include <cstring>
 #include <string>
 #include <intrin.h>
+#include <cmath>
 
 // ---------------------------------------------------------------- log / config
 static FILE* g_log = nullptr;
@@ -54,6 +55,15 @@ typedef void(__fastcall* SetProj_t)(void* self, void* edx, float fovDeg, float a
 typedef void(__fastcall* UpdView_t)(void* self, void* edx);                                  // 0x434ca0
 static SetProj_t o_SetProj; static UpdView_t o_UpdView;
 
+// Fase 3: cabeca controla a camera
+static int g_headTrack = 1;            // [VR] HeadTrack
+static float g_vrFov = 75.0f;          // [VR] FovV: FOV vertical (graus) forcado na camera do jogador em VR
+static int g_basePitch = 0;            // [VR] BasePitch: 1 = o pitch do jogo (mouse) soma ao da cabeca; 0 = so o yaw do corpo vem do jogo
+static int g_headAim = 1;              // [VR] HeadAim: 1 = tambem grava fwd/up da camera (aim/codigo que le a camera segue a cabeca)
+static float g_lastFov = 55.0f;
+static vr::HeadPose g_usedPose{{0, 0, 0, 1}, {0, 0, 0}, false};   // pose usada no ultimo UpdateView
+typedef void(__fastcall* Frustum_t)(void* self, void* edx);        // 0x434c30: recalcula os 4 planos do frustum a partir da matriz de view (+0x114)
+
 static bool g_uvThisFrame = false, g_tracing = false; static unsigned g_gameFrames = 0, g_traceDone = 0, g_draws = 0;
 static char g_trace[3000]; static int g_traceLen = 0;
 static void Tr(const char* fmt, ...) {
@@ -67,15 +77,77 @@ static void __fastcall H_SetProj(void* self, void* edx, float fov, float aspect)
     LeaveCriticalSection(&g_lock);
     Tr("SP(%p,%.0f) ", self, fov);
     if (g_fovOverride > 0) fov = (float)g_fovOverride;
+    else if (g_headTrack && vr::Active()) { void* node = nullptr; ReadFloats(self, 0x120, (float*)&node, 1); if (node) fov = g_vrFov; }   // so a camera do jogador (tem no de cena)
+    g_lastFov = fov;
     o_SetProj(self, edx, fov, aspect);
 }
+static void Cross(const float* a, const float* b, float* o) { o[0] = a[1] * b[2] - a[2] * b[1]; o[1] = a[2] * b[0] - a[0] * b[2]; o[2] = a[0] * b[1] - a[1] * b[0]; }
+static bool Norm(float* v) { float n = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); if (n < 1e-6f) return false; v[0] /= n; v[1] /= n; v[2] /= n; return true; }
+static void QRot(const float q[4], const float v[3], float o[3]) {
+    float tx = 2 * (q[1] * v[2] - q[2] * v[1]), ty = 2 * (q[2] * v[0] - q[0] * v[2]), tz = 2 * (q[0] * v[1] - q[1] * v[0]);
+    o[0] = v[0] + q[3] * tx + (q[1] * tz - q[2] * ty); o[1] = v[1] + q[3] * ty + (q[2] * tx - q[0] * tz); o[2] = v[2] + q[3] * tz + (q[0] * ty - q[1] * tx);
+}
+static bool WriteFloats(void* base, int off, const float* in, int n) {
+    __try { memcpy((char*)base + off, in, n * sizeof(float)); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+
+// Depois do UpdateView original: troca a orientacao da camera pela da cabeca (corpo = yaw do jogo; cabeca = pose do headset
+// relativa ao yaw de referencia do recentrar), refaz a matriz de view (LookAtRH, igual ao jogo) e os planos do frustum.
+// Mundo do jogo: Z para cima, mao direita. OpenXR (x,y,z) -> corpo (x, -z, y): direita=X, frente=Y, cima=Z.
+static void ApplyHead(void* cam, unsigned totalUpdates) {
+    g_usedPose.valid = false;
+    if (totalUpdates < 5) return;                                   // ignora cameras que quase nao atualizam (menu 3D)
+    void* node = nullptr; if (!ReadFloats(cam, 0x120, (float*)&node, 1) || !node) return;
+    vr::HeadPose h; if (!vr::GetHead(&h) || !h.valid) return;
+    float pos[3], f0[3], v;
+    if (!ReadFloats(cam, 0x04, pos, 3) || !ReadFloats(cam, 0x10, f0, 3)) return;
+    // base do corpo
+    float right[3], fwd[3], up[3] = {0, 0, 1};
+    if (g_basePitch) { fwd[0] = f0[0]; fwd[1] = f0[1]; fwd[2] = f0[2]; }
+    else { fwd[0] = f0[0]; fwd[1] = f0[1]; fwd[2] = 0; }
+    if (!Norm(fwd)) return;
+    Cross(fwd, up, right); if (!Norm(right)) return;
+    Cross(right, fwd, up); Norm(up);
+    // cabeca (OpenXR) -> relativa ao yaw de referencia (rotacao em Y por -ref)
+    const float fz[3] = {0, 0, -1}, uy[3] = {0, 1, 0}; float hf[3], hu[3];
+    QRot(h.q, fz, hf); QRot(h.q, uy, hu);
+    float a = -vr::RefYaw(), ca = std::cos(a), sa = std::sin(a);
+    float* hv[2] = {hf, hu};
+    for (float* p : hv) { float x = p[0] * ca + p[2] * sa, z = -p[0] * sa + p[2] * ca; p[0] = x; p[2] = z; }
+    float nf[3], nu[3];
+    for (int i = 0; i < 3; ++i) {
+        nf[i] = right[i] * hf[0] + fwd[i] * (-hf[2]) + up[i] * hf[1];
+        nu[i] = right[i] * hu[0] + fwd[i] * (-hu[2]) + up[i] * hu[1];
+    }
+    if (!Norm(nf) || !Norm(nu)) return;
+    // LookAtRH(eye, eye + nf, nu): z = -nf; x = up x z; y = z x x
+    float zx[3] = {-nf[0], -nf[1], -nf[2]}, xa[3], ya[3];
+    Cross(nu, zx, xa); if (!Norm(xa)) return;
+    Cross(zx, xa, ya);
+    float m[16] = {xa[0], ya[0], zx[0], 0, xa[1], ya[1], zx[1], 0, xa[2], ya[2], zx[2], 0,
+                   -(xa[0] * pos[0] + xa[1] * pos[1] + xa[2] * pos[2]), -(ya[0] * pos[0] + ya[1] * pos[1] + ya[2] * pos[2]), -(zx[0] * pos[0] + zx[1] * pos[1] + zx[2] * pos[2]), 1};
+    void* pView = nullptr; if (!ReadFloats(cam, 0x114, (float*)&pView, 1) || !pView) return;
+    if (!WriteFloats(pView, 0, m, 16)) return;
+    if (g_headAim) { WriteFloats(cam, 0x10, nf, 3); WriteFloats(cam, 0x28, nu, 3); }
+    ((Frustum_t)0x434c30)(cam, nullptr);
+    g_usedPose = h;
+    static unsigned n = 0;
+    if ((n++ % 300) == 0) {
+        float yaw = std::atan2(-hf[0], -hf[2]) * 57.2958f, pitch = std::asin(hf[1]) * 57.2958f;
+        Log("Cabeca: yaw rel=%.1f pitch=%.1f | ref=%.1f | fwd jogo(%.2f %.2f %.2f) -> cam(%.2f %.2f %.2f) fov=%.1f", yaw, pitch, vr::RefYaw() * 57.2958f, f0[0], f0[1], f0[2], nf[0], nf[1], nf[2], g_lastFov);
+    }
+    (void)v;
+}
+
 static void __fastcall H_UpdView(void* self, void* edx) {
     o_UpdView(self, edx);
     EnterCriticalSection(&g_lock);
     CamStat* s = Stat(self);
-    if (s) { ++s->updates; ++s->totalUpdates; }
+    unsigned tot = 0;
+    if (s) { ++s->updates; ++s->totalUpdates; tot = s->totalUpdates; }
     g_sawUpdateView = true; g_uvThisFrame = true; Tr("UV(%p) ", self);
     LeaveCriticalSection(&g_lock);
+    if (g_headTrack && vr::Active()) ApplyHead(self, tot);
 }
 
 // ---------------------------------------------------------------- D3D9
@@ -131,11 +203,13 @@ static void SharedTextureTest(IDirect3DDevice9* dev);
 
 static HRESULT STDMETHODCALLTYPE H_Present(IDirect3DDevice9* dev, const RECT* a, const RECT* b, HWND w, const RGNDATA* c) {
     if (g_tracing) { Tr("PRESENT"); Log("TRACE frame %u: %s", g_traceDone, g_trace); ++g_traceDone; g_tracing = false; }
+    bool gameplay = g_uvThisFrame && g_usedPose.valid;
     if (g_uvThisFrame) { ++g_gameFrames; g_uvThisFrame = false; } 
     g_traceLen = 0; g_trace[0] = 0; g_bsInFrame = 0;
     if (g_gameFrames >= 600 && g_traceDone < 3) g_tracing = true;
     ++g_frames; ++g_totalFrames;
-    if (vr::Active()) vr::OnPresent(dev);
+    if (vr::Active()) { vr::FrameInfo fi{gameplay, g_usedPose, g_lastFov}; vr::OnPresent(dev, fi); }
+    g_usedPose.valid = false;
     if (g_exProbe && !g_sharedTested && g_totalFrames >= 120) { g_sharedTested = true; SharedTextureTest(dev); }
     DWORD now = GetTickCount();
     if (!g_lastReport) g_lastReport = now;
@@ -291,8 +365,12 @@ static void Init(HMODULE self) {
     g_fovOverride = (int)GetPrivateProfileIntA("General", "FovOverride", 0, ini.c_str());
     g_ini = ini; g_vr = (int)GetPrivateProfileIntA("VR", "Enable", 0, ini.c_str());
     g_exProbe = (int)GetPrivateProfileIntA("General", "ExProbe", 0, ini.c_str());
+    g_headTrack = (int)GetPrivateProfileIntA("VR", "HeadTrack", 1, ini.c_str());
+    g_vrFov = (float)GetPrivateProfileIntA("VR", "FovV", 75, ini.c_str());
+    g_basePitch = (int)GetPrivateProfileIntA("VR", "BasePitch", 0, ini.c_str());
+    g_headAim = (int)GetPrivateProfileIntA("VR", "HeadAim", 1, ini.c_str());
     Log("cocvr fase 1 | FovOverride=%d ExProbe=%d", g_fovOverride, g_exProbe);
-    Log("VR=%d", g_vr);
+    Log("VR=%d HeadTrack=%d FovV=%.0f BasePitch=%d HeadAim=%d", g_vr, g_headTrack, g_vrFov, g_basePitch, g_headAim);
 
     // so mexe no codigo se for o exe esperado (prologos conferidos)
     Site sites[] = {

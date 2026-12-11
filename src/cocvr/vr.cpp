@@ -32,6 +32,14 @@ bool g_imageReady = false;
 XrPosef g_quadPose{{0, 0, 0, 1}, {0, 0, -2.0f}}; bool g_placed = false; std::atomic<bool> g_recenter{true};
 float g_quadW = 3.2f, g_quadDist = 2.0f; int g_stageState = 0; int g_refresh = 0;
 std::thread g_thread;
+// --- fase 3: pose da cabeca publicada pela thread XR e modo do ultimo frame copiado
+std::mutex g_poseMtx; HeadPose g_head{{0, 0, 0, 1}, {0, 0, 0}, false};
+std::atomic<float> g_refYaw{0.0f};
+bool g_imgGameplay = false, g_prevGameplay = false; HeadPose g_imgPose{{0, 0, 0, 1}, {0, 0, 0}, false}; float g_imgFov = 55.0f;
+void Rotate(const float q[4], float x, float y, float z, float out[3]) {   // out = q * v
+    float tx = 2 * (q[1] * z - q[2] * y), ty = 2 * (q[2] * x - q[0] * z), tz = 2 * (q[0] * y - q[1] * x);
+    out[0] = x + q[3] * tx + (q[1] * tz - q[2] * ty); out[1] = y + q[3] * ty + (q[2] * tx - q[0] * tz); out[2] = z + q[3] * tz + (q[0] * ty - q[1] * tx);
+}
 PFN_xrGetD3D12GraphicsRequirementsKHR pGetReq = nullptr;
 PFN_xrEnumerateDisplayRefreshRatesFB pEnumRates = nullptr; PFN_xrRequestDisplayRefreshRateFB pReqRate = nullptr;
 double g_msSum = 0; unsigned g_msN = 0; DWORD g_lastStat = 0;
@@ -57,7 +65,7 @@ void PlaceQuad(XrTime t) {
     float th = std::atan2(-fx, -fz);
     g_quadPose.orientation = {0, std::sin(th / 2), 0, std::cos(th / 2)};
     g_quadPose.position = {loc.pose.position.x + fx * g_quadDist, loc.pose.position.y, loc.pose.position.z + fz * g_quadDist};
-    g_placed = true; Log("VR: tela virtual posicionada (%.2f %.2f %.2f) yaw=%.1f graus", g_quadPose.position.x, g_quadPose.position.y, g_quadPose.position.z, th * 57.2958f);
+    g_refYaw = th; g_placed = true; Log("VR: tela virtual posicionada (%.2f %.2f %.2f) yaw=%.1f graus", g_quadPose.position.x, g_quadPose.position.y, g_quadPose.position.z, th * 57.2958f);
 }
 
 void XrLoop() {
@@ -90,14 +98,35 @@ void XrLoop() {
         if (!Ok(xrBeginFrame(g_sess, nullptr), "xrBeginFrame")) break;
         if (lastTime) { static double acc = 0; static int cnt = 0; acc += (fs.predictedDisplayTime - lastTime) * 1e-6; if (++cnt == 240) { Log("VR: periodo medio de display %.2f ms", acc / cnt); acc = 0; cnt = 0; } }
         lastTime = fs.predictedDisplayTime;
+        HeadPose head{{0, 0, 0, 1}, {0, 0, 0}, false};
+        {
+            XrSpaceLocation hl{XR_TYPE_SPACE_LOCATION};
+            if (XR_SUCCEEDED(xrLocateSpace(g_view, g_local, fs.predictedDisplayTime, &hl)) && (hl.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT)) {
+                head.q[0] = hl.pose.orientation.x; head.q[1] = hl.pose.orientation.y; head.q[2] = hl.pose.orientation.z; head.q[3] = hl.pose.orientation.w;
+                head.p[0] = hl.pose.position.x; head.p[1] = hl.pose.position.y; head.p[2] = hl.pose.position.z; head.valid = true;
+            }
+            std::lock_guard<std::mutex> pl(g_poseMtx); g_head = head;
+        }
 
         XrCompositionLayerQuad quad{XR_TYPE_COMPOSITION_LAYER_QUAD};
         const XrCompositionLayerBaseHeader* layers[1]; uint32_t nl = 0;
         {
             std::lock_guard<std::mutex> lk(g_mtx);
             if (GetAsyncKeyState(VK_F8) & 1) g_recenter = true;
+            if (g_prevGameplay && !g_imgGameplay) g_recenter = true;      // voltou ao menu/loading: tela de cinema a frente da cabeca
+            g_prevGameplay = g_imgGameplay;
             if (g_recenter.exchange(false)) PlaceQuad(fs.predictedDisplayTime);
-            if (fs.shouldRender && g_imageReady && g_placed) {
+            if (fs.shouldRender && g_imageReady && g_imgGameplay && g_imgPose.valid && head.valid) {
+                // modo janela: a imagem foi desenhada olhando na direcao da pose g_imgPose; o quad fica nessa direcao, seguindo so a posicao da cabeca
+                float d = g_quadDist, th = std::tan(g_imgFov * 0.5f * 3.14159265f / 180.0f), h = 2 * d * th, w = h * g_w / g_h, f[3];
+                Rotate(g_imgPose.q, 0, 0, -d, f);
+                quad.layerFlags = 0; quad.space = g_local; quad.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
+                quad.subImage.swapchain = g_sc; quad.subImage.imageRect = {{0, 0}, {(int)g_w, (int)g_h}};
+                quad.pose.orientation = {g_imgPose.q[0], g_imgPose.q[1], g_imgPose.q[2], g_imgPose.q[3]};
+                quad.pose.position = {head.p[0] + f[0], head.p[1] + f[1], head.p[2] + f[2]};
+                quad.size = {w, h};
+                layers[0] = (XrCompositionLayerBaseHeader*)&quad; nl = 1;
+            } else if (fs.shouldRender && g_imageReady && !g_imgGameplay && g_placed) {
                 quad.layerFlags = 0; quad.space = g_local; quad.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
                 quad.subImage.swapchain = g_sc; quad.subImage.imageRect = {{0, 0}, {(int)g_w, (int)g_h}};
                 quad.pose = g_quadPose; quad.size = {g_quadW, g_quadW * g_h / g_w};
@@ -133,6 +162,8 @@ bool EnsureSwapchain(const D3D12_RESOURCE_DESC& d) {
 }  // namespace
 
 bool Active() { return g_active; }
+bool GetHead(HeadPose* out) { std::lock_guard<std::mutex> l(g_poseMtx); *out = g_head; return g_head.valid; }
+float RefYaw() { return g_refYaw; }
 
 void FillOn12Args(D3D9ON12_ARGS* a) {
     a->Enable9On12 = TRUE; a->pD3D12Device = g_dev.Get(); a->ppD3D12Queues[0] = g_q.Get(); a->NumQueues = 1; a->NodeMask = 0;
@@ -183,7 +214,7 @@ bool Init(const char* ini) {
     return true;
 }
 
-void OnPresent(IDirect3DDevice9* dev) {
+void OnPresent(IDirect3DDevice9* dev, const FrameInfo& fi) {
     static IDirect3DTexture9* stage = nullptr; static IDirect3DSurface9* stageSurf = nullptr; static IDirect3DDevice9On12* on12 = nullptr;
     static bool failed = false; static unsigned frame = 0;
     if (!g_active || failed || !g_sessRunning) return;
@@ -232,7 +263,7 @@ void OnPresent(IDirect3DDevice9* dev) {
                 ID3D12CommandList* cls[] = {g_cl.Get()}; g_q->ExecuteCommandLists(1, cls);
                 g_q->Signal(g_fence.Get(), ++g_fv);
                 XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO}; xrReleaseSwapchainImage(g_sc, &ri);
-                g_imageReady = true; good = true;
+                g_imageReady = true; good = true; g_imgGameplay = fi.gameplay; g_imgPose = fi.pose; g_imgFov = fi.fovV;
             }
         }
     }
