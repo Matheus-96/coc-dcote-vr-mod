@@ -295,6 +295,12 @@ static void ApplyHead(void* cam, unsigned totalUpdates) {
     const vr::HeadPose& h = st.head;
     float pos[3], f0[3], v;
     float u0[3]; if (!ReadFloats(cam, 0x04, pos, 3) || !ReadFloats(cam, 0x10, f0, 3) || !ReadFloats(cam, 0x28, u0, 3)) return;
+    {   // diagnostico da altura: camera do jogo acima do no; registra quando muda mais de 5 u (com ou sem painel na animacao)
+        static float prev = 1e9f; static DWORD last = 0; const DWORD now = GetTickCount(); float nz;
+        if (now - last > 1000 && ReadFloats(node, 0x30 + 14 * 4, &nz, 1) && std::fabs(pos[2] - nz - prev) > 5) {
+            prev = pos[2] - nz; last = now; Log("Altura: camera do jogo %.1f, no %.1f, diferenca %.1f u", pos[2], nz, prev);
+        }
+    }
     // base do corpo
     float right[3], fwd[3], up[3] = {0, 0, 1};
     bool useBody = g_bodyYaw && g_bodyOk;

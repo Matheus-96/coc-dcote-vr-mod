@@ -40,7 +40,7 @@ std::mutex g_mtx;                       // protege swapchains e o que a thread X
 std::atomic<bool> g_run{false}, g_sessRunning{false}, g_active{false};
 bool g_imageReady = false, g_stereoReady = false;
 XrPosef g_quadPose{{0, 0, 0, 1}, {0, 0, -2.0f}}; bool g_placed = false; std::atomic<bool> g_recenter{true};
-float g_quadW = 3.2f, g_quadDist = 2.0f; int g_stageState = 0; int g_refresh = 0; int g_gammaOn = 1;
+float g_quadW = 3.2f, g_quadDist = 2.0f; int g_stageState = 0; int g_refresh = 0; int g_gammaOn = 1; int g_autoHeight = 1;
 // fase 5b: painel curvo (XR_KHR_composition_layer_cylinder) para menus/inventario/cutscenes; centro = cabeca no recentrar
 bool g_cylExt = false; int g_curved = 1; XrPosef g_cylPose{{0, 0, 0, 1}, {0, 0, 0}};
 std::thread g_thread;
@@ -78,6 +78,15 @@ bool Ok(XrResult r, const char* what) {
 
 void WaitFence() {
     if (g_fence->GetCompletedValue() < g_fv) { g_fence->SetEventOnCompletion(g_fv, g_fev); WaitForSingleObject(g_fev, 2000); }
+}
+
+// Volta ao gameplay: so a altura de referencia passa a ser a da cabeca agora (yaw e XZ ficam, o mundo nao gira).
+void ResetRefHeight(XrTime t) {
+    XrSpaceLocation loc{XR_TYPE_SPACE_LOCATION};
+    if (XR_FAILED(xrLocateSpace(g_view, g_local, t, &loc)) || !(loc.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT)) return;
+    std::lock_guard<std::mutex> pl(g_poseMtx);
+    const float d = loc.pose.position.y - g_refPos[1]; g_refPos[1] = loc.pose.position.y;
+    Log("Altura: referencia reposta na volta ao gameplay (%+.0f cm)", d * 100.0f);
 }
 
 // pose da cabeca (yaw apenas) -> tela virtual a g_quadDist metros a frente; tambem fixa yaw e posicao de referencia
@@ -321,9 +330,11 @@ void XrLoop() {
             // saiu do gameplay: painel a frente da cabeca. Menu principal/loading recentram tudo; pausa/inventario/cutscene
             // (camera do jogador viva) so movem o painel, senao o mundo giraria ao fechar o painel.
             if (g_prevGameplay && !g_imgGameplay) { if (g_imgPanelHold) g_placePanel = true; else g_recenter = true; }
+            const bool backToGame = !g_prevGameplay && g_imgGameplay;
             g_prevGameplay = g_imgGameplay;
             if (g_recenter.exchange(false)) { g_placePanel = false; PlaceQuad(fs.predictedDisplayTime, true); }
             else if (g_placePanel.exchange(false)) PlaceQuad(fs.predictedDisplayTime, false);
+            if (backToGame && g_autoHeight) ResetRefHeight(fs.predictedDisplayTime);
             if (fs.shouldRender && g_stereoReady && g_imgStereo && g_imgGameplay) {
                 // estereo: cada metade do swapchain foi desenhada com a pose do olho em g_imgEyes; o compositor reprojeta
                 float aH = std::atan(g_imgTanH), aV = std::atan(g_imgTanV);
@@ -636,6 +647,7 @@ bool GammaPass(IDirect3DDevice9* dev, IDirect3DSurface9* dst, int eye) {
             dev->SetTexture(3, av.color); dev->SetTexture(4, av.depth);
             float S[16], s13[4], s14[4]; IDirect3DTexture9* st = nullptr;   // fase 8e-3: mapa de sombras da lanterna (c13.y = 0: sem sombra)
             if (shadow::ForEye(eye, S, s13, s14, &st)) dev->SetTexture(5, st);
+            if (av.normal) dev->SetTexture(6, av.normal);
             dev->SetPixelShaderConstantF(9, S, 4); dev->SetPixelShaderConstantF(13, s13, 1); dev->SetPixelShaderConstantF(14, s14, 1);
             static int logged = 0; if (logged < 2) { ++logged; Log("Luz: luz nova (8d-2) no olho %d", eye); }
         }
@@ -647,7 +659,6 @@ bool GammaPass(IDirect3DDevice9* dev, IDirect3DSurface9* dst, int eye) {
     }
     const DWORD rs[][2] = {{D3DRS_ZENABLE, 0}, {D3DRS_ZWRITEENABLE, 0}, {D3DRS_ALPHABLENDENABLE, 0}, {D3DRS_ALPHATESTENABLE, 0}, {D3DRS_CULLMODE, D3DCULL_NONE},
                            {D3DRS_STENCILENABLE, 0}, {D3DRS_SCISSORTESTENABLE, 0}, {D3DRS_FOGENABLE, 0}, {D3DRS_SRGBWRITEENABLE, 0},
-            if (av.normal) dev->SetTexture(6, av.normal);
                            {D3DRS_COLORWRITEENABLE, 0xf}, {D3DRS_FILLMODE, D3DFILL_SOLID}, {D3DRS_CLIPPLANEENABLE, 0}};
     for (auto& r : rs) dev->SetRenderState((D3DRENDERSTATETYPE)r[0], r[1]);
     float W = (float)g_eyeW - 0.5f, H = (float)g_eyeH - 0.5f;
@@ -808,6 +819,7 @@ bool Init(const char* ini) {
     g_refresh = (int)GetPrivateProfileIntA("VR", "RefreshRate", 0, ini);
     g_gammaOn = (int)GetPrivateProfileIntA("VR", "EyeGamma", 1, ini);
     g_curved = (int)GetPrivateProfileIntA("VR", "PanelCurved", 1, ini);
+    g_autoHeight = (int)GetPrivateProfileIntA("VR", "AutoHeightReset", 1, ini);
     g_darkOn = (int)GetPrivateProfileIntA("Light", "Darken", 1, ini);
     g_darkExp = (float)GetPrivateProfileIntA("Light", "DarkStrength", 150, ini) / 100.0f;      // expoente - 1
     g_darkKnee = (float)GetPrivateProfileIntA("Light", "DarkKnee", 40, ini) / 100.0f; if (g_darkKnee < 0.05f) g_darkKnee = 0.05f;
