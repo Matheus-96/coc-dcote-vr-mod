@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstring>
 #include <intrin.h>
+#include <cctype>
 
 void Log(const char* fmt, ...);
 
@@ -248,6 +249,38 @@ const BYTE kBarrel[] = {0x83, 0xec, 0x44, 0x57, 0x8b, 0xf9, 0x83, 0x7f, 0x28, 0x
 const BYTE kShow[] = {0x56, 0x8b, 0xf1, 0x83, 0x7e, 0x10, 0x00, 0x74, 0x22, 0x53, 0x8b, 0x5c, 0x24, 0x0c, 0x84, 0xdb};
 
 bool g_on = false;
+
+// ---------------------------------------------------------------- teste: dar armas ao jogador (F11), como o script VM_FUNCTION_ADDPLAYERWEAPONITEM (0x6029b0)
+// CoCWeapons (0x4e72d0 -> 0x7a4278): +4 registros (0xac bytes, nome de IA em +0x4d), +8 quantidade.
+// Inventario (0x42add0 -> 0x6e6b48)::AddWeapon(nome, municao, flag) = 0x42aad0 (thiscall, ret 0xc); flag 0 = marca como possuida.
+int g_giveKey = VK_F11, g_giveAmmo = 60;     // [ArmProbe] GiveWeaponsKey (0 = desliga), GiveAmmo
+typedef void*(__cdecl* Getter_t)();
+typedef char(__fastcall* AddWeapon_t)(void* inv, void* edx, const char* name, unsigned ammo, int flag);
+const BYTE kInvGet[] = {0xb8, 0x01, 0x00, 0x00, 0x00, 0x84, 0x05, 0x70, 0x80, 0x6e, 0x00, 0x75};
+const BYTE kAddWeapon[] = {0x8b, 0x44, 0x24, 0x04, 0x55, 0x56, 0x50, 0x8b, 0xf1, 0xe8};
+const char* kPlayerWeapons[] = {"revolver", "colt", "1911", "shotgun", "thompson", "tommy", "springfield", "rifle", "knife", "crowbar", "lightning", "pistol"};
+
+bool IsPlayerWeapon(const char* n) {
+    char low[64]; int i = 0; for (; n[i] && i < 63; ++i) low[i] = (char)tolower((unsigned char)n[i]); low[i] = 0;
+    for (const char* k : kPlayerWeapons) if (strstr(low, k)) return true;
+    return false;
+}
+
+void GiveWeapons() {
+    if (memcmp((void*)0x42add0, kInvGet, sizeof kInvGet) || memcmp((void*)0x42aad0, kAddWeapon, sizeof kAddWeapon)) { Log("Armas: prologos nao conferem, nada feito"); return; }
+    BYTE* db = (BYTE*)((Getter_t)0x4e72d0)();
+    BYTE* recs = R<BYTE*>(db, 4); unsigned cnt = R<unsigned>(db, 8);
+    void* inv = ((Getter_t)0x42add0)();
+    Log("Armas: CoCWeapons=%p registros=%p n=%u inventario=%p", db, recs, cnt, inv);
+    if (!recs || cnt == 0 || cnt > 200 || !inv) return;
+    for (unsigned i = 0; i < cnt; ++i) {
+        char name[48] = {}; if (!Rd(recs + i * 0xac + 0x4d, name, sizeof name - 1)) break;
+        bool give = i <= 0x18 && name[0] && IsPlayerWeapon(name);
+        char r = 0;
+        if (give) { __try { r = ((AddWeapon_t)0x42aad0)(inv, nullptr, (const char*)(recs + i * 0xac + 0x4d), (unsigned)g_giveAmmo, 0); } __except (EXCEPTION_EXECUTE_HANDLER) { Log("Armas: excecao ao dar %s", name); } }
+        Log("Armas: #%u '%s'%s", i, name, give ? (r ? " -> DADA" : " -> AddWeapon devolveu 0") : "");
+    }
+}
 }  // namespace
 
 void Init(const char* ini, bool codeOk) {
@@ -257,6 +290,8 @@ void Init(const char* ini, bool codeOk) {
     g_maxDumps = (int)GetPrivateProfileIntA("ArmProbe", "MaxDumps", 12, ini);
     g_maxShots = (int)GetPrivateProfileIntA("ArmProbe", "MaxShots", 60, ini);
     g_maxDiff = (int)GetPrivateProfileIntA("ArmProbe", "MaxDiffLines", 600, ini);
+    g_giveKey = (int)GetPrivateProfileIntA("ArmProbe", "GiveWeaponsKey", VK_F11, ini);
+    g_giveAmmo = (int)GetPrivateProfileIntA("ArmProbe", "GiveAmmo", 60, ini);
     Log("Sonda dos bracos (fase 7a, so log): DumpSec=%d MaxDumps=%d MaxShots=%d MaxDiffLines=%d; F10 = marca + despejo",
         g_dumpSec, g_maxDumps, g_maxShots, g_maxDiff);
     if (!codeOk) { Log("Sonda: exe nao confere, desligada"); g_on = false; return; }
@@ -286,6 +321,11 @@ void OnUpdateView(void* cam) {
         }
     }
     g_playerCam = cam;
+    if (g_giveKey) {                                  // no thread do jogo, em gameplay
+        static bool down = false; bool k = (GetAsyncKeyState(g_giveKey) & 0x8000) != 0;
+        if (k && !down) { Log("Sonda: tecla de dar armas"); GiveWeapons(); }
+        down = k;
+    }
 }
 
 void OnSetProjection(void* cam, float fov) {

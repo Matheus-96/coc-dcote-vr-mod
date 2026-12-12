@@ -335,3 +335,5 @@ Autorizada pelo usuário. **RE** (detalhes em `01`, seção "Cutscenes"): cutsce
 - `0x4ea870` não foi ganchada (Ghidra não a reconhece como função; a direção sai dos mesmos marcadores).
 
 **Roteiro do teste** (anotar o horário aproximado de cada passo): parado sem arma ~10 s; andar ~10 s; sacar o revólver/pistola, ficar parado; mirar (grip) 3× segurando ~2 s; atirar 3× com intervalo; recarregar; andar com a arma; trocar de arma e guardar. F10 no teclado marca o log. Depois, mandar o `cocvr.log`.
+
+**Acréscimo (pedido do usuário, sem armas no capítulo 1)**: F11 em gameplay dá as armas do jogador chamando `Inventário::AddWeapon` (`0x42aad0`) com os nomes lidos da base `CoCWeapons`, filtrados por nome (revólver, colt, espingarda, thompson, springfield, faca, pé de cabra…), 60 de munição; o log lista todas as entradas (`Armas: #i 'nome'`). Chaves `GiveWeaponsKey` (122 = F11, 0 desliga) e `GiveAmmo`. Risco: modelo/animação da arma pode não estar carregado no capítulo 1 (crash possível); não salvar o jogo depois de usar.

@@ -183,3 +183,5 @@ Esqueleto Biped (`Bip01 … Clavicle/UpperArm/Forearm/Hand/Finger*`, marcadores 
 | `0x5f7c20` | `VM_FUNCTION_PLAYCUTSCENE` → `0x51d750` |
 | `0x5f96a0` | `VM_FUNCTION_PLAYCAMERAANIMATION`: só desempilha os argumentos (stub no PC) |
 Vídeos de abertura: `.xmv` listados no XML de configuração (`IntroVideos`); caminho de reprodução não analisado.
+
+**Armas do jogador / inventário** (estático, 2026-12-12): script `VM_FUNCTION_ADDPLAYERWEAPONITEM` = `0x6029b0` → `Inventário::AddWeapon` `0x42aad0` (thiscall, `this` = `0x42add0()` = `0x6e6b48`; args: nome de IA da arma `const char*`, munição `ushort`, flag `char` (0 = marca como possuída e chama `0x42a6b0`); `ret 0xc`). `CoCWeapons` = `0x4e72d0()` = `0x7a4278`: `+4` registros de `0xac` bytes com o nome de IA em `+0x4d`, `+8` quantidade; `0x4e6c40(nome)` = índice (0..0x18; nome inexistente devolve **1**, não −1). Posse em `inv + (0x501 + 3·idx)·4`, munição em `inv + 0x140c + idx·0xc`. Menu de debug do jogo: `<AllowDebugMenu>` no XML de configurações embutido (`0x6425f0`); o script `GiveAllWeapons.hfs` só existe nos pacotes de fases tardias.
