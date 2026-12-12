@@ -656,3 +656,6 @@ Com a tinta âmbar o feixe ganhou cor, mas ficou claro demais. `BeamGain` 170 �
 
 ## 2026-12-12 — Fase 8c: feixe "melhorou bastante", mas vermelho demais
 Tinta 100/78/48 (âmbar) + saturação 180 empurravam para o vermelho. Agora 100/93/52 (amarelo) e `BeamSat=140`. Instalado, não testado.
+
+## 2026-12-12 — Fase 8c testada no headset e aprovada
+**Usuário**: "aprovado" (modelo na mão, grip, feixe amarelado e mais fraco). Valores finais no ini: `LampHandTilt=50`, `LampPalmMm=25`, `LampInPass=1`, `LampBiasCm=1`, `LampLenCm=16`, `OffsetCm=9`; feixe `BeamR/G/B=100/93/52`, `BeamGain=75`, `BeamLift=25`, `BeamFloor=1`, `BeamSat=140`. Fase 8 concluída.
