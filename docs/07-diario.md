@@ -325,3 +325,13 @@ Autorizada pelo usuário. **RE** (detalhes em `01`, seção "Cutscenes"): cutsce
 3. Cutscene: `Painel: LIGADO (cutscene=1 ...)`, `projecao da camera ... refeita` se for câmera própria; volta a `desligado` no fim e depois de carregar um save.
 4. Ao fechar o painel, o mundo não gira (mesma frente de antes).
 **Teste humano**: o cilindro aparece de frente (se aparecer atrás/de lado, a convenção da pose está errada); conforto nas cutscenes; legendas legíveis nas cutscenes (bônus esperado); vídeos de abertura e loading no painel; algum trecho ainda arrasta a câmera?
+
+## 2026-12-12 — Fase 7a: sonda dos braços implementada e instalada (NÃO testada)
+`src/cocvr/armprobe.cpp` (só log; nada é gravado no jogo). Ligada por `[ArmProbe] Enable=1`, já ligada no ini do jogo; `cocvr.cpp` só chama `armprobe::Init/OnSetProjection/OnUpdateView`. Prólogos conferidos no exe (REA).
+- Hook depois de `CoCPlayerArms::Update` (`0x542850`): raiz `ArmsMain+0x10` e índice no registro de nós (`*(0x8a6768)+4+idx*0x6d`, confirmado em `0x5641f0`/`0x4d7120`); despejo da árvore de ossos (pré-ordem: índice, ID, flags, pai, posição na base da câmera frente/direita/cima, comprimento até o pai, quaternion/translação locais) ao mudar arma/visibilidade, a cada `DumpSec` e no F10; linha por segundo com visibilidade (bit 0x4 da raiz, `+0x95`), arma `+0xa0/+0xa4`, velocidade, FOV pedido pelo jogo e, para as 5 matrizes `+0xa8…+0x1a8`, máximo de rotação/translação no segundo; diff de campos inteiros pequenos/bools em `ArmsMain`, objeto da arma (`+0xa0`, 0x300 bytes) e jogador (`0x7ab000`, 0x800 bytes), silenciando os que mudam sempre.
+- Hook de `0x4ea5d0` (origem do tiro, thiscall sem args): `BarrelStart/Target`, direção, ângulo com a câmera, origem − cano (efeito da projeção), cadeia de pais do cano marcando os nós da árvore dos braços (responde "arma filha da mão?").
+- Hook de `0x544e20` (`ArmsMain::Show(char)`, `ret 4`): argumento, quem chamou, arma.
+- Ordem: tempo médio braços→UpdateView e UpdateView→braços (240 amostras).
+- `0x4ea870` não foi ganchada (Ghidra não a reconhece como função; a direção sai dos mesmos marcadores).
+
+**Roteiro do teste** (anotar o horário aproximado de cada passo): parado sem arma ~10 s; andar ~10 s; sacar o revólver/pistola, ficar parado; mirar (grip) 3× segurando ~2 s; atirar 3× com intervalo; recarregar; andar com a arma; trocar de arma e guardar. F10 no teclado marca o log. Depois, mandar o `cocvr.log`.

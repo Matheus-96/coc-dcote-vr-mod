@@ -7,6 +7,7 @@
 #include <MinHook.h>
 #include "vr.h"
 #include "input.h"
+#include "armprobe.h"
 #include <cstdio>
 #include <cstdarg>
 #include <cstring>
@@ -106,6 +107,7 @@ static bool PanelNow() {
 }
 static void __fastcall H_SetProj(void* self, void* edx, float fov, float aspect) {
     EnterCriticalSection(&g_lock);
+    armprobe::OnSetProjection(self, fov);           // fase 7a (so log; desligada por padrao)
     CamStat* s = Stat(self);
     if (s) { s->fov0 = fov; s->asp0 = aspect; s->gameProj = true; }
     if (s) { ++s->projCalls; ++s->projSec; if (s->projCalls <= 3) Log("SetProjection cam=%p fov=%.2f aspect=%.4f%s", self, fov, aspect, g_fovOverride > 0 ? " (override ativo)" : ""); }
@@ -341,6 +343,7 @@ static void __fastcall H_UpdView(void* self, void* edx) {
         }
     }
     o_UpdView(self, edx);
+    armprobe::OnUpdateView(self);                   // fase 7a (so log; desligada por padrao)
     if (reproj && g_panelFrame) ((Frustum_t)0x434c30)(self, nullptr);
     EnterCriticalSection(&g_lock);
     CamStat* s = Stat(self);
@@ -721,6 +724,7 @@ static void Init(HMODULE self) {
         if (!g_stereoHooks) { Log("Estereo desligado: hooks de render incompletos"); for (int i = 0; i < 3; ++i) MH_DisableHook((void*)st[i].va); }
     }
     if (g_vr) input::Init(ini.c_str(), codeOk);
+    armprobe::Init(ini.c_str(), codeOk);           // fase 7a: [ArmProbe] Enable=1
     void* orig = nullptr;
     bool ok = PatchIat("d3d9.dll", "Direct3DCreate9", (void*)H_Create9, &orig);
     o_Create9 = (Create9_t)orig;
