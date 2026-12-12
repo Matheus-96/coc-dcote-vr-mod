@@ -66,11 +66,19 @@ void LogTable() {
 
 // ---- estado compartilhado (thread do jogo)
 volatile bool g_gameplay = false;
-// Cursor do jogo visivel (byte em 0x6c7ffc, gravado por 0x4016b0 a partir do gerenciador de mouse 0x417e90 quando ha menu ativo).
+// Menu com cursor ativo: o gerenciador de mouse dos menus 0x417e90 grava o byte 0x6c7ffc (cursor visivel) via 0x4016b0,
+// mas so roda enquanto ha menu; no jogo o byte fica com o ultimo valor (1). Menu = 0x417e90 rodou ha pouco E ligou o cursor.
 // Pausa/opcoes rodam com a camera do jogador ainda atualizando: sem isto o modo continuaria "gameplay".
-bool CursorVisible() {
-    if (!g_table) return false;
+typedef void(__fastcall* MouseMgr_t)(void*, void*); MouseMgr_t o_MouseMgr = nullptr;
+double g_mmT = 0; bool g_mmCursor = false; unsigned g_mmCalls = 0;
+void __fastcall H_MouseMgr(void* ecx, void* edx) {
+    o_MouseMgr(ecx, edx);
     bool v = false; __try { v = *(volatile BYTE*)0x6c7ffc != 0; } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    ++g_mmCalls; g_mmCursor = v; g_mmT = (double)GetTickCount64() / 1000.0;
+}
+bool CursorVisible() {
+    if (!o_MouseMgr) return false;
+    bool v = g_mmCursor && (double)GetTickCount64() / 1000.0 - g_mmT < 0.15;
     static bool last = false; static int logs = 0; if (v != last && logs < 60) { ++logs; Log("Controles: cursor do jogo %s", v ? "VISIVEL (modo menu)" : "oculto"); } last = v;
     return v;
 }
@@ -195,9 +203,9 @@ bool TurnPath(int path) {                // o deslocamento vai so pelo caminho q
 void SecondStats() {
     DWORD now = GetTickCount(); if (now - g_secT < 1000) return;
     static int reports = 0;
-    if (g_secT && (reports < 8 || reports % 30 == 0) && ++reports) { Log("Controles: leituras/s teclado state=%u data=%u | mouse state=%u data=%u | falhas t=%u/%u m=%u/%u", g_callsSec[0][0], g_callsSec[0][1], g_callsSec[1][0], g_callsSec[1][1], g_fails[0][0], g_fails[0][1], g_fails[1][0], g_fails[1][1]); }
+    if (g_secT && (reports < 8 || reports % 5 == 0) && ++reports) { Log("Controles: leituras/s teclado state=%u data=%u | mouse state=%u data=%u | falhas t=%u/%u m=%u/%u | menu-mouse %u/s cursor=%d byte=%d", g_callsSec[0][0], g_callsSec[0][1], g_callsSec[1][0], g_callsSec[1][1], g_fails[0][0], g_fails[0][1], g_fails[1][0], g_fails[1][1], g_mmCalls, (int)g_mmCursor, g_table ? (int)*(volatile BYTE*)0x6c7ffc : -1); }
     else if (g_secT) ++reports;
-    memcpy(g_lastCallsSec, g_callsSec, sizeof g_callsSec); memset(g_callsSec, 0, sizeof g_callsSec); g_secT = now;
+    memcpy(g_lastCallsSec, g_callsSec, sizeof g_callsSec); memset(g_callsSec, 0, sizeof g_callsSec); g_secT = now; g_mmCalls = 0;
 }
 
 typedef HRESULT(STDMETHODCALLTYPE* GDS_t)(void*, DWORD, void*);
@@ -334,6 +342,13 @@ void Init(const char* ini, bool bindTable) {
     { char b[32]; GetPrivateProfileStringA("Controls", "RStickUp", "b10", b, sizeof b, ini); g_stickUp = Parse(b); desc += std::string("RStickUp=") + b + " ";
       GetPrivateProfileStringA("Controls", "RStickDown", "b9", b, sizeof b, ini); g_stickDown = Parse(b); desc += std::string("RStickDown=") + b + " "; }
     g_vignette = (int)GetPrivateProfileIntA("Controls", "Vignette", 0, ini); g_vigMove = (int)GetPrivateProfileIntA("Controls", "VignetteOnMove", 0, ini);
+    static const BYTE kMM[] = {0xa1, 0x90, 0x88, 0x6c, 0x00, 0x83, 0xec, 0x08, 0x83, 0xf8, 0x01, 0x56, 0x73, 0x04, 0x33, 0xf6};
+    if (bindTable) {
+        MH_STATUS r = memcmp((void*)0x417e90, kMM, sizeof kMM) ? MH_ERROR_UNSUPPORTED_FUNCTION : MH_CreateHook((void*)0x417e90, (void*)H_MouseMgr, (void**)&o_MouseMgr);
+        if (r == MH_OK) r = MH_EnableHook((void*)0x417e90); else o_MouseMgr = nullptr;
+        if (r != MH_OK) o_MouseMgr = nullptr;
+        Log("Controles: hook gerenciador de mouse dos menus @0x417e90 -> %s", r == MH_ERROR_UNSUPPORTED_FUNCTION ? "prologo NAO confere" : MH_StatusToString(r));
+    }
     void* orig = nullptr;
     bool ok = PatchIat("dinput8.dll", "DirectInput8Create", (void*)H_DI8Create, &orig);
     o_DI8Create = (DI8Create_t)orig;

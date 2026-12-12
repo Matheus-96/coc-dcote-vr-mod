@@ -287,3 +287,8 @@ Pedido do usuário. Analógico direito para cima = pular (`RStickUp=b10`), para 
 **Usuário**: giro suave OK; pular/agachar no analógico OK; B abre o inventário (I), mas a imagem fica **esticada** (pendência no roadmap, para depois); nos menus o cursor anda na horizontal mas **não na vertical**; tremores/insanidade: nada incomodou.
 **Causa (log)**: com pausa/inventário abertos o jogo continua chamando `UpdateView`, então o mod ficava em modo gameplay. O analógico direito na horizontal girava, e o giro move o cursor; na vertical virava pular/agachar.
 **Correção**: modo menu também quando o cursor do jogo está visível: byte `0x6c7ffc`, gravado por `0x4016b0`, chamado pelo gerenciador de mouse `0x417e90` (1 com menu ativo, 0 sem). Log `Controles: cursor do jogo VISIVEL/oculto`. Não testado.
+
+## 2026-12-11 — Fase 5: "toque duplo" no botão de ação
+**Usuário**: cursor nos menus OK, mas o botão de ação (A) parecia dar toque duplo.
+**Causa (log)**: o byte do cursor `0x6c7ffc` ficou 1 durante o jogo inteiro (desde 23:36:19 todas as entradas saíam como `[menu]`). Só o gerenciador de mouse dos menus `0x417e90` grava esse byte, e ele não roda no jogo, então o último valor fica. Em modo menu, A virava **Enter** em vez de S (usar).
+**Correção**: hook em `0x417e90` (prólogo conferido; `__fastcall` para preservar ecx). Menu = `0x417e90` rodou há menos de 150 ms **e** ligou o cursor. Medido sem headset no menu principal: 60 chamadas/s, cursor=1. Log a cada 5 s: `menu-mouse N/s cursor= byte=`. **A confirmar no headset**: no jogo deve dar `menu-mouse 0/s`.
