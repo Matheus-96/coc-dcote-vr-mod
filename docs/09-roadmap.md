@@ -15,7 +15,7 @@ Visão geral do que foi feito e do que vem. Critérios de aceite detalhados de c
 **2c — Análise do render**: ponto de reentrada identificado (`HfeScene::Render` `0x45b1e0`; SetTransform `0x425490`). Pendências técnicas que a fase 4 deve resolver: o objeto do mundo (`0x5d4cb7`) chama `Present` por dentro; passada de texturas dinâmicas deve rodar 1×; custo ×2 dos ≈585 draws.
 
 ## Concluída em 2026-12-11
-**Fase 3 — cabeça controla a câmera**: rotação perfeita, F8 OK, janela monoscópica ancorada na pose. Braços seguem "mais ou menos" (`HeadNode`); reavaliar com arma na fase 5.
+**Fase 3 — cabeça controla a câmera**: rotação perfeita, F8 OK, janela monoscópica ancorada na pose. Braços seguem "mais ou menos" (`HeadNode`); reavaliar com arma na fase 5. O corpo (direção de andar) segue o yaw da cabeça (`BodyYaw`), testado com headset.
 
 ## Próximo (aguardando autorização)
 **Fase 4 — estéreo real.** Não iniciar sem autorização.

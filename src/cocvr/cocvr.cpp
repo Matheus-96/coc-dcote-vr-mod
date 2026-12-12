@@ -108,7 +108,20 @@ static bool HeadRelYaw(float* out) {
 }
 // Depois do controlador de rotacao do jogador: gira o quaternion (x,y,z,w) em +0xa0 pelo yaw da cabeca.
 // A matriz do quaternion (FUN_005381e0) fica em linhas = eixos locais no mundo; girar as linhas por D => q' = q (x) qz(-D).
+static float g_bodyQ1[4], g_bodyD = 0; static void* g_bodySelf = nullptr;   // ultimo quaternion gravado por nos, o D usado e o dono
+// Devolve o quaternion do jogo se +0xa0 ainda for o que nos gravamos. Sem isto o giro vazaria para dentro do jogo:
+// 0x53f4d0 nao reescreve +0xa0 com a pilha de controladores vazia, e 0x53f770 passa +0xa0 ao proximo controlador.
+static void RestoreBody(void* self) {
+    if (!g_bodySelf || g_bodySelf != self) return;
+    g_bodySelf = nullptr;
+    float cur[4]; if (ReadFloats(self, 0xa0, cur, 4) && !memcmp(cur, g_bodyQ1, sizeof cur)) WriteFloats(self, 0xa0, g_bodyQ0, 4);
+}
+// Remove um controlador de rotacao (thiscall, 1 argumento): o proximo tem de herdar o yaw do corpo sem o da cabeca.
+typedef void(__fastcall* RotRemove_t)(void*, void*, int);
+static RotRemove_t o_RotRemove;
+static void __fastcall H_RotRemove(void* self, void* edx, int idx) { RestoreBody(self); o_RotRemove(self, edx, idx); }
 static void __fastcall H_RotUpd(void* self, void* edx) {
+    RestoreBody(self);
     o_RotUpd(self, edx);
     if (!g_bodyYaw || !g_headTrack || !vr::Active()) return;
     float q[4]; if (!ReadFloats(self, 0xa0, q, 4)) return;
@@ -123,7 +136,7 @@ static void __fastcall H_RotUpd(void* self, void* edx) {
     r[0] = q[3] * 0 + zc * q[0] + (q[1] * zs);          // v = qw*zv + zw*qv + qv x zv, zv=(0,0,zs)
     r[1] = zc * q[1] - (q[0] * zs);
     r[2] = q[3] * zs + zc * q[2];
-    WriteFloats(self, 0xa0, r, 4);
+    if (WriteFloats(self, 0xa0, r, 4)) { memcpy(g_bodyQ1, r, sizeof r); g_bodyD = d; g_bodySelf = self; }
     static unsigned k = 0; if ((k++ % 300) == 0) Log("Corpo: heading=%.1f c=%.1f D=%.1f q(%.3f %.3f %.3f %.3f)->(%.3f %.3f %.3f %.3f)", g_bodyHeading * 57.2958f, g_calibC * 57.2958f, d * 57.2958f, q[0], q[1], q[2], q[3], r[0], r[1], r[2], r[3]);
 }
 
@@ -179,7 +192,19 @@ static void ApplyHead(void* cam, unsigned totalUpdates) {
     // base do corpo
     float right[3], fwd[3], up[3] = {0, 0, 1};
     bool useBody = g_bodyYaw && g_bodyOk;
-    if (useBody && !g_calib) { g_calibC = Wrap(std::atan2(f0[1], f0[0]) - g_bodyHeading); g_calib = true; Log("Calibracao do corpo: heading camera=%.1f corpo=%.1f c=%.1f graus", std::atan2(f0[1], f0[0]) * 57.2958f, g_bodyHeading * 57.2958f, g_calibC * 57.2958f); return; }
+    const float yaw0 = std::atan2(f0[1], f0[0]);
+    if (useBody && !g_calib) {
+        // A camera le o mesmo quaternion (0x539ba0), entao c deve dar ~0; valor grande = frame ruim (cutscene/carga): espera outro.
+        static int tries = 0; g_bodyOk = false;
+        float c = Wrap(yaw0 - g_bodyHeading); bool small_ = std::fabs(c) < 0.17f;
+        if (small_ || ++tries >= 300) {
+            g_calibC = small_ ? 0.0f : c; g_calib = true;
+            Log("Calibracao do corpo%s: heading camera=%.1f corpo=%.1f medido=%.1f usado=%.1f graus (tentativas ruins=%d)", small_ ? "" : " SUSPEITA", yaw0 * 57.2958f, g_bodyHeading * 57.2958f, c * 57.2958f, g_calibC * 57.2958f, tries);
+        }
+        useBody = false;                                   // neste frame nada foi girado: f0 e a base certa
+    }
+    // Update do jogador pulado neste frame, mas a camera ainda sai do quaternion girado: usa o yaw do corpo sem D.
+    if (!useBody && g_calib && g_bodySelf && std::fabs(Wrap(yaw0 - g_bodyHeading - g_calibC - g_bodyD)) < 0.02f) useBody = true;
     if (useBody && g_calib) { float Y = g_bodyHeading + g_calibC; fwd[0] = std::cos(Y); fwd[1] = std::sin(Y); fwd[2] = 0; g_bodyOk = false; }
     else if (g_basePitch) { fwd[0] = f0[0]; fwd[1] = f0[1]; fwd[2] = f0[2]; }
     else { fwd[0] = f0[0]; fwd[1] = f0[1]; fwd[2] = 0; }
@@ -435,6 +460,7 @@ static bool PatchIat(const char* dll, const char* func, void* hook, void** orig)
 struct Site { DWORD va; const BYTE* expect; int len; void* hook; void** orig; const char* name; };
 static const BYTE kSetProj[] = {0xf3,0x0f,0x10,0x44,0x24,0x04,0xf3,0x0f,0x10,0x4c,0x24,0x08,0x83,0xec,0x0c,0x56};
 static const BYTE kRotUpd[] = {0x57,0x8b,0xf9,0x83,0x7f,0x30,0x00,0x75,0x17,0x68,0xa8,0x04,0x00,0x00,0x68,0xa4};
+static const BYTE kRotRemove[] = {0x56,0x57,0x8b,0x7c,0x24,0x0c,0x83,0xff,0x08,0x8b,0xf1,0x72,0x17,0x68,0x38,0x07};
 static const BYTE kUpdView[] = {0x83,0xec,0x7c,0x53,0x56,0x8b,0xf1,0x8b,0x8e,0x20,0x01,0x00,0x00,0x85,0xc9,0x57};
 
 static void Init(HMODULE self) {
@@ -454,13 +480,14 @@ static void Init(HMODULE self) {
     g_bodyYaw = (int)GetPrivateProfileIntA("VR", "BodyYaw", 1, ini.c_str());
     g_bodySign = (int)GetPrivateProfileIntA("VR", "BodySign", 1, ini.c_str());
     Log("cocvr fase 1 | FovOverride=%d ExProbe=%d", g_fovOverride, g_exProbe);
-    Log("VR=%d HeadTrack=%d FovV=%.0f BasePitch=%d HeadAim=%d", g_vr, g_headTrack, g_vrFov, g_basePitch, g_headAim);
+    Log("VR=%d HeadTrack=%d FovV=%.0f BasePitch=%d HeadAim=%d HeadNode=%d BodyYaw=%d BodySign=%d", g_vr, g_headTrack, g_vrFov, g_basePitch, g_headAim, g_headNode, g_bodyYaw, g_bodySign);
 
     // so mexe no codigo se for o exe esperado (prologos conferidos)
     Site sites[] = {
         {0x4347c0, kSetProj, sizeof kSetProj, (void*)H_SetProj, (void**)&o_SetProj, "SetProjection"},
         {0x434ca0, kUpdView, sizeof kUpdView, (void*)H_UpdView, (void**)&o_UpdView, "UpdateView"},
         {0x53f4d0, kRotUpd, sizeof kRotUpd, (void*)H_RotUpd, (void**)&o_RotUpd, "PlayerRotation"},
+        {0x53f770, kRotRemove, sizeof kRotRemove, (void*)H_RotRemove, (void**)&o_RotRemove, "PlayerRotationRemove"},
     };
     bool codeOk = true;
     for (auto& s : sites) if (memcmp((void*)s.va, s.expect, s.len)) { Log("Prologo de %s (0x%x) NAO confere: exe diferente do esperado, sem hooks de codigo", s.name, s.va); codeOk = false; }
