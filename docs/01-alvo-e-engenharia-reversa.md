@@ -111,16 +111,20 @@ Consequência para o plano: head tracking = pós-processar a view depois do `Upd
 | `0x5d7e80…0x5d80fc` | câmera espelhada da água: `SetProjection(fov−1,5, 1,3256)` | — |
 
 ## Entrada (fase 5; análise estática, 2026-12-11)
-Dois `IDirectInput8` próprios, um por device: teclado `HfDX8DeviceKeyboard` (`0x5684e0`; `SetCooperativeLevel` 6 = NONEXCLUSIVE|BACKGROUND) e mouse `HfDX8DeviceMouse` (`0x40c910`; 5 = EXCLUSIVE|FOREGROUND). Sem joystick no PC. Caminho de leitura (state/buffered) a confirmar no log (`Controles: leituras/s`).
+Dois `IDirectInput8` próprios, um por device: teclado `HfDX8DeviceKeyboard` (`0x5684e0`; `SetCooperativeLevel` 6 = NONEXCLUSIVE|BACKGROUND) e mouse `HfDX8DeviceMouse` (`0x40c910`; 5 = EXCLUSIVE|FOREGROUND). Sem joystick no PC. Leitura: os dois devices só por `GetDeviceState` (mesma função do dinput8), 60/s, inclusive nos menus; `GetDeviceData` nunca é chamado (medido).
 
 | Endereço | O quê |
 |---|---|
 | `0x642298` | Tabela padrão de teclas (29 × 17 bytes), copiada para `0x79f0f0` na inicialização (`0x624890`) |
-| `0x79f0f0` | Tabela viva. Entrada: `+0` id (int), `+4` device (1 = teclado / 0 = mouse), `+5` código (DIK, ou mouse: 6 = botão esq. [hipótese], 7 = dir.), `+9` flags (0x1000 apertou, 0x3000 segurando, 0x4000 soltou), `+0xd` mensagem (short) |
+| `0x79f0f0` | Tabela viva. Entrada: `+0` id (int), `+4` device (1 = teclado / 0 = mouse), `+5` código (DIK, ou mouse: 6 = botão esq., 7 = dir.; confirmado no headset), `+9` flags (0x1000 apertou, 0x3000 segurando, 0x4000 soltou), `+0xd` mensagem (short) |
 | `0x4c3b50` | Troca as teclas de duas ações (menu de controles) |
 | `0x4c3f50` | Busca por id → device + código |
 | `0x6c7ffc` (byte) | Cursor do jogo visível; gravado por `0x4016b0` a partir de `0x417e90`. **Fica com o último valor fora dos menus** (não serve sozinho) |
 | `0x417e90` | Gerenciador de mouse dos menus (`Win32_MouseManager.cpp`; hit-test dos itens em `0x417cf0`), 60/s no menu principal. Prólogo `a1 90 88 6c 00 83 ec 08 83 f8 01 56 73 04 33 f6` |
+| `0x40e490` | thiscall(menu): verdadeiro se a tela de menu atual **não** é `"BLANK"`; é a condição que liga o cursor em `0x417e90`. No jogo pisca por 1–2 frames com avisos/telas 2D |
+| `0x4b6cf0` | `DAT_0079ccb4 != 0`; com ele ligado `0x417e90` não mostra o cursor |
+| `0x404f40` | cdecl(wrapper do device): desenha o cursor se `0x6c7ffc`; antes disso, se `0x6c7ff8 != 0`, desenha essa imagem única e zera o ponteiro. Chamado só por `Dev_Present` (`0x457054`), **depois** da captura estéreo dos olhos |
+| `0x6c7ff8` (dword) | Imagem única pendente consumida por `0x404f40` |
 | `0x6ba3e4…` | Nomes `GIMSG_*` em registros de 72 bytes (flags, id, nome[64]); ids de `0x190` (FORWARDS) a `0x1b6` e `0x253` (LOOKSTRAFE) |
 
 Padrões (id: tecla → mensagem): 0 W → FORWARDS; 1 X → BACKWARDS; 2 A / 3 D → STRAFE; 4 S → ACTION (usar); 7 Z → `0x25d`; 9 C → TOGGLECROUCH; 10 Espaço → JUMP; 12/13 mouse 7 aperta/solta → AIMWEAPON/`0x19c`; 14/15 mouse 6 segura/solta → FIREWEAPON/FIRERELEASE; 16 R → RELOAD; 17 I → `0x24a`; 18 H → `0x249`; 19 Backspace → `0x236`; 20 Shift apertou → `0x20e`; 21/22 Q/E → LEANLEFT/RIGHT; 23 F → LOOKSTRAFE; 24 Shift segurando → `0x254`; 25–32 teclas 1–8 → `0x255…0x25c`. Mensagens acima de `0x1b6` sem nome: função **[hipótese]** até ver a tela de controles. Esc não está na tabela (fixo).

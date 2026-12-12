@@ -1,6 +1,6 @@
 # Discovery — o que foi descoberto até agora
 
-Consolidação das descobertas técnicas (estado em 2026-12-11). Confiança: sem marca = observado em execução/RE; **[web]** = fonte externa não testada; **[hipótese]** = a confirmar. Detalhes cronológicos em `07-diario.md`; endereços de RE em `01-alvo-e-engenharia-reversa.md`.
+Consolidação das descobertas técnicas (estado em 2026-12-11, até a fase 5). Confiança: sem marca = observado em execução/RE; **[web]** = fonte externa não testada; **[hipótese]** = a confirmar. Detalhes cronológicos em `07-diario.md`; endereços de RE em `01-alvo-e-engenharia-reversa.md`.
 
 ## 1. Alvo
 - `CoCMainWin32.exe`, PE32 x86, base `0x400000`, sem ASLR, D3D9 + d3d9x_28 + DirectInput8 + FMOD Ex. Engine proprietária Headfirst. Mundo **Z-up**, matrizes **right-handed**, ~1 unidade ≈ 1 cm **[hipótese]** (olhos a ≈180).
@@ -52,6 +52,16 @@ Arquitetura vigente (`src/cocvr/vr.cpp`): nós criamos device + fila D3D12 no ad
 - **Ponto de reentrada**: `FUN_0045b1e0(dev)` (this = cena). Dá para chamá-la duas vezes por frame, uma por olho, entre SetProjection/UpdateView e o Present, trocando VIEW/PROJ via hook de `FUN_00425490` (ou escrevendo em `camera+0x110/0x114`). Hook de `FUN_0045b1e0` com chamada dupla evita duplicar draw calls.
 - **Cuidados**: (a) o objeto do mundo chama `Present` por dentro → o 2º render do mesmo frame **não pode** chamar o Present de novo (precisa neutralizar `FUN_00457040` na 1ª passada ou fazer o Present só no fim); (b) a passada 1 (texturas dinâmicas de personagens) deve rodar uma vez só; (c) ≈585 draws × 2 → custo de CPU do jogo duplica na parte de desenho (medir); (d) os planos do frustum (culling) são por câmera: o culling por olho precisa de frustum que cubra ambos (ou usar o da cabeça com margem).
 - **Alternativa se (a) for inviável**: proxy D3D9 que duplica draw calls por olho (rota B das decisões).
+
+## 7. Controles Touch (fase 5, concluída e testada em 2026-12-11)
+- **Entrada do jogo**: só DirectInput8, um `IDirectInput8` por device: teclado (`NONEXCLUSIVE|BACKGROUND`) e mouse (`EXCLUSIVE|FOREGROUND`: a janela do jogo precisa ter foco). Os dois leem por `GetDeviceState` (mesma função), 60/s, inclusive nos menus. Sem joystick no PC.
+- **Ações**: tabela de teclas viva em `0x79f0f0` (29 × 17 bytes; padrões em `0x642298`); `bN` no ini resolve a ação N para a tecla/botão atual. Padrão do jogo: W/X/A/D andar, **S usar**, C agachar, Espaço pular, R recarregar, Q/E inclinar, mouse esq. atirar / dir. mirar. Ver `01`, seção "Entrada".
+- **Arquitetura** (`src/cocvr/input.cpp`): IAT `DirectInput8Create` → `CreateDevice` → hook de `GetDeviceState`/`GetDeviceData`; soma ao que o device real devolveu (teclado/mouse físicos continuam). Ações OpenXR (`oculus/touch_controller`) lidas pela thread XR a cada frame do headset, com contador de toques (toque curto não se perde entre leituras). Sem foco (painel do VD) = tudo solto.
+- **Giro**: deslocamento de mouse; **≈22,7 contagens/grau** (medido, autocalibrado pelo yaw do corpo em `0x53f4d0`). Em trechos de abertura o jogo não deixa girar (0° por 400 contagens).
+- **Detectar menu é difícil**: pausa/inventário rodam com a câmera do jogador atualizando (`UpdateView` não para). O cursor (`0x6c7ffc`) é gravado por `0x417e90`, que roda 60/s **também no jogo**, e liga quando a tela de menu ≠ "BLANK" (`0x40e490`), o que pisca 1–2 frames com avisos. Solução: modo do analógico direito só troca após 0,15 s estável, e cada botão trava o destino do aperto até soltar.
+- **Cursor no headset**: o jogo o desenha em `0x404f40` dentro de `Dev_Present`, depois da captura estéreo; com menu ativo o mod chama `0x404f40` antes de capturar.
+- **Conforto medido**: balanço vertical ao andar 0,4–2,2 u rms (≈1–2 cm); tremores/insanidade sem queixa. Vinheta (quad preso à cabeça, `XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT`) e `BobFilterMs` ficam opcionais.
+- **Chaves do ini**: `[VR] BobFilterMs`; `[Controls] Enable, A, B, X, Y, LTrig, RTrig, LGrip, RGrip, LStick, RStick, RStickUp, RStickDown, Deadzone, TurnMode, TurnSpeed, SnapDeg, TurnCountsPerDeg, TurnAutoCalib, CursorSpeed, Vignette, VignetteOnMove` (comentadas no `cocvr.ini`).
 
 ## 6. Riscos e incógnitas abertas
 - Técnica de estéreo (re-render da cena vs. duplicar draw calls): decidir após a análise da seção 5. Cuidar de oclusão (queries), HUD/efeitos, sombras/mapas dependentes da câmera, culling por frustum.

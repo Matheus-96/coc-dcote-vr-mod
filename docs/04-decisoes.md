@@ -58,6 +58,17 @@ Rodada 4 (2026-12-11) — braços nos controles (nível D). Revê a Q1. Fatos de
 | Dedos | Grip fecha a mão, gatilho dobra o indicador (por valor analógico), se houver ossos de dedo; com arma, pose da animação |
 | `HeadNode` | Deixa de agir sobre os braços no modo mão |
 
+Rodada 4 (fase 5, 2026-12-11, durante os testes):
+
+| Tema | Decisão |
+|---|---|
+| Injeção dos controles | Touch → teclas/mouse nas leituras DirectInput do jogo, mapeados para **ações da tabela de teclas do jogo** (segue remapeamentos do menu de controles). Giro = deslocamento de mouse injetado (o yaw do jogo continua oficial) |
+| Analógico direito | Horizontal gira (suave padrão; degraus opcional). **Para cima = pular, para baixo = agachar** (pedido do usuário), uma vez por movimento; nos menus vira cursor |
+| Botões | A usar, B inventário (I), X recarregar, Y Backspace, gatilho dir. atirar, grip dir. mirar, gatilho esq. H, clique esq. Shift; grip esq. e clique dir. livres; Menu: toque = Esc, segurar = recentrar |
+| Menus | A = Enter, B = Esc, analógico esq. = setas, analógico dir. = cursor, gatilho dir. = clique. O destino de cada botão fica **travado do aperto até soltar** (evita toque duplo quando a detecção de menu pisca) |
+| Conforto | Vinheta e filtro de balanço existem, **desligados** por padrão (balanço medido 1–2 cm; tremores/insanidade não incomodaram) |
+| Pendências aceitas para depois | Inventário esticado (com a 5b), HUD/legendas, processo preso ao fechar |
+
 Ambiente: Smart App Control desligado (`VerifiedAndReputablePolicyState` = 0); Defender ativo (pode exigir exclusão de pasta para a DLL do mod).
 
 Em aberto (dependem de fatos, não de preferência), com a regra de decisão já combinada:
