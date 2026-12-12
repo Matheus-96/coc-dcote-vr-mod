@@ -172,8 +172,8 @@ Matemática: `0x536dd0(out,a,b)` multiplica (cdecl); `0x536cb0` matriz → quate
 
 Esqueleto Biped (`Bip01 … Clavicle/UpperArm/Forearm/Hand/Finger*`, marcadores `*WEAPONR/*WEAPONL`) visto nos `.xbd` de personagens (`Resources\Xbox`); o modelo dos braços de gameplay e a lista de ossos dele **não** foram isolados.
 
-## Interação e portas (fases 7d/7e; análise estática, 2026-12-12)
-Só análise estática (REA/Ghidra); nada medido em execução. `[hipótese]` = inferido, não confirmado.
+## Interação e portas (fases 7d/7e, 2026-12-12)
+Análise estática (REA/Ghidra), com os pontos marcados como medidos confirmados pela sonda. `[hipótese]` = inferido, não confirmado. Roteiro de implementação: `10-interacao-portas.md`.
 
 **Seleção do alvo do "usar"** (`CoCActionNodeManager`): `+0x04` listas por setor (cada uma `0x108` bytes: até 64 ponteiros e a contagem em `+0x100`), `+0x08` quantidade de listas.
 
@@ -212,6 +212,14 @@ Vtables: `0x6908b0` DoorSwing, `0x6910f8` SwingBreakNormal, `0x691210` SwingBrea
 
 XML embutido: `UseReachArm` = 0, `DisableActionNodeDuration` = 0,3, `DefaultAdjustableRange` = 160, `ePlayerMovesDoor` = 600 e `ePlayerMovesDoorIntoNpc` = 300 (ruído para NPCs [hipótese]).
 
+**Detalhes do "usar" (estático, 2026-12-12, lidos no código para a 7d)**:
+- `0x53c780` (faixa; args distância, ligado): < `+0x30` → 1 (`+0x40` = 20), < `+0x34` → 2 (`+0x40` = 10), < `+0x38` → 3, senão 0; soma `+0x44` em `+0x40`. Virtual `+0x04` do nó; no nó de porta é `0x545f50` (soma mais 5).
+- `0x53c450` (pronto): ligado (`+0x04`) e `+0xcc` vencido; ao vencer grava `+0xcc` = −1.
+- `0x53dae0`: escolhe → virtual `+0x24` do nó devolve o objeto → virtual `+0x18` dele → `0x53ca10` grava `+0xcc` = agora + `cfg+0x6c`. `0x53a9d0` só o chama com `0x544ef0()+0x2b` ≠ 0 [hipótese: "usar" apertado]; a posição é x, y de `0x619220` e z de `0x53e180`.
+- `0x53d700`, filtro por setor: aceita o nó se a lista dele é a do setor pedido, ou `+0x06` ≠ 0, ou `+0xc0`/`+0xc4` é o setor e `+0xa4` = 0. Setor fora do intervalo devolve 0 antes de `0x53d600`.
+- `0x546130` (ação do nó de porta): com `+0xd4` ≠ 2 e faixa 1 ou 2, chama o virtual `+0x14`; com `+0xd4` = 2, faixa 2 leva o jogador até o ponto (`0x53e440`) [hipótese] e faixa 1 chama `0x542870`.
+- Abrir (`0x50c9b0` → `0x4ffa20`; args char, ponteiro): copia a rotação atual da raiz para `+0x1a8` e o instante para `+0x1c8`; fechar (`0x50cb50`) também. O char = 0 guarda 1 em `+0x149` e faz o teste do virtual `+0x98`; o ponteiro vai para `+0xe0` (0 = ninguém) [hipótese: NPC que abre]. Com estado 1 ou 2, abrir só toca som; com 7, 9 ou 10, só volta a 2.
+
 ## Cutscenes (fase 5b; análise estática, 2026-12-12)
 | Endereço | O que é |
 |---|---|
@@ -229,3 +237,12 @@ Vídeos de abertura: `.xmv` listados no XML de configuração (`IntroVideos`); c
 **Medido em execução (fase 7a, 2026-12-12)**: `ArmsMain+0xa0` = ID da arma (índice em `CoCWeapons`: 1 coltrevolver, 2 shotgundouble, 3 crowbar, 4 knife, 5 coltsemi, 6 tommygun, 7 springfieldrifle, 8 lightninggun). Braço da arma = **direito**: nós ID 24 clavícula → 25 ombro → 26 cotovelo (braço 56,2 u) → 27 mão (antebraço 39,7 u); armas são subárvores filhas da mão 27 (cano/alvo: revólver ID 83/84, outra ID 87). Outro braço ID 313→316 com dedos 317–331, estacionado fora da vista. Mirar: `ArmsMain+0x94/+0x96` = 1 ao apertar, `+0x95` = 1 com a arma erguida, estado `ArmsMain+0x4` 2 → 3; sem mudança de FOV. Só a matriz `ArmsMain+0x128` varia (tremor, 1–4°). Tiro: `0x4ea5d0` recua a origem ≈ 55 u ao longo do cano (mesma linha). Base de câmera confiável para medir: `HfeCamera` +0x04/+0x10 logo após o `UpdateView` original (não `*(0x7ab004)` +0/+0xc).
 
 **Releitura dos despejos da 7a (2026-12-12, início da 7b)**: a arma em uso é a filha da mão 27 com flags `0x11` (as outras ficam `0x15`): ID 56 pé de cabra, 69 faca, 51 coltsemi, 48 espingarda; 50 revólver [hipótese]; **252 lightninggun**, 49 tommygun (cano 103/102) (confirmados no 2º teste da 7b), não mão de apoio; **53 rifle Springfield (cano 89/90) é filho da mão ESQUERDA (ID 8)**. A mão 27 **tem dedos** (IDs 28–42; o limite de 220 nós os cortava). Por simetria Biped, o braço esquerdo é **5→6→7→8**, dedos 9–23 (**confirmado** no teste da 7b). A raiz (ID 1) fica escondida mesmo com os braços na tela: a malha com skinning não depende desse bit. Convenção: vetor linha, mundo = local × pai, matriz = R padrão do quaternion (reproduz as distâncias dos 7 despejos; a transposta não). O osso aponta em +X, o cotovelo dobra em Z, o cano aponta em ≈ +X da mão.
+
+## Desenho de malhas refletidas (modo canhoto; análise estática, 2026-12-12)
+| Endereço | O que é |
+|---|---|
+| `0x536d50` | Escala da matriz do nó (chamada por `0x564580`): linha × escala/comprimento da linha, logo aceita escala **negativa** |
+| `0x4729c0` | Desenho com skinning (cdecl, 3 args: device da engine, malha, `ppMatrices`). Paleta em `0x78c0c0`, 12 floats por osso, até 25. Chamado por `0x472d20` (cena) e `0x470200` (mapa de sombra) |
+| `0x471750` | Desenho de malha rígida (cdecl, 4 args). Chamado por `0x46f890`, `0x470000`, `0x471460`, `0x471810`, `0x471bf0` |
+| `0x45ec30` / `0x45ede0` | Define a matriz de mundo (copiada em `0x6f6fd0`, zera `0x6f6eb5`) / volta à identidade (`0x6f6eb5` = 1) |
+| `0x467ea0` | `DrawIndexedPrimitive` da engine: envia os estados pendentes antes de desenhar |

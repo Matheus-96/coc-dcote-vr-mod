@@ -57,6 +57,8 @@ struct Pad {
     bool focused;                  // false = sessao sem foco (painel do Virtual Desktop/sistema): tudo solto
 };
 bool GetPad(Pad* out);             // false = sem acoes OpenXR
+// Vibra o controle (0 = esquerdo): intensidade 0..1 e duracao (s). Aplicada pela thread XR no proximo quadro do headset.
+void Haptic(int hand, float amplitude, float seconds);
 void Recenter();                   // mesmo efeito do F8
 // Vinheta de conforto (0 = nenhuma, 1 = maxima), presa a cabeca; a thread XR suaviza a transicao.
 void SetVignette(float amount);

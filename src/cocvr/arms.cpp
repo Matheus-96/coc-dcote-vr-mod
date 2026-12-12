@@ -20,6 +20,8 @@ bool g_on = false;
 float g_down = 22, g_back = 14;                   // base do pescoco em relacao a cabeca (u ~ cm); a largura dos ombros vem do modelo
 float g_scale = 0.75f, g_pitch = 0, g_palm = 8, g_len = 0.88f;   // escala dos bracos, inclinacao extra (graus), punho->palma (u, antes da escala)
 int g_muzzle = 1, g_fingers = 1;
+bool g_canMirror = false;                         // ganchos de desenho da reflexao instalados (Hand=L no ini): F6 alterna g_left para comparar
+bool g_left = false;                              // Hand=L: o IK resolve o modelo destro com os controles refletidos e o tronco e refletido no fim (MirrorTorso)
 const float kStretch = 1.15f;
 
 // ---------------------------------------------------------------- matematica
@@ -203,6 +205,17 @@ V3 Xr(const Frame& f, V3 v) {                                                  /
 }
 V3 XrPos(const Frame& f, const float p[3]) { return V3{f.pos[0], f.pos[1], f.pos[2]} + Xr(f, {p[0] - f.refPos[0], p[1] - f.refPos[1], p[2] - f.refPos[2]}) * f.scale; }
 
+// Plano de simetria do corpo (Hand=L): passa pelo pescoco, normal = direita do corpo. Depende so da cabeca (SolveTorso).
+V3 Reflect(V3 v) { const V3 n = Cross(g_bf, {0, 0, 1}); return v - n * (2 * Dot(v, n)); }
+// Controle que comanda o braco 'hand' do modelo, no mundo do jogo. Com Hand=L e o outro controle, refletido.
+const vr::HandPose& Ctl(const Frame& f, int hand) { return f.st.hand[g_left ? 1 - hand : hand]; }
+struct Grip { V3 p, fwd, up; };
+Grip CtlWorld(const Frame& f, int hand) {
+    const vr::HandPose& h = Ctl(f, hand); Grip g{XrPos(f, h.p), Xr(f, QRot(h.aimQ, {0, 0, -1})), Xr(f, QRot(h.aimQ, {0, 1, 0}))};
+    if (g_left) g = {g_neck + Reflect(g.p - g_neck), Reflect(g.fwd), Reflect(g.up)};
+    return g;
+}
+
 // Ajuste da arma na mao (frente, direita, cima da arma; u do modelo), por ID do no: [ArmsGrip] W<id>. A lightninggun (252) e segura por
 // baixo na animacao, com o corpo 32 u acima da palma; o padrao dela foi posto pelo usuario no headset.
 struct Offset { int id; V3 o; } g_offs[] = {{48, {}}, {49, {}}, {50, {}}, {51, {}}, {53, {}}, {56, {}}, {69, {}}, {353, {}}, {252, {-6.1f, 0.6f, -18.4f}}};
@@ -212,10 +225,10 @@ Offset* OffsetOf(int id) { for (Offset& o : g_offs) if (o.id == id) return &o; r
 void AdjustWeapon(const Frame& f, Offset& o, V3 right) {
     static bool down = false, grab = false; static V3 p0, o0; static Node* who = nullptr;
     const bool k = g_adjKey && (GetAsyncKeyState(g_adjKey) & 0x8000); if (k && !down) { g_adj = !g_adj; Log("Bracos: ajuste da arma na mao %s", g_adj ? "LIGADO (segure o grip esquerdo e mova)" : "desligado"); } down = k;
-    const vr::HandPose& l = f.st.hand[0]; const Arm& r = g_arm[1];
+    const vr::HandPose& l = Ctl(f, 0); const Arm& r = g_arm[1];
     const bool g = g_adj && l.valid && l.squeeze > (grab ? 0.4f : 0.6f) && (!grab || who == g_w.n);
     if (g) {
-        const M3 Rr = Rot(r.n[H]); V3 p = Mul(XrPos(f, l.p) - Pos(r.n[H]), T(Rr)) * (1 / RowLen(r.n[H])); p = {Dot(p, g_w.fwd), Dot(p, right), Dot(p, g_w.up)};
+        const M3 Rr = Rot(r.n[H]); V3 p = Mul(CtlWorld(f, 0).p - Pos(r.n[H]), T(Rr)) * (1 / RowLen(r.n[H])); p = {Dot(p, g_w.fwd), Dot(p, right), Dot(p, g_w.up)};
         if (!grab) { p0 = p; o0 = o.o; who = g_w.n; } o.o = o0 + (p - p0);
     } else if (grab && who == g_w.n) {
         char key[16], v[64]; snprintf(key, sizeof key, "W%d", o.id); snprintf(v, sizeof v, "%.1f,%.1f,%.1f", o.o.x, o.o.y, o.o.z);
@@ -253,6 +266,16 @@ bool SolveTorso(const Frame& f) {
     PutExtra(g_torso, {ToQ(Mul(R, T(Rp))), {Dot(d, Rp.r[0]), Dot(d, Rp.r[1]), Dot(d, Rp.r[2])}, g_scale});
     return true;
 }
+// Hand=L: reflete o tronco (e com ele bracos, dedos e arma) no plano do corpo. Reflexao = escala negativa x rotacao: 0x536d50 multiplica as
+// linhas por escala/|linha|, logo aceita escala < 0. SolveTorso desfaz isto antes de o IK ler qualquer matriz; entre um e outro o jogo
+// ve o mundo refletido, e o tiro sai do cano visivel.
+void MirrorTorso() {
+    Node *t = g_torso.n, *p = At(t->parent); if (!p) return;
+    const M3 Rp = Rot(p), R = Rot(t); const float ps = RowLen(p); if (ps < 1e-3f) return;
+    const M3 S{{Reflect(R.r[0]) * -1.f, Reflect(R.r[1]) * -1.f, Reflect(R.r[2]) * -1.f}};
+    const V3 d = (g_neck + Reflect(Pos(t) - g_neck) - Pos(p)) * (1 / ps);
+    PutExtra(g_torso, {ToQ(Mul(S, T(Rp))), {Dot(d, Rp.r[0]), Dot(d, Rp.r[1]), Dot(d, Rp.r[2])}, -g_scale});
+}
 
 // ---------------------------------------------------------------- dedos
 // Poses do proprio jogo (despejos da 7b), mao direita, IDs 28-42 = polegar, indicador, medio, anelar, minimo x 3 juntas:
@@ -278,7 +301,7 @@ Q4 Nlerp(Q4 a, Q4 b, float t) {
 void UndoFingers(int h) { for (Extra& e : g_fing[h].e) UndoExtra(e); }
 // Gatilho dobra o indicador; grip, os outros. Mao com arma: pose da animacao. Nao propaga: SolveArm faz isso logo depois.
 void SolveFingers(Arm& a, const Frame& f) {
-    const vr::HandPose& hp = f.st.hand[a.hand];
+    const vr::HandPose& hp = Ctl(f, a.hand);
     if (!g_fingers || a.alt || !hp.valid || (a.hand == 1 && g_w.n)) { UndoFingers(a.hand); return; }
     for (int i = 0; i < 15; ++i) {
         Extra& e = g_fing[a.hand].e[i]; e.id = (a.hand ? 28 : 9) + i; if (!FindExtra(e)) continue;
@@ -293,17 +316,17 @@ void SolveFingers(Arm& a, const Frame& f) {
 }
 
 void SolveArm(Arm& a, const Frame& f) {
-    const vr::HandPose& hp = f.st.hand[a.hand];
+    const vr::HandPose& hp = Ctl(f, a.hand);
     Node* par = At(a.n[C]->parent); if (!hp.valid || !par) { Undo(a); return; }
     const V3 up{0, 0, 1};
     const V3 bf = g_bf, out = Cross(bf, up) * a.side;
     // mao: posicao da palma (grip), direcao do controle (aim)
-    V3 F_ = Xr(f, QRot(hp.aimQ, {0, 0, -1})), U_ = Xr(f, QRot(hp.aimQ, {0, 1, 0}));
+    const Grip g = CtlWorld(f, a.hand); const V3 F_ = g.fwd, U_ = g.up;
     float pc = std::cos(g_pitch), ps = std::sin(g_pitch); V3 df = F_ * pc + U_ * ps, du = U_ * pc - F_ * ps;
     const bool gun = a.hand == 1 && g_w.n; V3 hfwd = gun ? g_w.fwd : a.fwd, hup = Perp(gun ? g_w.up : a.up, hfwd, {0, 0, 1});
     M3 Bh{{hfwd, hup, Cross(hfwd, hup)}}, Bw{{df, du, Cross(df, du)}}, Rh = Mul(T(Bh), Bw);
     const float ps0 = RowLen(par), cs = a.alt ? g_scale : a.anim[C].s, sc = ps0 * cs;   // escala acumulada abaixo da clavicula
-    V3 hand = XrPos(f, hp.p) - Mul(a.fwd * (g_palm * sc), Rh);
+    V3 hand = g.p - Mul(a.fwd * (g_palm * sc), Rh);
     // ombro e alcance
     // clavicula: no lugar dela no tronco, com o giro minimo que leva o osso para fora do corpo; o ombro sai dai
     const M3 Rp = Rot(par); const M3 Ra = Mul(FromQ(a.anim[C].q), Rp);
@@ -350,6 +373,7 @@ void Solve(const Frame& f) {
     if (!g_on || !g_have || !g_root) return;
     ULONGLONG now = GetTickCount64(); if (now - g_hookT > 200 || now - g_frameT > 200) return;
     if (!f.st.head.valid) return;
+    if (g_canMirror) { static bool down = false; const bool k = (GetAsyncKeyState(VK_F6) & 0x8000) != 0; if (k && !down) { g_left = !g_left; Log("Bracos: F6, modelo %s | arma ID %d", g_left ? "REFLETIDO (esquerda)" : "NORMAL (direita)", g_weapon); } down = k; }
     __try {
         if (!SolveTorso(f)) return;
         for (Arm& a : g_arm) if (Resolve(a)) ReadAnim(a);
@@ -358,6 +382,7 @@ void Solve(const Frame& f) {
         PlaceWeapon(f);
         // braco extra do jogo: recolhido a um ponto (o bit de esconder nao vale para malha com skinning), a menos que seja a reserva do esquerdo
         if (!(g_arm[0].found && g_arm[0].alt) && FindExtra(g_parked)) { ReadExtra(g_parked); Local l = g_parked.anim; l.s = 0.001f; PutExtra(g_parked, l); }
+        if (g_left) MirrorTorso();
     }
     __except (EXCEPTION_EXECUTE_HANDLER) { static int e = 0; if (++e <= 5) Log("Bracos: excecao no IK"); if (e > 50) { g_on = false; Log("Bracos: IK desligado (excecoes repetidas)"); } }
 }
@@ -382,6 +407,18 @@ void RealMuzzle(void* self) {
 }
 void __fastcall H_Barrel(void* self, void* edx) { o_Barrel(self, edx); RealMuzzle(self); armprobe::OnBarrel(self, _ReturnAddress()); }
 
+// Hand=L: malha refletida tem o sentido dos triangulos invertido. Skinning (0x4729c0): determinante dos ossos da paleta (3 linhas x 4
+// colunas por osso em 0x78c0c0, montada logo antes do desenho). Malha rigida (0x471750): mundo em 0x6f6fd0, valido se 0x6f6eb5 == 0.
+typedef void(__cdecl* Skin_t)(void*, void*, void*); Skin_t o_Skin = nullptr;
+typedef void(__cdecl* Rigid_t)(void*, void*, int, int); Rigid_t o_Rigid = nullptr;
+int g_draw = 0; unsigned g_seen[3], g_neg[3], g_own[3], g_cull[3];                        // g_draw: 1 = skinning, 2 = rigida, 0 = fora dos ganchos
+float* const kPalette = (float*)0x78c0c0; const int kPalBones = 25;
+void __cdecl H_Skin(void* d, void* m, void* b) { memset(kPalette, 0, kPalBones * 48); g_draw = 1; o_Skin(d, m, b); g_draw = 0; }
+void __cdecl H_Rigid(void* d, void* m, int s, int x) { g_draw = 2; o_Rigid(d, m, s, x); g_draw = 0; }
+float Det(const float* a, const float* b, const float* c) { return Dot({a[0], a[1], a[2]}, Cross({b[0], b[1], b[2]}, {c[0], c[1], c[2]})); }
+
+const BYTE kSkin[] = {0x83, 0xec, 0x14, 0x53, 0x55, 0x56, 0x8b, 0x74, 0x24, 0x28, 0x57, 0x8b, 0xce, 0xe8, 0x9e, 0xa2};
+const BYTE kRigid[] = {0x8b, 0x44, 0x24, 0x0c, 0x53, 0x55, 0x56, 0x8b, 0x74, 0x24, 0x10, 0x57, 0x50, 0x56, 0xe8, 0xed};
 const BYTE kArms[] = {0x56, 0x8b, 0xf1, 0x8b, 0x0e, 0xe8, 0x76, 0x98, 0xff, 0xff, 0x8b, 0x4e, 0x04, 0x5e, 0xe9, 0x3d};
 const BYTE kBarrel[] = {0x83, 0xec, 0x44, 0x57, 0x8b, 0xf9, 0x83, 0x7f, 0x28, 0x00, 0x75, 0x14, 0x6a, 0x5f, 0x68, 0x28};
 const BYTE kProp[] = {0x83, 0xec, 0x40, 0x53, 0x8b, 0xd9, 0x66, 0x8b, 0x03, 0x66, 0x0f, 0xb6, 0x4c, 0x24, 0x48, 0x25};
@@ -389,6 +426,24 @@ float IniF(const char* ini, const char* k, float def) { char b[32]; GetPrivatePr
 }  // namespace
 
 bool Enabled() { return g_on; }
+bool LeftHanded() { return g_on && g_left; }
+bool Adjusting() { return g_on && g_adj; }
+int GunHand() { return g_on && g_w.n ? (g_left ? 0 : 1) : -1; }
+bool MirroredDraw() {
+    if (!g_canMirror) return false;
+    bool neg = false, own = false; const float s3 = g_scale * g_scale * g_scale;   // own = malha na escala dos bracos: arma/mao nos dois modos
+    if (g_draw == 1) { for (int i = 0; i < kPalBones && !neg; ++i) { const float* p = kPalette + i * 12; const float d = Det(p, p + 4, p + 8); neg = d < -1e-4f; own |= std::fabs(std::fabs(d) - s3) < 0.03f * s3; } }
+    else if (!*(BYTE*)0x6f6eb5) { const float* w = (const float*)0x6f6fd0; const float d = Det(w, w + 4, w + 8); neg = d < -1e-4f; own = std::fabs(std::fabs(d) - s3) < 0.03f * s3; }
+    ++g_seen[g_draw]; if (own) ++g_own[g_draw]; if (neg) ++g_neg[g_draw];
+    static ULONGLONG t = 0; static int k = 0; const ULONGLONG now = GetTickCount64();
+    if (now - t >= 2000) {
+        if (k++ < 600) Log("Bracos: desenhos (refletidos/total) skinning %u/%u, rigidos %u/%u, fora dos ganchos %u/%u | culling: trocado %u, NONE %u, falha ao ler %u | na escala dos bracos: skinning %u rigidos %u fora %u | %s | arma ID %d", g_neg[1], g_seen[1], g_neg[2], g_seen[2], g_neg[0], g_seen[0], g_cull[0], g_cull[1], g_cull[2],
+            g_own[1], g_own[2], g_own[0], g_left ? "REFLETIDO" : "NORMAL", g_weapon);
+        t = now; memset(g_seen, 0, sizeof g_seen); memset(g_neg, 0, sizeof g_neg); memset(g_cull, 0, sizeof g_cull); memset(g_own, 0, sizeof g_own);
+    }
+    return neg && g_draw;                                                       // fora dos ganchos so conta: o mundo em 0x6f6fd0 pode ser resto do desenho anterior
+}
+void CullResult(int r) { ++g_cull[r]; }
 void Release() { if (!g_have) return; g_have = false; if (g_on) { __try { UndoExtra(g_held); UndoFingers(0); UndoFingers(1); for (Arm& a : g_arm) Undo(a); UndoExtra(g_parked); UndoExtra(g_torso); } __except (EXCEPTION_EXECUTE_HANDLER) {} } }
 void OnFrame(const Frame& f) { if (!g_on) return; g_f = f; g_have = true; g_frameT = GetTickCount64(); Solve(g_f); }
 void BeforeRender() { if (g_have) Solve(g_f); }
@@ -418,6 +473,12 @@ void Init(const char* ini, bool codeOk, bool vrOn) {
     }
     Log("Bracos nos controles (fase 7b): %s | ombro baixo %.0f tras %.0f | escala %.2f comprimento %.2f | HandPitch %.0f PalmOffset %.0f RealMuzzle %d Fingers %d", g_on ? "LIGADO" : "desligado (so a sonda)",
         g_down, g_back, g_scale, g_len, g_pitch * 57.29578f, g_palm, g_muzzle, g_fingers);
-    if (g_on && (h[0] == 'L' || h[0] == 'l')) Log("Bracos: Hand=L (arma na mao esquerda) ainda NAO implementado; usando a direita");
+    if (g_on && (h[0] == 'L' || h[0] == 'l')) {                                 // sem os dois ganchos de desenho a malha sairia do avesso: fica destro
+        MH_STATUS a = memcmp((void*)0x4729c0, kSkin, sizeof kSkin) ? MH_ERROR_UNSUPPORTED_FUNCTION : MH_CreateHook((void*)0x4729c0, (void*)H_Skin, (void**)&o_Skin);
+        MH_STATUS b = memcmp((void*)0x471750, kRigid, sizeof kRigid) ? MH_ERROR_UNSUPPORTED_FUNCTION : MH_CreateHook((void*)0x471750, (void*)H_Rigid, (void**)&o_Rigid);
+        if (a == MH_OK && b == MH_OK) { a = MH_EnableHook((void*)0x4729c0); b = MH_EnableHook((void*)0x471750); }
+        g_left = g_canMirror = a == MH_OK && b == MH_OK;
+        Log("Bracos: Hand=L (teste, modelo refletido): %s | desenho com skinning %s, rigido %s", g_left ? "LIGADO" : "NAO ligado, usando a direita", MH_StatusToString(a), MH_StatusToString(b));
+    }
 }
 }  // namespace arms

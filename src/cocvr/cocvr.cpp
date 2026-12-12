@@ -9,6 +9,7 @@
 #include "input.h"
 #include "armprobe.h"
 #include "doorprobe.h"
+#include "handuse.h"
 #include "arms.h"
 #include <cstdio>
 #include <cstdarg>
@@ -268,7 +269,7 @@ static void ApplyHead(void* cam, unsigned totalUpdates) {
     void* node = nullptr; if (!ReadFloats(cam, 0x120, (float*)&node, 1) || !node) return;
     vr::Stereo st; if (!vr::GetStereo(&st)) return;
     g_camSeen = true;
-    if (g_panelFrame) { arms::Release(); return; }                  // painel: camera do jogo intacta (cutscene/menu)
+    if (g_panelFrame) { arms::Release(); handuse::Release(); return; }                  // painel: camera do jogo intacta (cutscene/menu)
     const vr::HeadPose& h = st.head;
     float pos[3], f0[3], v;
     float u0[3]; if (!ReadFloats(cam, 0x04, pos, 3) || !ReadFloats(cam, 0x10, f0, 3) || !ReadFloats(cam, 0x28, u0, 3)) return;
@@ -317,7 +318,7 @@ static void ApplyHead(void* cam, unsigned totalUpdates) {
     // fase 7b: bracos nos controles, no mesmo referencial (e altura filtrada) com que os olhos sao desenhados
     float eyePos[3]; memcpy(eyePos, pos, sizeof pos);
     BobFilter(eyePos);
-    if (doorprobe::Enabled()) {                     // sonda de interacao (so log): controles no mundo, mesma conta dos olhos
+    if (doorprobe::Enabled() || handuse::Enabled()) {   // interacao pela mao (7d) e sonda: controles no mundo, mesma conta dos olhos
         float ref[3], hw[2][3] = {}; bool hok[2]; vr::RefPos(ref);
         BodyFrame b{}; b.refYaw = refYaw; memcpy(b.right, right, sizeof right); memcpy(b.fwd, fwd, sizeof fwd); memcpy(b.up, up, sizeof up);
         for (int k = 0; k < 2; ++k) {
@@ -325,6 +326,7 @@ static void ApplyHead(void* cam, unsigned totalUpdates) {
             hok[k] = st.hand[k].valid; XrToGame(b, d, o); for (int i = 0; i < 3; ++i) hw[k][i] = eyePos[i] + o[i] * g_worldScale;
         }
         doorprobe::OnFrame(eyePos, hw, hok);
+        handuse::OnFrame(hw, hok, arms::GunHand(), arms::Adjusting());
     }
     if (arms::Enabled()) {
         arms::Frame af; af.st = st; af.refYaw = refYaw; vr::RefPos(af.refPos); af.scale = g_worldScale;
@@ -506,7 +508,14 @@ static HRESULT STDMETHODCALLTYPE H_EndScene(IDirect3DDevice9* d) { Tr("ES[draws=
 typedef HRESULT(STDMETHODCALLTYPE* Draw_t)(IDirect3DDevice9*, ...);
 static HRESULT(STDMETHODCALLTYPE* o_DIP)(IDirect3DDevice9*, D3DPRIMITIVETYPE, INT, UINT, UINT, UINT, UINT);
 static HRESULT(STDMETHODCALLTYPE* o_DP)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UINT, UINT);
-static HRESULT STDMETHODCALLTYPE H_DIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT b, UINT mi, UINT nv, UINT si, UINT pc) { ++g_draws; return o_DIP(d, t, b, mi, nv, si, pc); }
+static HRESULT STDMETHODCALLTYPE H_DIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT b, UINT mi, UINT nv, UINT si, UINT pc) {
+    ++g_draws; DWORD c = D3DCULL_NONE;
+    if (!arms::MirroredDraw()) return o_DIP(d, t, b, mi, nv, si, pc);
+    const bool read = SUCCEEDED(d->GetRenderState(D3DRS_CULLMODE, &c)); arms::CullResult(!read ? 2 : c == D3DCULL_NONE ? 1 : 0);
+    if (!read || c == D3DCULL_NONE) return o_DIP(d, t, b, mi, nv, si, pc);
+    d->SetRenderState(D3DRS_CULLMODE, c == D3DCULL_CW ? D3DCULL_CCW : D3DCULL_CW);   // devolvido em seguida: a engine guarda o estado em cache
+    const HRESULT hr = o_DIP(d, t, b, mi, nv, si, pc); d->SetRenderState(D3DRS_CULLMODE, c); return hr;
+}
 static HRESULT STDMETHODCALLTYPE H_DP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT sv, UINT pc) { ++g_draws; return o_DP(d, t, sv, pc); }
 
 static unsigned g_frames = 0; static DWORD g_lastReport = 0; static unsigned g_reports = 0; static bool g_sharedTested = false; static unsigned g_totalFrames = 0;
@@ -745,6 +754,7 @@ static void Init(HMODULE self) {
     }
     armprobe::Init(ini.c_str(), codeOk);           // fase 7a: [ArmProbe] Enable=1
     doorprobe::Init(ini.c_str(), codeOk);          // antes da fase 7d: [DoorProbe] Enable=1
+    handuse::Init(ini.c_str(), codeOk, g_vr && g_headTrack);   // fase 7d: dono dos hooks que a sonda de interacao usa
     arms::Init(ini.c_str(), codeOk, g_vr && g_headTrack);   // fase 7b: depois da sonda (dono dos hooks que as duas usam)
     if (arms::Enabled()) g_headNode = 0;           // os bracos seguem os controles, nao a cabeca
     if (g_vr) input::Init(ini.c_str(), codeOk);    // depois dos bracos: o botao de mirar sai do grip

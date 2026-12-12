@@ -10,4 +10,6 @@ void SetGameplay(bool on);
 void OnHeading(float rad);
 // Modo menu estavel (cursor do jogo ativo ha >= 0,15 s, ou sem camera do jogador).
 bool MenuActive();
+// Um toque da acao "usar" (fase 7d), como se o botao A fosse apertado e solto. So vale em gameplay.
+void PulseUse();
 }

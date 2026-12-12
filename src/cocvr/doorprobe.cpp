@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <MinHook.h>
 #include "doorprobe.h"
+#include "gamenodes.h"
 #include "vr.h"
 #include <cmath>
 #include <cstdio>
@@ -14,6 +15,7 @@ void Log(const char* fmt, ...);
 
 namespace doorprobe {
 namespace {
+using namespace gn;
 bool g_on = false;
 float g_range = 250;       // [DoorProbe] RangeCm: so olha pontos a esta distancia do olho
 float g_reach = 15;        // [DoorProbe] ReachCm: alcance da mao previsto para a 7d
@@ -26,105 +28,18 @@ bool Budget() {
     return false;
 }
 
-// ---------------------------------------------------------------- leitura segura
-bool Rd(const void* p, void* out, size_t n) {
-    if ((DWORD)p < 0x10000) return false;
-    __try { memcpy(out, p, n); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
-}
-template <class T> T R(const void* base, int off, T def = T()) { T v; return Rd((const BYTE*)base + off, &v, sizeof v) ? v : def; }
-float Dist(const float* a, const float* b) { float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2]; return std::sqrt(x * x + y * y + z * z); }
-
-// ---------------------------------------------------------------- portas
-enum Kind { None, Swing, OtherDoor };
-Kind DoorKind(DWORD vt, const char** name) {
-    switch (vt) {
-        case 0x6908b0: *name = "DoorSwing"; return Swing;
-        case 0x6910f8: *name = "DoorSwingBreakNormal"; return Swing;
-        case 0x691210: *name = "DoorSwingBreakMorph"; return Swing;
-        case 0x693d48: *name = "DoorSwingBreak"; return Swing;
-        case 0x68ebb0: *name = "Door(base)"; return OtherDoor;
-        case 0x691048: *name = "DoorFake"; return OtherDoor;
-        case 0x691700: *name = "DoorAnimated"; return OtherDoor;
-    }
-    *name = "?"; return None;
-}
-struct Door {
-    const BYTE* p; Kind kind; const char* name;
-    int state, prev, locked;                     // +0xa4, +0xa8, *(+0x24)+8
-    bool hasRoot, hasMark[2], hasQ;
-    float root[3], mark[2][3];                   // posicao da raiz e dos marcadores +0x8c/+0x90 (as macanetas?)
-    float ang, total, secs;                      // giro atual a partir de fechada, giro total, tempo de abertura
-    const BYTE* action[2];                       // +0xac/+0xb0: nos de acao da porta (um por lado?)
-};
-// graus entre dois quaternions (normaliza: o jogo interpola e pode sair um pouco de 1)
-float QAng(const float* a, const float* b) {
-    float d = 0, na = 0, nb = 0; for (int i = 0; i < 4; ++i) { d += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; }
-    if (na < 1e-6f || nb < 1e-6f) return -1;
-    d = std::fabs(d) / std::sqrt(na * nb); return 2 * std::acos(d > 1 ? 1.0f : d) * 57.29578f;
-}
-bool ReadDoor(const BYTE* p, Door& d) {
-    d = {}; d.p = p; d.kind = DoorKind(R<DWORD>(p, 0), &d.name); if (d.kind == None) return false;
-    d.state = R<int>(p, 0xa4, -1); d.prev = R<int>(p, 0xa8, -1);
-    const BYTE* lk = R<const BYTE*>(p, 0x24); d.locked = lk ? (int)R<BYTE>(lk, 8, 0xff) : -1;
-    const BYTE* root = R<const BYTE*>(p, 0x84); d.hasRoot = root && Rd(root + 0x5a, d.root, 12);
-    for (int i = 0; i < 2; ++i) {
-        const BYTE* m = R<const BYTE*>(p, 0x8c + i * 4); d.hasMark[i] = m && Rd(m + 0x5a, d.mark[i], 12);
-        d.action[i] = R<const BYTE*>(p, 0xac + i * 4);
-    }
-    d.ang = d.total = d.secs = -1;
-    if (d.kind == Swing) {
-        float q[4], op[4], cl[4];
-        if (root && Rd(root + 0x0a, q, 16) && Rd(p + 0x188, op, 16) && Rd(p + 0x198, cl, 16)) { d.hasQ = true; d.ang = QAng(q, cl); d.total = QAng(op, cl); }
-        const BYTE* s = R<const BYTE*>(p, 0x164); if (s) d.secs = R<float>(s, 8, -1);
-    }
-    return true;
-}
-
-// ---------------------------------------------------------------- nos de acao
-struct Node {
-    const BYTE* p; DWORD vt; float pos[3], near_, mid, far_, cosMin, block; int band, sector, link0, link1; bool on;
-    const BYTE* door; int side; DWORD owner;      // porta dona (side = 0/1 se for +0xac/+0xb0 dela; -1 = so citada no no)
-};
-// +0x88 e cache: o no preso a uma porta (vtable 0x695bf0) so o refaz quando o jogo o consulta (0x547fe0). O HfeNode em +0xd0 esta sempre certo.
-bool LivePos(const BYTE* p, float pos[3]) {
-    if (R<DWORD>(p, 0) == 0x695bf0) { const BYTE* h = R<const BYTE*>(p, 0xd0); if (h && Rd(h + 0x5a, pos, 12)) return true; }
-    return Rd(p + 0x88, pos, 12);
-}
-bool ReadNode(const BYTE* p, Node& n) {
-    BYTE b[0xd0]; if (!Rd(p, b, sizeof b)) return false;
-    n = {}; n.p = p; n.side = -1; memcpy(&n.vt, b, 4); if (n.vt < 0x628000 || n.vt >= 0x6b6000) return false;   // sem vtable do jogo: no morto
-    n.on = b[4] != 0; if (!LivePos(p, n.pos)) return false;
-    memcpy(&n.near_, b + 0x30, 4); memcpy(&n.mid, b + 0x34, 4); memcpy(&n.far_, b + 0x38, 4); memcpy(&n.band, b + 0x3c, 4);
-    memcpy(&n.sector, b + 0xa0, 4); memcpy(&n.link0, b + 0xc0, 4); memcpy(&n.link1, b + 0xc4, 4); memcpy(&n.cosMin, b + 0xc8, 4); memcpy(&n.block, b + 0xcc, 4);
-    for (int o = 4; o + 4 <= (int)sizeof b; o += 4) {              // dono: ponteiro para um objeto com vtable do jogo
-        const BYTE* q; memcpy(&q, b + o, 4); if ((DWORD)q < 0x10000) continue;      // sem filtro de alinhamento: portas ficam em enderecos impares de 4
-        if ((DWORD)q >= 0x400000 && (DWORD)q < 0x8e5000) continue;                 // codigo/dados do exe (callbacks)
-        DWORD vt = R<DWORD>(q, 0); if (vt < 0x628000 || vt >= 0x6b6000) continue;
-        const char* nm;
-        if (DoorKind(vt, &nm) != None) {
-            n.door = q; n.owner = vt; n.side = R<const BYTE*>(q, 0xac) == p ? 0 : R<const BYTE*>(q, 0xb0) == p ? 1 : -1; break;
-        }
-        if (!n.owner) n.owner = vt;
-    }
-    return true;
-}
-
 const int kMaxNear = 48;
 Node g_near[kMaxNear]; int g_nNear = 0, g_total = 0;
-void* g_mgr = (void*)0x7ab2f0;                     // CoCActionNodeManager (singleton de 0x53da20); o hook de 0x53d700 confirma
+const void* g_mgr = kManager;                      // o hook de 0x53d700 confirma
 
 void Scan(const float eye[3]) {
     g_nNear = 0; g_total = 0;
-    const BYTE* lists = R<const BYTE*>(g_mgr, 4); int cnt = R<int>(g_mgr, 8); if (!lists || cnt <= 0 || cnt > 4096) return;
-    for (int s = 0; s < cnt; ++s) {
-        const BYTE* l = lists + s * 0x108; unsigned k = R<unsigned>(l, 0x100); if (!k || k > 64) continue;
-        const BYTE* ptr[64]; if (!Rd(l, ptr, k * 4)) continue;
-        for (unsigned i = 0; i < k; ++i) {
-            float pos[3]; if (!ptr[i] || !LivePos(ptr[i], pos)) continue;
-            ++g_total; float d = Dist(pos, eye); if (!(d <= g_range) || g_nNear >= kMaxNear) continue;
-            if (ReadNode(ptr[i], g_near[g_nNear])) ++g_nNear;
-        }
-    }
+    ForEachNode(g_mgr, [&](const BYTE* p, int) {
+        float pos[3]; if (!LivePos(p, pos)) return true;
+        ++g_total; float d = Dist(pos, eye); if (!(d <= g_range) || g_nNear >= kMaxNear) return true;
+        if (ReadNode(p, g_near[g_nNear])) ++g_nNear;
+        return true;
+    });
 }
 
 // ---------------------------------------------------------------- descricao
@@ -227,11 +142,9 @@ void Frame(const float eye[3], const float hand[2][3], const bool ok[2]) {
     if (frame % 600 < 4 && Budget()) Log("Interacao: %d pontos na fase, %d a ate %.0f do olho; maos validas E=%d D=%d; %d portas vistas", g_total, g_nNear, g_range, ok[0], ok[1], g_nTr);
 }
 
-// ---------------------------------------------------------------- hooks (so observam; o original roda sempre)
-typedef void*(__fastcall* Pick_t)(void*, void*, const float*, int, int, int, int);
-typedef void(__fastcall* Act_t)(void*, void*, const float*, int);
+// ---------------------------------------------------------------- observadores dos hooks (0x53d700 e 0x53dae0 sao do handuse.cpp)
 typedef void(__fastcall* Rot_t)(void*, void*, const float*, int);
-Pick_t o_Pick = nullptr; Act_t o_Act = nullptr; Rot_t o_Rot = nullptr;
+Rot_t o_Rot = nullptr;
 bool g_inAct = false;
 
 void AfterPick(void* self, void* r, int itemMode) {
@@ -243,18 +156,9 @@ void AfterPick(void* self, void* r, int itemMode) {
     g_lastPick = (BYTE*)r;
     if (r && ReadNode((BYTE*)r, n)) LogNode("ALVO do jogo =", n);
 }
-void* __fastcall H_Pick(void* self, void* edx, const float* pos, int sector, int itemMode, int item, int dbg) {
-    void* r = o_Pick(self, edx, pos, sector, itemMode, item, dbg);
-    __try { AfterPick(self, r, itemMode); } __except (EXCEPTION_EXECUTE_HANDLER) {}
-    return r;
-}
 void AfterAct() {
     Node n; Door d;
     if (g_pickNow && ReadNode((BYTE*)g_pickNow, n) && n.door && ReadDoor(n.door, d)) LogDoor("depois da ACAO:", d);
-}
-void __fastcall H_Act(void* self, void* edx, const float* pos, int sector) {
-    g_pickNow = nullptr; g_inAct = true; o_Act(self, edx, pos, sector); g_inAct = false;
-    __try { AfterAct(); } __except (EXCEPTION_EXECUTE_HANDLER) {}
 }
 // Rotacao da porta: compara o pedido com o que ficou (diferente = algo bloqueou e o jogo desfez)
 void AfterRot(void* self, const float* want, int dir) {
@@ -271,8 +175,6 @@ void __fastcall H_Rot(void* self, void* edx, const float* q, int dir) {
     if (ok) __try { AfterRot(self, want, dir); } __except (EXCEPTION_EXECUTE_HANDLER) {}
 }
 
-const BYTE kPick[] = {0x83, 0xec, 0x24, 0x56, 0x8b, 0x74, 0x24, 0x30, 0x57, 0x8b, 0xf9, 0x3b, 0x77, 0x08, 0x0f, 0x8d};
-const BYTE kAct[] = {0x8b, 0x44, 0x24, 0x08, 0x8b, 0x54, 0x24, 0x04, 0x6a, 0x00, 0x6a, 0x00, 0x6a, 0x00, 0x50, 0x52};
 const BYTE kRot[] = {0x83, 0xec, 0x10, 0x53, 0x56, 0x8b, 0xf1, 0x83, 0xbe, 0x84, 0x00, 0x00, 0x00, 0x00, 0x75, 0x17};
 }  // namespace
 
@@ -285,8 +187,6 @@ void Init(const char* ini, bool codeOk) {
     Log("Sonda de interacao (so log): RangeCm=%.0f ReachCm=%.0f MaxLines=%d; grip de qualquer mao = MARCA", g_range, g_reach, g_maxLines);
     if (!codeOk) { Log("Interacao: exe nao confere, desligada"); g_on = false; return; }
     struct { DWORD va; const BYTE* p; size_t n; void* h; void** o; const char* name; } s[] = {
-        {0x53d700, kPick, sizeof kPick, (void*)H_Pick, (void**)&o_Pick, "escolha do alvo"},
-        {0x53dae0, kAct, sizeof kAct, (void*)H_Act, (void**)&o_Act, "acao (usar)"},
         {0x50d420, kRot, sizeof kRot, (void*)H_Rot, (void**)&o_Rot, "rotacao da porta"},
     };
     for (auto& x : s) {
@@ -297,6 +197,9 @@ void Init(const char* ini, bool codeOk) {
 }
 
 bool Enabled() { return g_on; }
+void OnPick(void* self, void* node, int itemMode) { if (g_on) __try { AfterPick(self, node, itemMode); } __except (EXCEPTION_EXECUTE_HANDLER) {} }
+void OnActBegin() { g_pickNow = nullptr; g_inAct = true; }
+void OnActEnd() { g_inAct = false; if (g_on) __try { AfterAct(); } __except (EXCEPTION_EXECUTE_HANDLER) {} }
 void OnFrame(const float eye[3], const float hand[2][3], const bool ok[2]) {
     if (!g_on) return;
     __try { Frame(eye, hand, ok); } __except (EXCEPTION_EXECUTE_HANDLER) { static int e = 0; if (e++ < 5) Log("Interacao: excecao em Frame"); }

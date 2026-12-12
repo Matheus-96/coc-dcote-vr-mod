@@ -9,7 +9,7 @@ namespace armprobe { bool Enabled() { return false; } void OnArmsUpdate(void*) {
 using namespace arms;
 static void __fastcall Prop(Node* n, void*, int f) {          // 0x564c80: mundo = local x pai, recursivo
     Node* p = At(n->parent); M3 r = FromQ(n->l.q); float s = n->l.s; V3 t = n->l.t;
-    for (auto& v : r.r) v = v * s;
+    for (auto& v : r.r) v = v * (s / Len(v));                // 0x536d50: linha x escala/|linha| (aceita negativa)
     if (p) { M3 pm{{{p->w[0], p->w[1], p->w[2]}, {p->w[4], p->w[5], p->w[6]}, {p->w[8], p->w[9], p->w[10]}}}; r = Mul(r, pm); t = Mul(t, pm) + Pos(p); }
     for (int i = 0; i < 3; ++i) { n->w[i * 4] = r.r[i].x; n->w[i * 4 + 1] = r.r[i].y; n->w[i * 4 + 2] = r.r[i].z; n->w[i * 4 + 3] = 0; }
     n->w[12] = t.x; n->w[13] = t.y; n->w[14] = t.z; n->w[15] = 1; n->flags &= ~0x1000;
@@ -75,6 +75,27 @@ int main() {
         }
     }
     printf("posicao max %.3f u | cano/frente max %.3f graus | estica max %.3f | casos ruins %d | ombro deslocado em %d de 40000\n", worstP, worstA, worstS, bad, moved);
+    // Hand=L: mesmo registro, tronco refletido. Arma no controle ESQUERDO, cano no aim dele, arvore refletida (det < 0) e sem acumular erro.
+    float lp = 0, la = 0, lu = 0; int lbad = 0; g_left = true; At(w)->flags = 0x11; At(rf)->flags = 0x15; g_w = {}; UndoExtra(g_held);
+    for (int it = 0; it < 20000; ++it) {
+        if (it % 5000 == 2500) { At(w)->flags = 0x15; At(rf)->flags = 0x11; } if (it % 5000 == 0) { At(w)->flags = 0x11; At(rf)->flags = 0x15; }
+        const bool rifle = it % 5000 >= 2500; Frame f{}; float y = rnd(-3, 3); f.fwd[0] = cosf(y); f.fwd[1] = sinf(y); f.right[0] = sinf(y); f.right[1] = -cosf(y); f.up[2] = 1; f.pos[0] = 1000; f.pos[1] = 2000; f.pos[2] = 175; f.scale = 100; f.refYaw = rnd(-3, 3);
+        const float hy = rnd(-1, 1); f.st.head = {{0, sinf(hy), 0, cosf(hy)}, {rnd(-.3f, .3f), 0, rnd(-.3f, .3f)}, true};
+        for (int h = 0; h < 2; ++h) { auto& p = f.st.hand[h]; p.p[0] = rnd(-.6f, .6f); p.p[1] = rnd(-.7f, .3f); p.p[2] = rnd(-.8f, .3f); Q4 q{rnd(-.6f, .6f), rnd(-.6f, .6f), rnd(-.6f, .6f), 1}; float k = 1 / std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + 1); p.aimQ[0] = q.x * k; p.aimQ[1] = q.y * k; p.aimQ[2] = q.z * k; p.aimQ[3] = k; p.valid = true; }
+        g_hookT = GetTickCount64(); OnFrame(f); Prop(At(root), nullptr, 1);                 // o jogo repropaga a partir dos locais
+        for (int h = 0; h < 2; ++h) {
+            Arm& a = g_arm[h]; const int c = 1 - h; if (!a.applied) { ++lbad; continue; }
+            auto V = [](const Node* n, V3 v) { return V3{v.x * n->w[0] + v.y * n->w[4] + v.z * n->w[8], v.x * n->w[1] + v.y * n->w[5] + v.z * n->w[9], v.x * n->w[2] + v.y * n->w[6] + v.z * n->w[10]}; };
+            const V3 ax = Xr(f, QRot(f.st.hand[c].aimQ, {0, 0, -1})), uu = Xr(f, QRot(f.st.hand[c].aimQ, {0, 1, 0}));
+            lp = fmaxf(lp, Len(Pos(a.n[H]) + V(a.n[H], a.fwd * g_palm) - XrPos(f, f.st.hand[c].p)));
+            const V3 dir = h ? Unit(Pos(At(rifle ? re : bt)) - Pos(At(rifle ? rs : bs)), {}) : Unit(V(a.n[H], a.fwd), {}); la = fmaxf(la, acosf(fminf(1, Dot(dir, ax))) * 57.3f);
+            if (!h) lu = fmaxf(lu, acosf(fminf(1, Dot(Unit(V(a.n[H], a.up), {}), uu))) * 57.3f);
+            const float* m = a.n[H]->w; if (Det(m, m + 4, m + 8) > -.1f) ++lbad;
+            if (Dot(Pos(a.n[U]) - Pos(a.n[C]), Cross(g_bf, {0, 0, 1})) * -a.side < 1) ++lbad;    // braco do modelo aparece do outro lado do corpo
+        }
+    }
+    printf("Hand=L: posicao max %.3f u | cano/frente max %.3f graus | cima max %.3f | casos ruins %d\n", lp, la, lu, lbad);
+    bad += lbad; worstP = fmaxf(worstP, lp); worstA = fmaxf(worstA, fmaxf(la, lu));
     Release(); float dl = 0; for (int i = 0; i < g_n; ++i) for (int k = 0; k < 16; ++k) dl = fmaxf(dl, fabsf(At(i)->w[k] - before[i].w[k]));
     printf("Release: diferenca max do mundo original %.4f\n", dl);
     bool ok = !bad && worstP < 0.1f && worstA < 0.1f && worstS < 1.153f && dl < 0.01f; puts(ok ? "PASSOU" : "FALHOU"); return !ok;

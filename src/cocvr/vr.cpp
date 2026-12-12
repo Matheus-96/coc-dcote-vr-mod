@@ -85,6 +85,7 @@ void PlaceQuad(XrTime t, bool setRef) {
 // ---- fase 5: acoes OpenXR (controles Touch)
 XrActionSet g_aset = XR_NULL_HANDLE; XrAction g_aMove = XR_NULL_HANDLE, g_aTurn = XR_NULL_HANDLE, g_aBtn[BtnCount] = {};
 XrAction g_aPose[2][2] = {}; XrAction g_aVal[2][2] = {};   // g_aVal: [mao][0 = gatilho, 1 = grip]
+XrAction g_aHaptic[2] = {}; struct Buzz { float amp, sec; } g_buzz[2] = {};   // pedidos de vibracao (g_padMtx)
 XrSpace g_sPose[2][2] = {};      // [mao][0 = grip, 1 = aim] (fase 7b)
 bool g_actionsOk = false; std::mutex g_padMtx; Pad g_pad{};
 XrPath P(const char* s) { XrPath p = XR_NULL_PATH; xrStringToPath(g_inst, s, &p); return p; }
@@ -110,6 +111,8 @@ bool InitActions() {
     static const char* vn[2][2] = {{"trigger_left", "squeeze_left"}, {"trigger_right", "squeeze_right"}};
     static const char* vp[2][2] = {{"/user/hand/left/input/trigger/value", "/user/hand/left/input/squeeze/value"}, {"/user/hand/right/input/trigger/value", "/user/hand/right/input/squeeze/value"}};
     for (int h = 0; h < 2; ++h) for (int k = 0; k < 2; ++k) { if (!MakeAction(vn[h][k], vn[h][k], XR_ACTION_TYPE_FLOAT_INPUT, &g_aVal[h][k])) return false; b.push_back({g_aVal[h][k], P(vp[h][k])}); }
+    static const char* hn[2] = {"haptic_left", "haptic_right"}; static const char* hp[2] = {"/user/hand/left/output/haptic", "/user/hand/right/output/haptic"};
+    for (int h = 0; h < 2; ++h) { if (!MakeAction(hn[h], hn[h], XR_ACTION_TYPE_VIBRATION_OUTPUT, &g_aHaptic[h])) return false; b.push_back({g_aHaptic[h], P(hp[h])}); }
     XrInteractionProfileSuggestedBinding sb{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
     sb.interactionProfile = P("/interaction_profiles/oculus/touch_controller"); sb.countSuggestedBindings = (uint32_t)b.size(); sb.suggestedBindings = b.data();
     if (!Ok(xrSuggestInteractionProfileBindings(g_inst, &sb), "xrSuggestInteractionProfileBindings (touch)")) return false;
@@ -144,7 +147,13 @@ void SyncPad() {
         }
     }
     static bool lastFocus = true; if (p.focused != lastFocus) { lastFocus = p.focused; Log("VR: controles %s (xrSyncActions %d)", p.focused ? "com foco" : "SEM foco: entradas soltas", (int)r); }
-    std::lock_guard<std::mutex> l(g_padMtx); g_pad = p;
+    Buzz bz[2]; { std::lock_guard<std::mutex> l(g_padMtx); g_pad = p; memcpy(bz, g_buzz, sizeof bz); memset(g_buzz, 0, sizeof g_buzz); }
+    for (int h = 0; h < 2 && p.focused; ++h) {
+        if (bz[h].amp <= 0) continue;
+        XrHapticActionInfo hi{XR_TYPE_HAPTIC_ACTION_INFO}; hi.action = g_aHaptic[h];
+        XrHapticVibration hv{XR_TYPE_HAPTIC_VIBRATION}; hv.amplitude = bz[h].amp; hv.duration = (XrDuration)(bz[h].sec * 1e9); hv.frequency = XR_FREQUENCY_UNSPECIFIED;
+        XrResult hr = xrApplyHapticFeedback(g_sess, &hi, (const XrHapticBaseHeader*)&hv); static int l = 0; if (l++ < 2 || (XR_FAILED(hr) && l < 12)) Log("VR: vibracao do controle %s -> %d", h ? "direito" : "esquerdo", (int)hr);
+    }
 }
 
 // Poses dos dois controles no instante do display (mesma amostra dos olhos). Chamar depois de SyncPad.
@@ -492,6 +501,10 @@ std::string g_dumpDir;
 }  // namespace
 
 bool Active() { return g_active; }
+void Haptic(int hand, float amp, float sec) {
+    if (!g_actionsOk || hand < 0 || hand > 1 || !(amp > 0)) return;
+    std::lock_guard<std::mutex> l(g_padMtx); g_buzz[hand] = {amp > 1 ? 1.0f : amp, sec};
+}
 bool GetPad(Pad* out) { if (!g_actionsOk) return false; std::lock_guard<std::mutex> l(g_padMtx); *out = g_pad; return true; }
 void Recenter() { g_recenter = true; }
 void SetVignette(float a) { g_vigTarget = a < 0 ? 0 : a > 1 ? 1 : a; }

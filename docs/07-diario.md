@@ -453,3 +453,45 @@ Sonda sem exceções; agora acha a porta dona de cada ponto e acompanha o estado
 ## 2026-12-12 — Fase 7b: 4º teste no headset, posição das armas aprovada
 **Usuário**: "ficou perfeito". O ajuste com F7 + grip esquerdo funcionou e gravou no ini; valor final da lightninggun `W252=-6.1,0.6,-18.4`, agora padrão no código e no ini. Passou pelas 8 armas, sem exceções do IK.
 **Falta na 7b**: `Hand=L` (a decidir se ainda é desejado). Mãos seguindo a animação na recarga/troca: adiado pelo usuário, registrado em `09-roadmap.md` (pendências).
+
+## 2026-12-12 — Fase 7b: teste do modo canhoto `Hand=L` (compilado e instalado, NÃO testado no headset)
+Pedido do usuário: teste rápido para medir a dificuldade.
+**Como funciona**: o IK continua resolvendo o modelo destro, com os controles trocados e refletidos no plano do corpo; no fim, o tronco (ID 2) é refletido com **escala negativa** (`MirrorTorso`). Braços, dedos e arma vão juntos, e o jogo também vê o mundo refletido, então o tiro deve sair do cano visível. `SolveTorso` desfaz a reflexão antes de o IK ler matrizes.
+**Desenho**: `H_DIP` troca o culling só nas malhas com determinante negativo (ganchos em `0x4729c0`, skinning, e `0x471750`, rígidas). Se um gancho falhar, fica destro.
+**Entrada**: os destinos de `LTrig` e `RTrig` trocam; recarregar continua no X. No ajuste F7, quem move a arma é o grip direito.
+**Verificado offline** (`armtest`, 20 mil poses): arma no controle esquerdo, cano na direção do `aim` (erro < 0,001 u / 0,05°), inclusive o rifle; `Hand=R` igual a antes. Não prova malha, luz, culling nem tiro.
+**Teste no headset**: (1) malha do avesso nas mãos ou na arma?; (2) luz ou relevo estranho?; (3) braço ou arma some em algum ângulo?; (4) tiro acerta e o clarão sai do cano?; (5) rifle e lightninggun; (6) dedos da mão direita; (7) sombra.
+**Log**: `Hand=L ... LIGADO`, `desenhos (refletidos/total) ...` a cada 2 s. Como ler:
+
+| Sintoma | Leitura |
+|---|---|
+| Tudo certo | Dificuldade baixa; falta acabamento |
+| Do avesso e `falha ao ler` > 0 | Device não deixa ler o estado: trocar o culling pelo cache da engine |
+| Do avesso e `trocado` > 0 | A malha mistura ossos refletidos e não refletidos |
+| Arma do avesso e `rigidos` = 0/N | Ela usa outro caminho de desenho (ver `fora dos ganchos`; candidatos `0x471ff0`, `0x472750`) |
+| Some ao olhar para um lado | Volume de culling calculado sem a reflexão |
+| Luz ou relevo invertidos | Shader: dificuldade alta; considerar a alternativa (arma presa ao osso 8) |
+
+**1º teste no headset**: "tudo pareceu correto, menos as texturas; as armas pareciam lisas". **Log** (~2 min, 7 armas): mãos (4 malhas com skinning) e armas (rígidas, 1 a 5 malhas por arma comum) refletidas, culling sem falha de leitura.
+**Análise (shaders desmontados)**: as armas não têm relevo; luz por vértice (`Movable_VertexLight_PN`) e reflexo (`Movable_Gloss_PN`) não dependem do sinal da matriz, logo o código **não explica** as armas lisas. Nas mãos, `Skinning_*` calcula a binormal como `n × t`: com a reflexão um eixo do relevo fica invertido (defeito real, sutil, não corrigido).
+**Comparação ao vivo** (só com `Hand=L` no ini): F6 alterna refletido/normal sem reiniciar (os gatilhos não mudam); F9 grava `cocvr_olhoN_*.bmp`. O log conta as malhas da arma nos dois modos (`na escala dos bracos`).
+**2º teste no headset (comparação F6/F9)**: as armas saem lisas **também no modo normal** (fotos 22 e 23, rifle; 24, espingarda; espelhadas: 1 a 21), e o número de desenhos por arma é igual nos dois modos (tommygun 960, espingarda 1200 a cada 2 s). **O espelhamento não é a causa.** [hipótese] As armas vêm do F11 no capítulo 1, que não tem armas, e as texturas delas não estão carregadas nessa fase; conferir numa fase que tenha a arma. Nenhuma arma foi fotografada nos dois modos.
+**Conclusão sobre a dificuldade**: baixa; o espelhamento com escala negativa funciona. Falta: relevo das mãos (um eixo invertido) e conferir as armas com textura.
+**Voltar**: `Hand=R` no ini do jogo (ou `cocvr.asi.antes-canhoto` e `cocvr.ini.antes-canhoto`, na mesma pasta).
+
+## 2026-12-12 — Fase 7d: interação pela mão implementada e instalada com o `Hand=L` (NÃO testada no jogo)
+`src/cocvr/handuse.cpp`, `[HandUse]` no ini (ligada por padrão). Feita em paralelo ao `Hand=L`, usando `arms::GunHand()` e `arms::Adjusting()`.
+**Caminho**: o grip da mão livre com alvo a até 20 cm guarda o alvo e injeta um toque da ação 4 (`input::PulseUse`). No `0x53dae0` seguinte (até 500 ms), o resultado de `0x53d700` é trocado pelo alvo guardado. O original roda antes, porque refaz as listas por setor.
+**Regras do jogo mantidas**: a faixa do nó é recalculada com a distância do jogador (virtual `+0x04`, como em `0x53cd90`) e `0x53c450` decide ligado/intervalo. Só o cone do olhar fica de fora. Alvo recusado = nada acontece; nunca cai no alvo do olhar.
+**Porta**: alcance pela linha entre os marcadores; usa o ponto do lado do jogador.
+**Vibração**: nova ação OpenXR por mão (`vr::Haptic`): curta ao entrar no alcance, longa em porta trancada.
+**Estrutura**: os hooks de `0x53d700` e `0x53dae0` passaram da sonda para `handuse.cpp`, que a avisa; a leitura de nós e portas foi para `gamenodes.h`.
+**Verificado offline** (`tools/handtest`, 25 verificações com memória simulada; `armtest` também passou): lado da porta, recusas, trancada, mão da arma, menu, painel, pedido velho, nó removido. Não prova o comportamento no jogo.
+**Limites**: pontos de examinar (dono `0x6907d8`) ficam no A (`ExamineNodes=1` libera); pontos de NPC não são reconhecidos, então a decisão "NPC só pelo olhar" ainda não é garantida [hipótese: o grip a 20 cm do ponto dele o aciona]. O filtro por setor do jogo não é aplicado: um alvo atrás de parede fina pode ser pego; a linha `Mao: usar` mostra os campos para avaliar.
+**Roteiro do teste**: (1) porta livre: abrir e fechar com o grip, dos dois lados, e uma vez olhando para outro lado; (2) trancada: som/mensagem e vibração longa; (3) grip no ar: nada; (4) botão A como antes; (5) item, gaveta e botão; (6) com arma na mão: só a mão livre; (7) grip encostado num NPC e num ponto de dono `0x693300` (tipo desconhecido), para identificar o dono no log.
+**Log**: `Mao: hook ... -> MH_OK` (2×), `Mao: grip ... ->`, `Mao: usar no ... faixa= pronto= tipo=`, `pedido expirou`, `VR: vibracao ... -> 0`.
+
+## 2026-12-12 — Fase 7d: teste no headset, aprovada como funcional
+**Usuário**: "deu certo"; dá a fase como funcional. Não testou (ou não notou) trancadas, gavetas e NPCs.
+**Log** (com `Hand=L`, 3 portas de girar, as duas mãos): 7 grips em porta, 7 "usar" aceitos, 15 a 32 ms depois do grip; nenhum pedido expirado, nenhuma exceção. 5 moveram portas livres (abrir e fechar) e 2 foram numa porta trancada, que não se mexeu e pediu a vibração longa (`-> 0`). 2 grips a ≈ 64 cm: nada disparou. O setor do jogador foi sempre o da lista do alvo: nenhum caso de alvo atrás de parede.
+**Falta confirmar**: som/mensagem e vibração longa da porta trancada (percepção do usuário), item, gaveta, botão, NPC e só a mão livre com arma empunhada.

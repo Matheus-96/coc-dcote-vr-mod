@@ -97,7 +97,7 @@ LARGE_INTEGER g_qpf;
 double Now() { LARGE_INTEGER t; QueryPerformanceCounter(&t); return (double)t.QuadPart / g_qpf.QuadPart; }
 
 // Menu: toque curto = Esc, segurar 0,8 s = recentrar
-double g_menuT0 = 0; bool g_menuDown = false, g_menuFired = false; unsigned g_menuPresses = 0, g_escCount = 0;
+double g_menuT0 = 0; bool g_menuDown = false, g_menuFired = false; unsigned g_menuPresses = 0, g_escCount = 0, g_useCount = 0;
 // Giro: modo degraus (rearma quando o analogico volta ao centro)
 bool g_snapArmed = true; int g_snapPending = 0;     // contagens pendentes do proximo degrau
 // Analogico direito na vertical: cima/baixo disparam uma acao (padrao pular/agachar) uma vez por movimento; rearma no centro
@@ -149,7 +149,7 @@ void Tick(const vr::Pad& p) {
 // Estado desejado de uma leitura
 struct Want { BYTE keys[256]; bool mbtn[4]; float dx, dy; };
 // Cada caminho de leitura (device x GetDeviceState/GetDeviceData) consome os toques e o tempo por conta propria.
-struct Path { unsigned consumed[vr::BtnCount]; bool was[vr::BtnCount + 4], latchGp[vr::BtnCount + 4]; unsigned esc, up, down; double lastT; float fx, fy; BYTE sentKeys[256]; bool sentBtn[4]; bool init; };
+struct Path { unsigned consumed[vr::BtnCount]; bool was[vr::BtnCount + 4], latchGp[vr::BtnCount + 4]; unsigned esc, up, down, use; double lastT; float fx, fy; BYTE sentKeys[256]; bool sentBtn[4]; bool init; };
 
 void Apply(Want& w, const Target& tg, bool mouseDev) {
     Target t = tg; Bind b;
@@ -166,6 +166,7 @@ void Compute(Path& ps, bool mouseDev, bool turnHere, Want& w) {
     for (int i = 0; i < vr::BtnCount; ++i) { act[i] = p.focused && (p.btn[i] || p.presses[i] != ps.consumed[i]); ps.consumed[i] = p.presses[i]; }
     bool esc = g_escCount != ps.esc; ps.esc = g_escCount;
     const unsigned upPrev = ps.up, downPrev = ps.down; ps.up = g_upCount; ps.down = g_downCount;
+    const bool use = g_useCount != ps.use; ps.use = g_useCount;
     if (!p.focused) return;
     float dz = g_dz / 100.0f;
     if (esc && !mouseDev) { w.keys[DIK_ESCAPE] = 0x80; static int l = 0; if (l++ < 30) Log("Controles: Esc injetado [%s]", gp ? "jogo" : "menu"); }
@@ -187,6 +188,7 @@ void Compute(Path& ps, bool mouseDev, bool turnHere, Want& w) {
         else Apply(w, g_map[i], mouseDev);                                                       // gatilho direito = clique
     }
     if (gp) {
+        if (use) Apply(w, {TBind, 4}, mouseDev);       // grip da mao num alvo (handuse.cpp)
         if (g_upCount != upPrev) Apply(w, g_stickUp, mouseDev);
         if (g_downCount != downPrev) Apply(w, g_stickDown, mouseDev);
         if (mouseDev && turnHere) {
@@ -310,6 +312,7 @@ HRESULT WINAPI H_DI8Create(HINSTANCE h, DWORD v, REFIID r, void** out, void* out
 
 bool g_headHave = false;                 // OnHeading tem amostra anterior valida
 bool MenuActive() { return !Gameplay(); }
+void PulseUse() { ++g_useCount; }
 void SetGameplay(bool on) {
     // frames soltos sem camera (carga de trecho, troca de estado) nao contam como menu: so depois de ~0,25 s seguidos
     static int offFrames = 0; offFrames = on ? 0 : offFrames + 1;
@@ -349,6 +352,7 @@ void Init(const char* ini, bool bindTable) {
         if (arms::Enabled() && i == vr::BtnRGrip && g_map[i].t == TBind && g_map[i].v == 12) { g_map[i] = {TNone, 0}; strcpy(b, "(mirar: sem uso com os bracos nos controles)"); }
         desc += std::string(keys[i]) + "=" + b + " ";
     }
+    if (arms::LeftHanded()) { std::swap(g_map[vr::BtnLTrig], g_map[vr::BtnRTrig]); desc += "(Hand=L: gatilhos trocados) "; }
     g_dz = (int)GetPrivateProfileIntA("Controls", "Deadzone", 30, ini);
     g_turnMode = (int)GetPrivateProfileIntA("Controls", "TurnMode", 0, ini);
     g_turnSpeed = IniF(ini, "TurnSpeed", 120); g_snapDeg = IniF(ini, "SnapDeg", 30);
