@@ -261,3 +261,16 @@ Teste humano: profundidade e escala, água, velocidade de partículas/animaçõe
 
 ## 2026-12-11 — Fase 4: HUD revertido
 **Usuário**: a composição do HUD por textura "não está bom"; pediu para voltar ao estado anterior e deixar o problema no roadmap. Código revertido para o de `7154e46` (estéreo confirmado: sem `HudScale`, sem hooks `0x4dfd90`/`0x45cfc0`/diagnóstico de desenho 2D); chave `HudScale` removida do ini do jogo. Pendência registrada em `09-roadmap.md` ("Pendências para resolver depois").
+
+## 2026-12-11 — Fase 5: controles Touch, giro, vinheta, medição do balanço (NÃO testado com headset)
+**RE** (detalhes em `01`, seção "Entrada"): o jogo lê só teclado e mouse por DirectInput8; as ações vêm de uma tabela de teclas viva em `0x79f0f0` (padrões em `0x642298`). Padrão do jogo: W/X/A/D andar, **S = usar**, C agachar, Espaço pular, botão esq. atirar, dir. mirar, R recarregar, Q/E inclinar.
+**Implementado**:
+- `vr.cpp`: ações OpenXR (perfil `oculus/touch_controller`): analógicos, A/B/X/Y, menu, cliques dos analógicos, gatilhos, grips; `xrSyncActions` por frame do headset; sem foco (painel do VD) = tudo solto. Contador de toques para um toque curto não se perder entre leituras do jogo.
+- `input.cpp` (novo): hook da IAT `DirectInput8Create` → `CreateDevice` → `GetDeviceState`/`GetDeviceData` do teclado e do mouse; soma ao que o device real devolveu (teclado/mouse físicos continuam valendo). Botões mapeiam para **ações da tabela do jogo** (`bN`, segue o que o usuário configurar), tecla (`kXX`) ou botão do mouse (`mN`). Padrão: A usar, B pular, X recarregar, Y `I`, gatilho esq. `H`, gatilho dir. atirar, grip esq. agachar, grip dir. mirar, clique esq. Shift, clique dir. Backspace; menu: toque = Esc, segurar 0,8 s = recentrar. Nos menus (frame sem câmera do jogador): analógico esq. = setas, A = Enter, B = Esc, analógico dir. = cursor, gatilho dir. = clique.
+- Giro no analógico direito por deslocamento de mouse injetado (o yaw do jogo continua sendo o oficial): suave (`TurnSpeed` °/s, curva quadrática) ou degraus (`TurnMode=1`, `SnapDeg`, num frame só). Contagens/grau autocalibradas pelo yaw do corpo (`0x53f4d0`) e logadas.
+- Vinheta: quad preso à cabeça (espaço VIEW, alfa radial, textura 512²), abre/fecha mudando o tamanho; só em gameplay. `Vignette=0` por padrão.
+- Balanço: log a cada 5 s do desvio rms da altura da câmera e da velocidade; `BobFilterMs>0` desenha os olhos na altura suavizada.
+- Novas chaves: `[VR] BobFilterMs`; seção `[Controls]` (`Enable`, botões, `Deadzone`, `TurnMode`, `TurnSpeed`, `SnapDeg`, `TurnCountsPerDeg`, `TurnAutoCalib`, `CursorSpeed`, `Vignette`, `VignetteOnMove`). Acrescentadas ao ini do jogo.
+
+**Checklist do teste (log)**: `Controles: hook ...` (CreateDevice, GetDeviceState/Data); `perfil de controle ... touch_controller`; `leituras/s` (qual caminho o jogo usa; falhas do mouse = janela sem foco); a tabela de teclas logada confere com o padrão (códigos de mouse 6/7); `calibracao do giro` estabiliza; `Balanco:` rms parado vs. andando.
+**Teste humano**: andar/strafe, usar, pular, agachar, mirar/atirar, recarregar; giro suave e em degraus (degrau num frame só?); menus (cursor, Enter/Esc, pausa, salvar/carregar); o que fazem Y/gatilho esq./clique dir. (I, H, Backspace); conferir a tela de controles do jogo. Insanidade/tremores: observar e relatar, ainda sem tratamento.

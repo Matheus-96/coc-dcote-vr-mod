@@ -6,6 +6,7 @@
 #include <d3d9on12.h>
 #include <MinHook.h>
 #include "vr.h"
+#include "input.h"
 #include <cstdio>
 #include <cstdarg>
 #include <cstring>
@@ -147,6 +148,7 @@ static void __fastcall H_RotUpd(void* self, void* edx) {
     float q[4]; if (!ReadFloats(self, 0xa0, q, 4)) return;
     float n = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]); if (n < 0.5f || n > 1.5f) return;
     g_bodyHeading = std::atan2(2 * (q[0] * q[1] - q[2] * q[3]), 1 - 2 * (q[1] * q[1] + q[2] * q[2])); g_bodyOk = true;
+    input::OnHeading(g_bodyHeading);
     memcpy(g_bodyQ0, q, sizeof q);
     if (!g_calib) return;                                  // calibracao feita no ApplyHead com a camera ainda nao alterada
     float d; if (!HeadRelYaw(&d)) return; d *= (float)g_bodySign;
@@ -158,6 +160,21 @@ static void __fastcall H_RotUpd(void* self, void* edx) {
     r[2] = q[3] * zs + zc * q[2];
     if (WriteFloats(self, 0xa0, r, 4)) { memcpy(g_bodyQ1, r, sizeof r); g_bodyD = d; g_bodySelf = self; }
     static unsigned k = 0; if ((k++ % 300) == 0) Log("Corpo: heading=%.1f c=%.1f D=%.1f q(%.3f %.3f %.3f %.3f)->(%.3f %.3f %.3f %.3f)", g_bodyHeading * 57.2958f, g_calibC * 57.2958f, d * 57.2958f, q[0], q[1], q[2], q[3], r[0], r[1], r[2], r[3]);
+}
+
+// Fase 5: balanco vertical da camera ao andar. Mede o desvio da altura em relacao a uma media suave (log) e,
+// com BobFilterMs > 0, desenha os olhos na altura suavizada (so o desenho; o jogo nao muda).
+static int g_bobMs = 0;                // [VR] BobFilterMs
+static void BobFilter(float pos[3]) {
+    static float zf = 0, px = 0, py = 0; static bool init = false; static LARGE_INTEGER last, fq; static double sq = 0, dist = 0, tacc = 0; static int n = 0, logs = 0;
+    LARGE_INTEGER t; QueryPerformanceCounter(&t); if (!fq.QuadPart) QueryPerformanceFrequency(&fq);
+    float dt = init ? (float)std::fmin(0.1, (double)(t.QuadPart - last.QuadPart) / fq.QuadPart) : 0; last = t;
+    float tau = (g_bobMs > 0 ? g_bobMs : 150) / 1000.0f;
+    if (!init || std::fabs(pos[2] - zf) > 60) { zf = pos[2]; px = pos[0]; py = pos[1]; init = true; }
+    else zf += (pos[2] - zf) * (1 - std::exp(-dt / tau));
+    float d = pos[2] - zf; sq += d * d; ++n; dist += std::sqrt((pos[0] - px) * (pos[0] - px) + (pos[1] - py) * (pos[1] - py)); px = pos[0]; py = pos[1]; tacc += dt;
+    if (tacc >= 5 && n) { if (logs < 40) { ++logs; Log("Balanco: altura oscila %.2f u (rms) em torno da media | velocidade %.0f u/s | filtro %s", std::sqrt(sq / n), dist / tacc, g_bobMs > 0 ? "LIGADO" : "desligado"); } sq = dist = tacc = 0; n = 0; }
+    if (g_bobMs > 0) pos[2] = zf;
 }
 
 static void Basis(const float* f, const float* u, float B[9]) {   // colunas: f, r=f x u, u'=r x f
@@ -272,6 +289,7 @@ static void ApplyHead(void* cam, unsigned totalUpdates) {
     if (g_stereoOn && g_stereoHooks && projStereo && st.eyesValid) {
         BodyFrame& b = g_frame; b.cam = cam; b.st = st; b.refYaw = refYaw; vr::RefPos(b.refPos); b.tanH = g_projTanH; b.tanV = g_projTanV;
         memcpy(b.right, right, sizeof right); memcpy(b.fwd, fwd, sizeof fwd); memcpy(b.up, up, sizeof up); memcpy(b.pos, pos, sizeof pos);
+        BobFilter(b.pos);
         b.valid = true;
     }
     static unsigned n = 0;
@@ -433,6 +451,7 @@ static void SharedTextureTest(IDirect3DDevice9* dev);
 static HRESULT STDMETHODCALLTYPE H_Present(IDirect3DDevice9* dev, const RECT* a, const RECT* b, HWND w, const RGNDATA* c) {
     if (g_tracing) { Tr("PRESENT"); Log("TRACE frame %u: %s", g_traceDone, g_trace); ++g_traceDone; g_tracing = false; }
     bool gameplay = g_uvThisFrame && g_usedPose.valid;
+    input::SetGameplay(gameplay);
     if (g_uvThisFrame) { ++g_gameFrames; g_uvThisFrame = false; } 
     g_traceLen = 0; g_trace[0] = 0; g_bsInFrame = 0;
     if (g_gameFrames >= 600 && g_traceDone < 3) g_tracing = true;
@@ -566,7 +585,7 @@ static IDirect3D9* WINAPI H_Create9(UINT v) {
 }
 
 // Troca o slot da IAT do exe para Direct3DCreate9 (mesma tecnica do patch HD; encadeia com ele)
-static bool PatchIat(const char* dll, const char* func, void* hook, void** orig) {
+bool PatchIat(const char* dll, const char* func, void* hook, void** orig) {
     BYTE* base = (BYTE*)GetModuleHandleA(nullptr);
     auto* dos = (IMAGE_DOS_HEADER*)base; auto* nt = (IMAGE_NT_HEADERS*)(base + dos->e_lfanew);
     auto& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
@@ -615,8 +634,9 @@ static void Init(HMODULE self) {
     g_bodySign = (int)GetPrivateProfileIntA("VR", "BodySign", 1, ini.c_str());
     g_stereoOn = (int)GetPrivateProfileIntA("VR", "Stereo", 1, ini.c_str());
     g_worldScale = (float)GetPrivateProfileIntA("VR", "WorldScale", 100, ini.c_str());
-    Log("cocvr fase 4 | FovOverride=%d ExProbe=%d", g_fovOverride, g_exProbe);
-    Log("VR=%d HeadTrack=%d FovV=%.0f BasePitch=%d HeadAim=%d HeadNode=%d BodyYaw=%d BodySign=%d Stereo=%d WorldScale=%.0f", g_vr, g_headTrack, g_vrFov, g_basePitch, g_headAim, g_headNode, g_bodyYaw, g_bodySign, g_stereoOn, g_worldScale);
+    g_bobMs = (int)GetPrivateProfileIntA("VR", "BobFilterMs", 0, ini.c_str());
+    Log("cocvr fase 5 | FovOverride=%d ExProbe=%d", g_fovOverride, g_exProbe);
+    Log("VR=%d HeadTrack=%d FovV=%.0f BasePitch=%d HeadAim=%d HeadNode=%d BodyYaw=%d BodySign=%d Stereo=%d WorldScale=%.0f BobFilterMs=%d", g_vr, g_headTrack, g_vrFov, g_basePitch, g_headAim, g_headNode, g_bodyYaw, g_bodySign, g_stereoOn, g_worldScale, g_bobMs);
 
     // so mexe no codigo se for o exe esperado (prologos conferidos)
     Site sites[] = {
@@ -653,6 +673,7 @@ static void Init(HMODULE self) {
         g_stereoHooks = okN == 3;
         if (!g_stereoHooks) { Log("Estereo desligado: hooks de render incompletos"); for (int i = 0; i < 3; ++i) MH_DisableHook((void*)st[i].va); }
     }
+    if (g_vr) input::Init(ini.c_str(), codeOk);
     void* orig = nullptr;
     bool ok = PatchIat("d3d9.dll", "Direct3DCreate9", (void*)H_Create9, &orig);
     o_Create9 = (Create9_t)orig;

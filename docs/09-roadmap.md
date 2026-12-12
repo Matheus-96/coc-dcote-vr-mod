@@ -17,8 +17,11 @@ Visão geral do que foi feito e do que vem. Critérios de aceite detalhados de c
 ## Concluída em 2026-12-11
 **Fase 3 — cabeça controla a câmera**: rotação perfeita, F8 OK, janela monoscópica ancorada na pose. Braços seguem "mais ou menos" (`HeadNode`); reavaliar com arma na fase 5. O corpo (direção de andar) segue o yaw da cabeça (`BodyYaw`), testado com headset.
 
+## Concluída em 2026-12-11
+**Fase 4 — estéreo real.** Confirmada no headset (passada dupla de `0x45b1e0`, camada de projeção, `WorldScale=100`, 60 fps). HUD/legendas ficaram como pendência (abaixo).
+
 ## Em andamento
-**Fase 4 — estéreo real.** Implementada e confirmada no headset em 2026-12-11 (passada dupla de `0x45b1e0`, camada de projeção, `WorldScale=100`, 60 fps). Pendente avaliar: água, partículas, HUD, nitidez.
+**Fase 5 — controles Touch + conforto** (autorizada em 2026-12-11). Primeira versão implementada, **não testada**: ações OpenXR → injeção no DirectInput do jogo (ações da tabela de teclas do jogo), giro suave/degraus por mouse injetado, menus por cursor/setas, vinheta opcional, medição/filtro do balanço vertical. A fazer depois do teste: tremores de câmera e efeitos de insanidade (medir antes de mexer), confirmar as ações sem nome (I, H, Backspace, Z, Shift).
 
 ## Pendências para resolver depois
 | Pendência | Estado | Pistas |

@@ -1,0 +1,307 @@
+// input.cpp - fase 5: controles Touch -> DirectInput8 do jogo.
+// O jogo cria um IDirectInput8 por device: teclado (GetDeviceState, NONEXCLUSIVE|BACKGROUND) e mouse (EXCLUSIVE|FOREGROUND).
+// Os hooks somam ao que o device real devolveu: teclas apertadas, botoes e deslocamento do mouse. Teclado/mouse reais continuam valendo.
+// Acoes do jogo: tabela de teclas 0x79f0f0 (29 x 17 bytes: id, device 1=teclado/0=mouse, codigo, flags, mensagem). docs/01.
+#define DIRECTINPUT_VERSION 0x0800
+#include <windows.h>
+#include <dinput.h>
+#include <MinHook.h>
+#include "input.h"
+#include "vr.h"
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <cstdlib>
+#include <string>
+
+void Log(const char* fmt, ...);
+bool PatchIat(const char* dll, const char* func, void* hook, void** orig);   // cocvr.cpp
+
+namespace input {
+namespace {
+const GUID kGuidKeyboard = {0x6F1D2B61, 0xD5A0, 0x11CF, {0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00}};
+const GUID kGuidMouse = {0x6F1D2B60, 0xD5A0, 0x11CF, {0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00}};
+const DWORD kBindTable = 0x79f0f0; const int kBindCount = 29, kBindStride = 17;
+
+// ---- configuracao
+enum TType { TNone, TBind, TKey, TMouse };
+struct Target { TType t; int v; };
+Target g_map[vr::BtnCount];
+bool g_table = false; int g_dz = 30; int g_turnMode = 0; float g_turnSpeed = 120, g_snapDeg = 30, g_cpd = 5.0f, g_cursorSpeed = 900;
+int g_vignette = 0, g_vigMove = 0; int g_calibOn = 1;
+
+Target Parse(const char* s) {
+    while (*s == ' ') ++s;
+    if (!*s) return {TNone, 0};
+    char c = (char)tolower(*s); int v = (int)strtol(s + 1, nullptr, c == 'k' ? 16 : 10);
+    if (c == 'b') return {TBind, v}; if (c == 'k') return {TKey, v}; if (c == 'm') return {TMouse, v};
+    return {TNone, 0};
+}
+float IniF(const char* ini, const char* k, float def) { char b[32]; GetPrivateProfileStringA("Controls", k, "", b, sizeof b, ini); return *b ? (float)atof(b) : def; }
+
+// ---- tabela de teclas do jogo
+struct Bind { int dev, code; };
+bool LookupBind(int id, Bind* out) {
+    if (!g_table) return false;
+    __try {
+        for (int i = 0; i < kBindCount; ++i) {
+            const BYTE* e = (const BYTE*)(kBindTable + i * kBindStride);
+            if (*(const int*)e != id) continue;
+            out->dev = e[4]; out->code = *(const int*)(e + 5); return out->code != -1;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    return false;
+}
+void LogTable() {
+    if (!g_table) return;
+    char line[1200]; int o = 0;
+    __try {
+        for (int i = 0; i < kBindCount && o < 1150; ++i) {
+            const BYTE* e = (const BYTE*)(kBindTable + i * kBindStride);
+            o += snprintf(line + o, sizeof line - o, "%d:%s%02x>%03x ", *(const int*)e, e[4] ? "k" : "m", *(const int*)(e + 5) & 0xff, *(const unsigned short*)(e + 13));
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { o += snprintf(line + o, sizeof line - o, "(falha lendo)"); }
+    Log("Controles: tabela de teclas do jogo (id:device codigo>mensagem): %s", line);
+}
+
+// ---- estado compartilhado (thread do jogo)
+volatile bool g_gameplay = false;
+LARGE_INTEGER g_qpf;
+double Now() { LARGE_INTEGER t; QueryPerformanceCounter(&t); return (double)t.QuadPart / g_qpf.QuadPart; }
+
+// Menu: toque curto = Esc, segurar 0,8 s = recentrar
+double g_menuT0 = 0; bool g_menuDown = false, g_menuFired = false; unsigned g_menuPresses = 0, g_escCount = 0;
+// Giro: modo degraus (rearma quando o analogico volta ao centro)
+bool g_snapArmed = true; int g_snapPending = 0;     // contagens pendentes do proximo degrau
+float g_turnRate = 0;                               // graus/s do giro suave neste momento (para a vinheta)
+
+void Tick(const vr::Pad& p) {
+    double t = Now();
+    bool m = p.btn[vr::BtnMenu];
+    if (m && !g_menuDown) { g_menuDown = true; g_menuT0 = t; g_menuFired = false; }
+    if (m && !g_menuFired && t - g_menuT0 >= 0.8) { g_menuFired = true; vr::Recenter(); Log("Controles: recentrar (menu segurado)"); }
+    if (!m && g_menuDown) { g_menuDown = false; if (!g_menuFired) ++g_escCount; }
+    else if (!m && p.presses[vr::BtnMenu] != g_menuPresses && !g_menuDown) ++g_escCount;   // toque mais curto que um frame do headset
+    g_menuPresses = p.presses[vr::BtnMenu];
+    // giro
+    float dz = g_dz / 100.0f; g_turnRate = 0;
+    if (g_gameplay && p.focused) {
+        if (g_turnMode == 1) {
+            if (std::fabs(p.rx) < dz) g_snapArmed = true;
+            else if (g_snapArmed && std::fabs(p.rx) > 0.7f) { g_snapArmed = false; g_snapPending += (int)std::lround((p.rx > 0 ? 1 : -1) * g_snapDeg * g_cpd); }
+        } else if (std::fabs(p.rx) > dz) {
+            float a = (std::fabs(p.rx) - dz) / (1 - dz); g_turnRate = (p.rx > 0 ? 1 : -1) * a * a * g_turnSpeed;
+        }
+    }
+    float vig = 0;
+    if (g_vignette > 0 && g_gameplay) {
+        if (g_turnRate != 0) vig = std::fmin(1.0f, std::fabs(g_turnRate) / g_turnSpeed + 0.4f);
+        if (g_vigMove && (std::fabs(p.lx) > dz || std::fabs(p.ly) > dz)) vig = std::fmax(vig, 0.6f);
+        vig *= g_vignette / 100.0f;
+    }
+    vr::SetVignette(vig);
+}
+
+// Estado desejado de uma leitura
+struct Want { BYTE keys[256]; bool mbtn[4]; float dx, dy; };
+// Cada caminho de leitura (device x GetDeviceState/GetDeviceData) consome os toques e o tempo por conta propria.
+struct Path { unsigned consumed[vr::BtnCount]; unsigned esc; double lastT; float fx, fy; BYTE sentKeys[256]; bool sentBtn[4]; bool init; };
+
+void Apply(Want& w, const Target& tg, bool mouseDev) {
+    Target t = tg; Bind b;
+    if (t.t == TBind) { if (!LookupBind(t.v, &b)) return; t = b.dev ? Target{TKey, b.code} : Target{TMouse, b.code >= 6 ? b.code - 6 : -1}; }
+    if (t.t == TKey && !mouseDev && t.v > 0 && t.v < 256) w.keys[t.v] = 0x80;
+    if (t.t == TMouse && mouseDev && t.v >= 0 && t.v < 4) w.mbtn[t.v] = true;
+}
+void Compute(Path& ps, bool mouseDev, bool turnHere, Want& w) {
+    memset(&w, 0, sizeof w);
+    double t = Now(); float dt = ps.lastT > 0 ? (float)std::fmin(0.1, t - ps.lastT) : 0; ps.lastT = t;
+    vr::Pad p; if (!vr::Active() || !vr::GetPad(&p)) return;
+    Tick(p);
+    bool act[vr::BtnCount];
+    for (int i = 0; i < vr::BtnCount; ++i) { act[i] = p.focused && (p.btn[i] || p.presses[i] != ps.consumed[i]); ps.consumed[i] = p.presses[i]; }
+    bool esc = g_escCount != ps.esc; ps.esc = g_escCount;
+    if (!p.focused) return;
+    float dz = g_dz / 100.0f;
+    if (esc && !mouseDev) w.keys[DIK_ESCAPE] = 0x80;
+    if (g_gameplay) {
+        if (p.ly > dz) Apply(w, {TBind, 0}, mouseDev);
+        if (p.ly < -dz) Apply(w, {TBind, 1}, mouseDev);
+        if (p.lx < -dz) Apply(w, {TBind, 2}, mouseDev);
+        if (p.lx > dz) Apply(w, {TBind, 3}, mouseDev);
+        for (int i = 0; i < vr::BtnCount; ++i) if (act[i] && i != vr::BtnMenu) Apply(w, g_map[i], mouseDev);
+        if (mouseDev && turnHere) {
+            ps.fx += g_turnRate * dt * g_cpd;
+            if (g_snapPending) { ps.fx += (float)g_snapPending; g_snapPending = 0; }
+            w.dx = std::trunc(ps.fx); ps.fx -= w.dx;
+        }
+    } else {
+        // menus: analogico esquerdo = setas, A = Enter, B = Esc, gatilho direito = clique, analogico direito = cursor
+        if (!mouseDev) {
+            if (p.ly > 0.5f) w.keys[DIK_UP] = 0x80; if (p.ly < -0.5f) w.keys[DIK_DOWN] = 0x80;
+            if (p.lx < -0.5f) w.keys[DIK_LEFT] = 0x80; if (p.lx > 0.5f) w.keys[DIK_RIGHT] = 0x80;
+            if (act[vr::BtnA]) w.keys[DIK_RETURN] = 0x80; if (act[vr::BtnB]) w.keys[DIK_ESCAPE] = 0x80;
+        } else {
+            if (act[vr::BtnRTrig]) w.mbtn[0] = true;
+            if (turnHere) {
+                auto curve = [&](float v) { float a = std::fabs(v); if (a < dz) return 0.0f; a = (a - dz) / (1 - dz); return (v > 0 ? 1 : -1) * a * a; };
+                ps.fx += curve(p.rx) * g_cursorSpeed * dt; ps.fy -= curve(p.ry) * g_cursorSpeed * dt;
+                w.dx = std::trunc(ps.fx); ps.fx -= w.dx; w.dy = std::trunc(ps.fy); ps.fy -= w.dy;
+            }
+        }
+    }
+}
+
+// ---- devices
+struct Dev { void* self; int kind; };   // kind 1 = teclado, 2 = mouse
+Dev g_devs[8]; int g_nDev = 0;
+int Kind(void* self) { for (int i = 0; i < g_nDev; ++i) if (g_devs[i].self == self) return g_devs[i].kind; return 0; }
+Path g_path[2][2];                       // [teclado/mouse][state/data]
+unsigned g_calls[2][2], g_fails[2][2], g_callsSec[2][2], g_lastCallsSec[2][2]; DWORD g_secT = 0;
+int g_mouseRealDx = 0, g_injDx = 0;      // somas desde o ultimo OnHeading (calibracao)
+bool TurnPath(int path) {                // o deslocamento vai so pelo caminho que o jogo mais usa para o mouse
+    unsigned s = g_lastCallsSec[1][0], d = g_lastCallsSec[1][1];
+    return path == 1 ? d > s : s >= d;
+}
+void SecondStats() {
+    DWORD now = GetTickCount(); if (now - g_secT < 1000) return;
+    static int reports = 0;
+    if (g_secT && reports < 8) { ++reports; Log("Controles: leituras/s teclado state=%u data=%u | mouse state=%u data=%u | falhas t=%u/%u m=%u/%u", g_callsSec[0][0], g_callsSec[0][1], g_callsSec[1][0], g_callsSec[1][1], g_fails[0][0], g_fails[0][1], g_fails[1][0], g_fails[1][1]); }
+    memcpy(g_lastCallsSec, g_callsSec, sizeof g_callsSec); memset(g_callsSec, 0, sizeof g_callsSec); g_secT = now;
+}
+
+typedef HRESULT(STDMETHODCALLTYPE* GDS_t)(void*, DWORD, void*);
+typedef HRESULT(STDMETHODCALLTYPE* GDD_t)(void*, DWORD, DIDEVICEOBJECTDATA*, DWORD*, DWORD);
+typedef HRESULT(STDMETHODCALLTYPE* CreateDev_t)(void*, REFGUID, void**, void*);
+typedef HRESULT(WINAPI* DI8Create_t)(HINSTANCE, DWORD, REFIID, void**, void*);
+GDS_t o_GDS[2]; void* g_gdsTarget[2]; GDD_t o_GDD[2]; void* g_gddTarget[2];
+CreateDev_t o_CreateDev; DI8Create_t o_DI8Create;
+
+HRESULT GDS(int slot, void* self, DWORD cb, void* data) {
+    HRESULT hr = o_GDS[slot](self, cb, data);
+    int k = Kind(self); if (!k || !data) return hr;
+    int d = k - 1; ++g_calls[d][0]; ++g_callsSec[d][0]; SecondStats();
+    if (FAILED(hr)) { ++g_fails[d][0]; return hr; }
+    if (d == 0 && g_calls[0][0] == 120) LogTable();
+    Want w; Compute(g_path[d][0], d == 1, TurnPath(0), w);
+    if (d == 0 && cb >= 256) { BYTE* kb = (BYTE*)data; for (int i = 0; i < 256; ++i) kb[i] |= w.keys[i]; }
+    if (d == 1 && cb >= sizeof(DIMOUSESTATE)) {
+        DIMOUSESTATE* m = (DIMOUSESTATE*)data; g_mouseRealDx += m->lX;
+        m->lX += (LONG)w.dx; m->lY += (LONG)w.dy; g_injDx += (int)w.dx;
+        for (int i = 0; i < 4; ++i) if (w.mbtn[i]) m->rgbButtons[i] = 0x80;
+    }
+    return hr;
+}
+HRESULT GDD(int slot, void* self, DWORD cbo, DIDEVICEOBJECTDATA* rg, DWORD* inout, DWORD fl) {
+    DWORD cap = inout ? *inout : 0;
+    HRESULT hr = o_GDD[slot](self, cbo, rg, inout, fl);
+    int k = Kind(self); if (!k) return hr;
+    int d = k - 1; ++g_calls[d][1]; ++g_callsSec[d][1]; SecondStats();
+    if (FAILED(hr)) { ++g_fails[d][1]; return hr; }
+    if (!rg || !inout || (fl & DIGDD_PEEK) || cbo < sizeof(DIDEVICEOBJECTDATA_DX3)) return hr;
+    Path& ps = g_path[d][1]; Want w; Compute(ps, d == 1, TurnPath(1), w);
+    DWORD n = *inout; static DWORD seq = 0x7f000000;
+    auto add = [&](DWORD ofs, DWORD val) {
+        if (n >= cap) return;
+        DIDEVICEOBJECTDATA* e = (DIDEVICEOBJECTDATA*)((BYTE*)rg + (size_t)n * cbo); memset(e, 0, cbo);
+        e->dwOfs = ofs; e->dwData = val; e->dwTimeStamp = GetTickCount(); e->dwSequence = ++seq; ++n;
+    };
+    if (d == 0) {
+        for (int i = 0; i < 256; ++i) if ((w.keys[i] & 0x80) != (ps.sentKeys[i] & 0x80)) { add(i, w.keys[i]); ps.sentKeys[i] = w.keys[i]; }
+    } else {
+        for (DWORD i = 0; i < n; ++i) { DIDEVICEOBJECTDATA* e = (DIDEVICEOBJECTDATA*)((BYTE*)rg + (size_t)i * cbo); if (e->dwOfs == DIMOFS_X) g_mouseRealDx += (int)e->dwData; }
+        if (w.dx) { add(DIMOFS_X, (DWORD)(LONG)w.dx); g_injDx += (int)w.dx; }
+        if (w.dy) add(DIMOFS_Y, (DWORD)(LONG)w.dy);
+        for (int i = 0; i < 4; ++i) if (w.mbtn[i] != ps.sentBtn[i]) { add(DIMOFS_BUTTON0 + i, w.mbtn[i] ? 0x80 : 0); ps.sentBtn[i] = w.mbtn[i]; }
+    }
+    *inout = n;
+    return hr;
+}
+HRESULT STDMETHODCALLTYPE H_GDS0(void* s, DWORD cb, void* d) { return GDS(0, s, cb, d); }
+HRESULT STDMETHODCALLTYPE H_GDS1(void* s, DWORD cb, void* d) { return GDS(1, s, cb, d); }
+HRESULT STDMETHODCALLTYPE H_GDD0(void* s, DWORD c, DIDEVICEOBJECTDATA* r, DWORD* io, DWORD f) { return GDD(0, s, c, r, io, f); }
+HRESULT STDMETHODCALLTYPE H_GDD1(void* s, DWORD c, DIDEVICEOBJECTDATA* r, DWORD* io, DWORD f) { return GDD(1, s, c, r, io, f); }
+
+void HookSlot(void* target, void** targets, void** origs, void* const* detours, const char* name) {
+    for (int i = 0; i < 2; ++i) if (targets[i] == target) return;
+    for (int i = 0; i < 2; ++i) {
+        if (targets[i]) continue;
+        MH_STATUS r = MH_CreateHook(target, detours[i], &origs[i]); if (r == MH_OK) r = MH_EnableHook(target);
+        Log("Controles: hook %s[%d] %p -> %s", name, i, target, MH_StatusToString(r));
+        if (r == MH_OK) targets[i] = target;
+        return;
+    }
+}
+HRESULT STDMETHODCALLTYPE H_CreateDev(void* di, REFGUID g, void** out, void* outer) {
+    HRESULT hr = o_CreateDev(di, g, out, outer);
+    if (SUCCEEDED(hr) && out && *out && g_nDev < 8) {
+        int k = IsEqualGUID(g, kGuidKeyboard) ? 1 : IsEqualGUID(g, kGuidMouse) ? 2 : 0;
+        Log("Controles: CreateDevice %s -> %p", k == 1 ? "teclado" : k == 2 ? "mouse" : "outro", *out);
+        if (k) {
+            g_devs[g_nDev++] = {*out, k};
+            void** vt = *(void***)*out;
+            static void* const gds[2] = {(void*)H_GDS0, (void*)H_GDS1}; static void* const gdd[2] = {(void*)H_GDD0, (void*)H_GDD1};
+            HookSlot(vt[9], g_gdsTarget, (void**)o_GDS, gds, "GetDeviceState");
+            HookSlot(vt[10], g_gddTarget, (void**)o_GDD, gdd, "GetDeviceData");
+        }
+    }
+    return hr;
+}
+HRESULT WINAPI H_DI8Create(HINSTANCE h, DWORD v, REFIID r, void** out, void* outer) {
+    HRESULT hr = o_DI8Create(h, v, r, out, outer);
+    if (SUCCEEDED(hr) && out && *out && !o_CreateDev) {
+        void* t = (*(void***)*out)[3];
+        MH_STATUS s = MH_CreateHook(t, (void*)H_CreateDev, (void**)&o_CreateDev); if (s == MH_OK) s = MH_EnableHook(t);
+        Log("Controles: hook IDirectInput8::CreateDevice -> %s", MH_StatusToString(s));
+    }
+    return hr;
+}
+}  // namespace
+
+bool g_headHave = false;                 // OnHeading tem amostra anterior valida
+void SetGameplay(bool on) {
+    if (!on && g_gameplay) { g_mouseRealDx = g_injDx = 0; g_headHave = false; }   // cursor nos menus nao entra na calibracao
+    g_gameplay = on;
+}
+
+void OnHeading(float rad) {
+    static float last = 0; static double sumH = 0, sumX = 0; static int logs = 0; bool& have = g_headHave;
+    int dx = g_mouseRealDx + g_injDx; g_mouseRealDx = g_injDx = 0;
+    if (have && dx && std::abs(dx) < 3000) {
+        float dh = rad - last; while (dh > 3.14159265f) dh -= 6.2831853f; while (dh < -3.14159265f) dh += 6.2831853f;
+        sumH += std::fabs(dh) * 57.29578; sumX += std::abs(dx);
+        if (sumX >= 400) {
+            double cpd = sumX / std::fmax(sumH, 1e-3);
+            if (logs < 20) { ++logs; Log("Controles: calibracao do giro: %.0f contagens em %.1f graus = %.2f contagens/grau (em uso %.2f)", sumX, sumH, cpd, g_cpd); }
+            if (g_calibOn && cpd > 0.05 && cpd < 500) g_cpd = (float)(g_cpd * 0.5 + cpd * 0.5);
+            sumH = sumX = 0;
+        }
+    }
+    last = rad; have = true;
+}
+
+void Init(const char* ini, bool bindTable) {
+    QueryPerformanceFrequency(&g_qpf);
+    g_table = bindTable;
+    if (!GetPrivateProfileIntA("Controls", "Enable", 1, ini)) { Log("Controles Touch desligados (Controls/Enable=0)"); return; }
+    static const char* keys[vr::BtnCount] = {"A", "B", "X", "Y", "Menu", "LStick", "RStick", "LTrig", "RTrig", "LGrip", "RGrip"};
+    static const char* defs[vr::BtnCount] = {"b4", "b10", "b16", "b17", "", "b24", "b19", "b18", "b14", "b9", "b12"};
+    std::string desc;
+    for (int i = 0; i < vr::BtnCount; ++i) {
+        char b[32]; GetPrivateProfileStringA("Controls", keys[i], defs[i], b, sizeof b, ini);
+        char* sc = strchr(b, ';'); if (sc) *sc = 0;
+        g_map[i] = Parse(b); desc += std::string(keys[i]) + "=" + b + " ";
+    }
+    g_dz = (int)GetPrivateProfileIntA("Controls", "Deadzone", 30, ini);
+    g_turnMode = (int)GetPrivateProfileIntA("Controls", "TurnMode", 0, ini);
+    g_turnSpeed = IniF(ini, "TurnSpeed", 120); g_snapDeg = IniF(ini, "SnapDeg", 30);
+    g_cpd = IniF(ini, "TurnCountsPerDeg", 5.0f); g_calibOn = (int)GetPrivateProfileIntA("Controls", "TurnAutoCalib", 1, ini);
+    g_cursorSpeed = IniF(ini, "CursorSpeed", 900);
+    g_vignette = (int)GetPrivateProfileIntA("Controls", "Vignette", 0, ini); g_vigMove = (int)GetPrivateProfileIntA("Controls", "VignetteOnMove", 0, ini);
+    void* orig = nullptr;
+    bool ok = PatchIat("dinput8.dll", "DirectInput8Create", (void*)H_DI8Create, &orig);
+    o_DI8Create = (DI8Create_t)orig;
+    Log("Controles: %s | %sDeadzone=%d TurnMode=%d TurnSpeed=%.0f SnapDeg=%.0f TurnCountsPerDeg=%.2f AutoCalib=%d Vignette=%d/%d tabela=%d",
+        ok ? "IAT DirectInput8Create ok" : "IAT DirectInput8Create NAO encontrado", desc.c_str(), g_dz, g_turnMode, g_turnSpeed, g_snapDeg, g_cpd, g_calibOn, g_vignette, g_vigMove, (int)g_table);
+}
+}  // namespace input

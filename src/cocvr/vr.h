@@ -43,4 +43,17 @@ bool CaptureEye(IDirect3DDevice9* dev, int eye);
 void SetGammaRamp(const D3DGAMMARAMP* r);
 // Chamado a cada Present do jogo, antes do Present real.
 void OnPresent(IDirect3DDevice9* dev, const FrameInfo& fi);
+
+// Fase 5: controles Touch (acoes OpenXR, perfil oculus/touch_controller), lidos pela thread XR a cada frame do headset.
+enum Btn { BtnA, BtnB, BtnX, BtnY, BtnMenu, BtnLStick, BtnRStick, BtnLTrig, BtnRTrig, BtnLGrip, BtnRGrip, BtnCount };
+struct Pad {
+    float lx, ly, rx, ry;          // analogicos (-1..1; y > 0 = para a frente)
+    bool btn[BtnCount];            // estado atual
+    unsigned presses[BtnCount];    // contador de bordas de subida (um toque rapido entre duas leituras do jogo nao se perde)
+    bool focused;                  // false = sessao sem foco (painel do Virtual Desktop/sistema): tudo solto
+};
+bool GetPad(Pad* out);             // false = sem acoes OpenXR
+void Recenter();                   // mesmo efeito do F8
+// Vinheta de conforto (0 = nenhuma, 1 = maxima), presa a cabeca; a thread XR suaviza a transicao.
+void SetVignette(float amount);
 }

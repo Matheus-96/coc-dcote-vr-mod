@@ -77,6 +77,98 @@ void PlaceQuad(XrTime t) {
     g_refYaw = th; g_placed = true; Log("VR: tela virtual posicionada (%.2f %.2f %.2f) yaw=%.1f graus", g_quadPose.position.x, g_quadPose.position.y, g_quadPose.position.z, th * 57.2958f);
 }
 
+// ---- fase 5: acoes OpenXR (controles Touch)
+XrActionSet g_aset = XR_NULL_HANDLE; XrAction g_aMove = XR_NULL_HANDLE, g_aTurn = XR_NULL_HANDLE, g_aBtn[BtnCount] = {};
+bool g_actionsOk = false; std::mutex g_padMtx; Pad g_pad{};
+XrPath P(const char* s) { XrPath p = XR_NULL_PATH; xrStringToPath(g_inst, s, &p); return p; }
+bool MakeAction(const char* name, const char* loc, XrActionType t, XrAction* out) {
+    XrActionCreateInfo ci{XR_TYPE_ACTION_CREATE_INFO}; strcpy(ci.actionName, name); strcpy(ci.localizedActionName, loc); ci.actionType = t;
+    return Ok(xrCreateAction(g_aset, &ci, out), name);
+}
+bool InitActions() {
+    XrActionSetCreateInfo si{XR_TYPE_ACTION_SET_CREATE_INFO}; strcpy(si.actionSetName, "gameplay"); strcpy(si.localizedActionSetName, "Gameplay");
+    if (!Ok(xrCreateActionSet(g_inst, &si, &g_aset), "xrCreateActionSet")) return false;
+    static const char* names[BtnCount] = {"btn_a", "btn_b", "btn_x", "btn_y", "btn_menu", "btn_lstick", "btn_rstick", "btn_ltrig", "btn_rtrig", "btn_lgrip", "btn_rgrip"};
+    static const char* paths[BtnCount] = {"/user/hand/right/input/a/click", "/user/hand/right/input/b/click", "/user/hand/left/input/x/click", "/user/hand/left/input/y/click",
+        "/user/hand/left/input/menu/click", "/user/hand/left/input/thumbstick/click", "/user/hand/right/input/thumbstick/click",
+        "/user/hand/left/input/trigger/value", "/user/hand/right/input/trigger/value", "/user/hand/left/input/squeeze/value", "/user/hand/right/input/squeeze/value"};
+    if (!MakeAction("move", "Andar", XR_ACTION_TYPE_VECTOR2F_INPUT, &g_aMove) || !MakeAction("turn", "Girar", XR_ACTION_TYPE_VECTOR2F_INPUT, &g_aTurn)) return false;
+    for (int i = 0; i < BtnCount; ++i) if (!MakeAction(names[i], names[i], XR_ACTION_TYPE_BOOLEAN_INPUT, &g_aBtn[i])) return false;
+    std::vector<XrActionSuggestedBinding> b;
+    b.push_back({g_aMove, P("/user/hand/left/input/thumbstick")}); b.push_back({g_aTurn, P("/user/hand/right/input/thumbstick")});
+    for (int i = 0; i < BtnCount; ++i) b.push_back({g_aBtn[i], P(paths[i])});
+    XrInteractionProfileSuggestedBinding sb{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
+    sb.interactionProfile = P("/interaction_profiles/oculus/touch_controller"); sb.countSuggestedBindings = (uint32_t)b.size(); sb.suggestedBindings = b.data();
+    if (!Ok(xrSuggestInteractionProfileBindings(g_inst, &sb), "xrSuggestInteractionProfileBindings (touch)")) return false;
+    XrSessionActionSetsAttachInfo ai{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO}; ai.countActionSets = 1; ai.actionSets = &g_aset;
+    if (!Ok(xrAttachSessionActionSets(g_sess, &ai), "xrAttachSessionActionSets")) return false;
+    Log("VR: acoes dos controles Touch criadas");
+    return true;
+}
+// Uma vez por frame do headset: le os controles e publica em g_pad (sem foco = tudo solto, contadores preservados)
+void SyncPad() {
+    if (!g_actionsOk) return;
+    XrActiveActionSet as{g_aset, XR_NULL_PATH}; XrActionsSyncInfo si{XR_TYPE_ACTIONS_SYNC_INFO}; si.countActiveActionSets = 1; si.activeActionSets = &as;
+    XrResult r = xrSyncActions(g_sess, &si);
+    Pad p{}; { std::lock_guard<std::mutex> l(g_padMtx); memcpy(p.presses, g_pad.presses, sizeof p.presses); }
+    p.focused = r == XR_SUCCESS;
+    if (p.focused) {
+        XrActionStateGetInfo gi{XR_TYPE_ACTION_STATE_GET_INFO};
+        XrActionStateVector2f v{XR_TYPE_ACTION_STATE_VECTOR2F};
+        gi.action = g_aMove; if (XR_SUCCEEDED(xrGetActionStateVector2f(g_sess, &gi, &v)) && v.isActive) { p.lx = v.currentState.x; p.ly = v.currentState.y; }
+        v = {XR_TYPE_ACTION_STATE_VECTOR2F};
+        gi.action = g_aTurn; if (XR_SUCCEEDED(xrGetActionStateVector2f(g_sess, &gi, &v)) && v.isActive) { p.rx = v.currentState.x; p.ry = v.currentState.y; }
+        for (int i = 0; i < BtnCount; ++i) {
+            XrActionStateBoolean s{XR_TYPE_ACTION_STATE_BOOLEAN}; gi.action = g_aBtn[i];
+            if (XR_SUCCEEDED(xrGetActionStateBoolean(g_sess, &gi, &s)) && s.isActive) {
+                p.btn[i] = s.currentState != XR_FALSE;
+                if (s.changedSinceLastSync && s.currentState) ++p.presses[i];
+            }
+        }
+    }
+    static bool lastFocus = true; if (p.focused != lastFocus) { lastFocus = p.focused; Log("VR: controles %s (xrSyncActions %d)", p.focused ? "com foco" : "SEM foco: entradas soltas", (int)r); }
+    std::lock_guard<std::mutex> l(g_padMtx); g_pad = p;
+}
+
+// ---- vinheta de conforto: quad preso a cabeca (espaco VIEW), preto com alfa radial; abrir/fechar = mudar o tamanho do quad
+Sc g_vig; bool g_vigReady = false, g_vigFailed = false; std::atomic<float> g_vigTarget{0.0f}; float g_vigCur = 0;
+const int kVigN = 512; const float kVigHalf = 2.0f;    // textura 512x512; quad com meia-largura 2 m a 1 m da cabeca (vinheta maxima)
+const float kVigClear = 0.29f, kVigEdge = 0.44f;       // raio (fracao da meia-largura) totalmente limpo e totalmente escuro: ~30 e ~41 graus na vinheta maxima
+bool InitVignette() {
+    XrSwapchainCreateInfo c{XR_TYPE_SWAPCHAIN_CREATE_INFO};
+    c.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT; c.format = DXGI_FORMAT_R8G8B8A8_UNORM; c.sampleCount = 1;
+    c.width = kVigN; c.height = kVigN; c.faceCount = 1; c.arraySize = 1; c.mipCount = 1;
+    if (!Ok(xrCreateSwapchain(g_sess, &c, &g_vig.h), "xrCreateSwapchain (vinheta)")) return false;
+    uint32_t n = 0; xrEnumerateSwapchainImages(g_vig.h, 0, &n, nullptr); g_vig.imgs.assign(n, {XR_TYPE_SWAPCHAIN_IMAGE_D3D12_KHR});
+    xrEnumerateSwapchainImages(g_vig.h, n, &n, (XrSwapchainImageBaseHeader*)g_vig.imgs.data()); g_vig.w = g_vig.h_ = kVigN;
+    // textura em buffer de upload (pre-multiplicada: cor 0, alfa radial)
+    const UINT pitch = kVigN * 4; D3D12_HEAP_PROPERTIES hp{D3D12_HEAP_TYPE_UPLOAD}; D3D12_RESOURCE_DESC bd{};
+    bd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER; bd.Width = (UINT64)pitch * kVigN; bd.Height = 1; bd.DepthOrArraySize = 1; bd.MipLevels = 1; bd.SampleDesc.Count = 1; bd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    ComPtr<ID3D12Resource> up;
+    if (FAILED(g_dev->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&up)))) return false;
+    unsigned char* px = nullptr; if (FAILED(up->Map(0, nullptr, (void**)&px))) return false;
+    for (int y = 0; y < kVigN; ++y) for (int x = 0; x < kVigN; ++x) {
+        float u = (x + 0.5f) / kVigN * 2 - 1, v = (y + 0.5f) / kVigN * 2 - 1, r = std::sqrt(u * u + v * v);
+        float t = (r - kVigClear) / (kVigEdge - kVigClear); t = t < 0 ? 0 : t > 1 ? 1 : t; t = t * t * (3 - 2 * t);
+        unsigned char* o = px + (size_t)y * pitch + x * 4; o[0] = o[1] = o[2] = 0; o[3] = (unsigned char)(t * 255 + 0.5f);
+    }
+    up->Unmap(0, nullptr);
+    uint32_t idx; XrSwapchainImageAcquireInfo ai{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO}; XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO}; wi.timeout = 100 * 1000000LL;
+    if (XR_FAILED(xrAcquireSwapchainImage(g_vig.h, &ai, &idx)) || xrWaitSwapchainImage(g_vig.h, &wi) != XR_SUCCESS) return false;
+    WaitFence(); g_alloc->Reset(); g_cl->Reset(g_alloc.Get(), nullptr);
+    ID3D12Resource* dst = g_vig.imgs[idx].texture;
+    D3D12_RESOURCE_BARRIER br{}; br.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION; br.Transition.pResource = dst; br.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    br.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET; br.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST; g_cl->ResourceBarrier(1, &br);
+    D3D12_TEXTURE_COPY_LOCATION d{}, s{}; d.pResource = dst; d.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    s.pResource = up.Get(); s.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT; s.PlacedFootprint.Footprint = {DXGI_FORMAT_R8G8B8A8_UNORM, (UINT)kVigN, (UINT)kVigN, 1, pitch};
+    g_cl->CopyTextureRegion(&d, 0, 0, 0, &s, nullptr);
+    std::swap(br.Transition.StateBefore, br.Transition.StateAfter); g_cl->ResourceBarrier(1, &br);
+    g_cl->Close(); ID3D12CommandList* cls[] = {g_cl.Get()}; g_q->ExecuteCommandLists(1, cls); g_q->Signal(g_fence.Get(), ++g_fv); WaitFence();
+    XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO}; xrReleaseSwapchainImage(g_vig.h, &ri);
+    Log("VR: vinheta pronta");
+    return true;
+}
+
 void XrLoop() {
     Log("VR: thread OpenXR iniciada");
     XrTime lastTime = 0; bool loggedViews = false;
@@ -98,6 +190,13 @@ void XrLoop() {
                 } else if (s->state == XR_SESSION_STATE_STOPPING) { xrEndSession(g_sess); g_sessRunning = false; }
                 else if (s->state == XR_SESSION_STATE_EXITING || s->state == XR_SESSION_STATE_LOSS_PENDING) { g_sessRunning = false; g_run = false; }
             }
+            if (ev.type == XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED && g_actionsOk) {
+                for (const char* hand : {"/user/hand/left", "/user/hand/right"}) {
+                    XrInteractionProfileState ps{XR_TYPE_INTERACTION_PROFILE_STATE}; char buf[XR_MAX_PATH_LENGTH] = "(nenhum)"; uint32_t n = 0;
+                    if (XR_SUCCEEDED(xrGetCurrentInteractionProfile(g_sess, P(hand), &ps)) && ps.interactionProfile != XR_NULL_PATH) xrPathToString(g_inst, ps.interactionProfile, sizeof buf, &n, buf);
+                    Log("VR: perfil de controle %s = %s", hand, buf);
+                }
+            }
             ev = {XR_TYPE_EVENT_DATA_BUFFER};
         }
         if (!g_sessRunning) { Sleep(10); continue; }
@@ -105,6 +204,7 @@ void XrLoop() {
         XrFrameState fs{XR_TYPE_FRAME_STATE};
         if (!Ok(xrWaitFrame(g_sess, nullptr, &fs), "xrWaitFrame")) break;
         if (!Ok(xrBeginFrame(g_sess, nullptr), "xrBeginFrame")) break;
+        SyncPad();
         if (lastTime) { static double acc = 0; static int cnt = 0; acc += (fs.predictedDisplayTime - lastTime) * 1e-6; if (++cnt == 240) { Log("VR: periodo medio de display %.2f ms", acc / cnt); acc = 0; cnt = 0; } }
         lastTime = fs.predictedDisplayTime;
         Stereo st{}; st.head.q[3] = 1;
@@ -149,7 +249,8 @@ void XrLoop() {
         XrCompositionLayerQuad quad{XR_TYPE_COMPOSITION_LAYER_QUAD};
         XrCompositionLayerProjection proj{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
         XrCompositionLayerProjectionView pv[2] = {{XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW}, {XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW}};
-        const XrCompositionLayerBaseHeader* layers[1]; uint32_t nl = 0;
+        XrCompositionLayerQuad vig{XR_TYPE_COMPOSITION_LAYER_QUAD};
+        const XrCompositionLayerBaseHeader* layers[2]; uint32_t nl = 0;
         {
             std::lock_guard<std::mutex> lk(g_mtx);
             if (GetAsyncKeyState(VK_F8) & 1) g_recenter = true;
@@ -184,6 +285,18 @@ void XrLoop() {
                 quad.subImage.swapchain = g_mono.h; quad.subImage.imageRect = {{0, 0}, {(int)g_mono.w, (int)g_mono.h_}};
                 quad.pose = g_quadPose; quad.size = {g_quadW, g_quadW * g_mono.h_ / g_mono.w};
                 layers[0] = (XrCompositionLayerBaseHeader*)&quad; nl = 1;
+            }
+            // vinheta por cima da cena de gameplay (some nos menus); abre/fecha suave
+            { float t = g_vigTarget, step = 6.0f / 120.0f; g_vigCur += t > g_vigCur ? std::fmin(step, t - g_vigCur) : -std::fmin(step, g_vigCur - t); }
+            if (nl == 1 && g_imgGameplay && g_vigCur > 0.02f && !g_vigFailed) {
+                if (!g_vigReady) { g_vigReady = InitVignette(); g_vigFailed = !g_vigReady; if (g_vigFailed) Log("VR: vinheta desligada (falha ao criar)"); }
+                if (g_vigReady) {
+                    float sc = 1.0f + (1.0f - g_vigCur) * 2.2f;      // 1 = vinheta maxima; ~3 = anel fora do campo de visao
+                    vig.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT; vig.space = g_view; vig.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
+                    vig.subImage.swapchain = g_vig.h; vig.subImage.imageRect = {{0, 0}, {kVigN, kVigN}};
+                    vig.pose.orientation = {0, 0, 0, 1}; vig.pose.position = {0, 0, -1.0f}; vig.size = {2 * kVigHalf * sc, 2 * kVigHalf * sc};
+                    layers[nl++] = (XrCompositionLayerBaseHeader*)&vig;
+                }
             }
             XrFrameEndInfo fe{XR_TYPE_FRAME_END_INFO}; fe.displayTime = fs.predictedDisplayTime;
             fe.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE; fe.layerCount = nl; fe.layers = layers;
@@ -327,9 +440,13 @@ bool DumpEye(IDirect3DDevice9* dev, int e, const char* path, std::vector<unsigne
     sys->Release(); return ok;
 }
 std::string g_dumpDir;
+
 }  // namespace
 
 bool Active() { return g_active; }
+bool GetPad(Pad* out) { if (!g_actionsOk) return false; std::lock_guard<std::mutex> l(g_padMtx); *out = g_pad; return true; }
+void Recenter() { g_recenter = true; }
+void SetVignette(float a) { g_vigTarget = a < 0 ? 0 : a > 1 ? 1 : a; }
 bool GetHead(HeadPose* out) { std::lock_guard<std::mutex> l(g_poseMtx); *out = g_cur.head; return g_cur.head.valid; }
 bool GetStereo(Stereo* out) { std::lock_guard<std::mutex> l(g_poseMtx); *out = g_cur; return g_cur.head.valid; }
 bool StereoTan(float* h, float* v) { std::lock_guard<std::mutex> l(g_poseMtx); *h = g_tanH; *v = g_tanV; return g_tanH > 0 && g_tanV > 0; }
@@ -401,6 +518,8 @@ bool Init(const char* ini) {
     rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL; if (!Ok(xrCreateReferenceSpace(g_sess, &rs, &g_local), "space LOCAL")) return false;
     rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW; if (!Ok(xrCreateReferenceSpace(g_sess, &rs, &g_view), "space VIEW")) return false;
 
+    g_actionsOk = InitActions();
+    if (!g_actionsOk) Log("VR: sem acoes OpenXR: controles Touch desligados");
     g_run = true; g_active = true; g_thread = std::thread(XrLoop); g_thread.detach();
     Log("VR: inicializado (tela virtual %.2f m a %.2f m, StageState=%d, RefreshRate=%d, EyeGamma=%d)", g_quadW, g_quadDist, g_stageState, g_refresh, g_gammaOn);
     return true;
