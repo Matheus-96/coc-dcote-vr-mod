@@ -6,6 +6,7 @@
 #include "arms.h"
 #include "armprobe.h"
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <intrin.h>
@@ -16,9 +17,9 @@ namespace arms {
 namespace {
 // ---------------------------------------------------------------- configuracao
 bool g_on = false;
-float g_down = 22, g_back = 6;                   // base do pescoco em relacao a cabeca (u ~ cm); a largura dos ombros vem do modelo
-float g_scale = 0.75f, g_pitch = 0, g_palm = 8;   // escala dos bracos, inclinacao extra (graus), punho->palma (u, antes da escala)
-int g_muzzle = 1;
+float g_down = 22, g_back = 14;                   // base do pescoco em relacao a cabeca (u ~ cm); a largura dos ombros vem do modelo
+float g_scale = 0.75f, g_pitch = 0, g_palm = 8, g_len = 0.88f;   // escala dos bracos, inclinacao extra (graus), punho->palma (u, antes da escala)
+int g_muzzle = 1, g_fingers = 1;
 const float kStretch = 1.15f;
 
 // ---------------------------------------------------------------- matematica
@@ -36,6 +37,10 @@ V3 Perp(V3 a, V3 n, V3 def) { return Unit(a - n * Dot(a, n), def); }          //
 V3 Mul(V3 v, const M3& m) { return m.r[0] * v.x + m.r[1] * v.y + m.r[2] * v.z; }
 M3 Mul(const M3& a, const M3& b) { return {{Mul(a.r[0], b), Mul(a.r[1], b), Mul(a.r[2], b)}}; }
 M3 T(const M3& m) { return {{{m.r[0].x, m.r[1].x, m.r[2].x}, {m.r[0].y, m.r[1].y, m.r[2].y}, {m.r[0].z, m.r[1].z, m.r[2].z}}}; }
+M3 FromQ(Q4 q) {                                  // 0x5381e0
+    return {{{1 - 2 * (q.y * q.y + q.z * q.z), 2 * (q.x * q.y - q.z * q.w), 2 * (q.x * q.z + q.y * q.w)}, {2 * (q.x * q.y + q.z * q.w), 1 - 2 * (q.x * q.x + q.z * q.z), 2 * (q.y * q.z - q.x * q.w)},
+             {2 * (q.x * q.z - q.y * q.w), 2 * (q.y * q.z + q.x * q.w), 1 - 2 * (q.x * q.x + q.y * q.y)}}};
+}
 Q4 ToQ(const M3& m) {                             // inversa de 0x5381e0
     const float a = m.r[0].x, b = m.r[1].y, c = m.r[2].z, t = a + b + c; Q4 q;
     if (t > 0) { float s = std::sqrt(t + 1) * 2; q = {(m.r[2].y - m.r[1].z) / s, (m.r[0].z - m.r[2].x) / s, (m.r[1].x - m.r[0].y) / s, s / 4}; }
@@ -87,7 +92,7 @@ Arm g_arm[2] = {{"esquerdo", 0, -1, {5, 6, 7, 8}, 12, 21}, {"direito", 1, 1, {24
 struct Extra { int id; Node* n; bool applied; Local anim, wrote; };
 Extra g_torso{2}, g_parked{313}; V3 g_neck{}, g_bf{1, 0, 0};
 Node* g_root = nullptr; ULONGLONG g_hookT = 0, g_frameT = 0; Frame g_f{}; bool g_have = false;
-int g_weapon = -1; Node* g_wNode = nullptr; V3 g_wFwd{1, 0, 0};
+int g_weapon = -1;
 Upd_t const Propagate = (Upd_t)0x564c80;
 
 bool Valid(const Arm& a) {
@@ -144,33 +149,97 @@ void ReadExtra(Extra& e) { if (!e.applied || memcmp(&e.n->l, &e.wrote, sizeof(Lo
 void PutExtra(Extra& e, const Local& l) { SetLocal(e.n, l); e.wrote = l; e.applied = true; Propagate(e.n, nullptr, 1); }
 void UndoExtra(Extra& e) { if (!e.applied) return; e.applied = false; if (e.n && e.n->id == e.id) { SetLocal(e.n, e.anim); Propagate(e.n, nullptr, 1); } }
 
-// Arma em uso = filha da mao direita sem o bit 0x4 (escondido) e com 0x10 (ignora o escondido do pai). Direcao do cano no espaco da
-// mao, medida uma vez por arma (o recuo e a recarga mexem a arma na mao; seguir isso quadro a quadro anularia a animacao).
-V3 WeaponFwd(Arm& a) {
-    Node* w = nullptr;
-    for (unsigned i = a.n[H]->child, k = 0; i != 0xFFFF && k < 300; ++k) { Node* n = At(i); if (!n) break; if ((n->flags & 0x14) == 0x10) { w = n; break; } i = n->sibling; }
-    if (w == g_wNode) return w ? g_wFwd : a.fwd;
-    g_wNode = w; g_weapon = w ? w->id : -1; g_wFwd = a.fwd;
-    if (w) {
-        static const int mark[][2] = {{83, 84}, {87, 88}, {85, 86}, {103, 102}, {371, 372}};   // BarrelStart, BarrelTarget
-        bool got = false;
-        for (auto& m : mark) {
-            Node *s = Find(w, m[0]), *t = Find(w, m[1]); if (!s || !t || Len(Pos(t) - Pos(s)) < 500) continue;
-            V3 d = Mul(Unit(Pos(t) - Pos(s), {1, 0, 0}), T(Rot(a.n[H])));
-            if (Dot(d, a.fwd) > 0.5f) { g_wFwd = d; got = true; }
-            break;
-        }
-        static int l = 0; if (l++ < 60) Log("Bracos: arma no ID %d, cano na mao (%.3f %.3f %.3f)%s", w->id, g_wFwd.x, g_wFwd.y, g_wFwd.z, got ? "" : " (sem marcadores: usa a direcao dos dedos)");
-    } else { static int l = 0; if (l++ < 60) Log("Bracos: sem arma na mao"); }
-    return g_wFwd;
+// Pose da animacao (sem o IK) no espaco do ID 4, pai das duas claviculas, em unidades do modelo.
+struct Pose { M3 r; V3 p; };
+Pose AnimHand(const Arm& a) {
+    Pose w{FromQ(a.anim[C].q), a.anim[C].t};
+    for (int i = U; i < Bones; ++i) w = {Mul(FromQ(a.anim[i].q), w.r), w.p + Mul(a.anim[i].t, w.r)};
+    return w;
 }
-
+// Arma em uso = filha de uma das maos sem o bit 0x4 (escondido) e com 0x10 (ignora o escondido do pai). Quase todas sao filhas da direita;
+// o rifle Springfield (ID 53) e filho da ESQUERDA: aqui ele e levado para a direita, na relacao que a animacao da entre as duas.
+// Cano e "cima" no espaco da mao direita: o cima vem do tronco na pose animada (a lightninggun e segura por uma alca, com a palma
+// para baixo). Seguem a animacao ate ela assentar (0,3 s parada) e ficam fixos: senao recuo e recarga girariam a mao.
+struct Weapon { Node* n; bool left, marks, settled; V3 fwd, up; Pose rel; V3 refF; V3 refP; ULONGLONG since; } g_w{};
+Extra g_held{};                                                                // no da arma em uso, quando nos o movemos (ajuste na mao, ou rifle vindo da esquerda)
+Node* HandWeapon(Node* hand) {
+    unsigned i = hand->child;
+    for (int k = 0; i != 0xFFFF && k < 300; ++k) { Node* n = At(i); if (!n) break; if ((n->flags & 0x14) == 0x10) return n; i = n->sibling; }
+    return nullptr;
+}
+void UpdateWeapon() {
+    Arm &l = g_arm[0], &r = g_arm[1]; bool left = false;
+    Node* w = r.found ? HandWeapon(r.n[H]) : nullptr;
+    if (!w && l.found && r.found && !l.alt) { w = HandWeapon(l.n[H]); left = w != nullptr; }
+    static V3 dirW;                                                            // cano no espaco do no da arma (rigido)
+    if (w != g_w.n) {
+        UndoExtra(g_held); g_w = {}; g_w.n = w; g_w.left = left; g_weapon = w ? w->id : -1; g_w.fwd = r.fwd; g_w.up = r.up; g_w.since = GetTickCount64();
+        if (!w) { static int k = 0; if (k++ < 60) Log("Bracos: sem arma na mao"); return; }
+        static const int mark[][2] = {{83, 84}, {87, 88}, {85, 86}, {103, 102}, {371, 372}, {89, 90}};   // BarrelStart, BarrelTarget
+        for (auto& m : mark) {
+            Node *s = Find(w, m[0]), *t = Find(w, m[1]); if (!s || !t || Len(Pos(t) - Pos(s)) < 300) continue;
+            dirW = Mul(Unit(Pos(t) - Pos(s), {1, 0, 0}), T(Rot(w))); g_w.marks = true; break;
+        }
+        g_held = {w->id, w, false}; g_held.anim = w->l;
+    }
+    if (!w || g_w.settled) return;
+    const Pose hr = AnimHand(r);
+    if (left) { const Pose hl = AnimHand(l); const Local& x = g_held.anim; const M3 R = Mul(FromQ(x.q), hl.r); const V3 p = hl.p + Mul(x.t, hl.r);
+        g_w.rel = {Mul(R, T(hr.r)), Mul(p - hr.p, T(hr.r))}; }
+    else g_w.rel = {FromQ(w->l.q), w->l.t};
+    if (g_w.marks) { g_w.fwd = Mul(dirW, g_w.rel.r); g_w.up = Perp(Mul(V3{1, 0, 0}, T(hr.r)), g_w.fwd, Perp(r.up, g_w.fwd, {0, 0, 1})); }   // X do ID 4 = cima
+    const ULONGLONG now = GetTickCount64();
+    if (Len(hr.r.r[0] - g_w.refF) > 0.04f || Len(hr.p - g_w.refP) > 1.5f) { g_w.refF = hr.r.r[0]; g_w.refP = hr.p; g_w.since = now; }
+    else if (now - g_w.since >= 300) {
+        g_w.settled = true; static int k = 0;
+        if (k++ < 60) Log("Bracos: arma no ID %d%s | na mao: cano(%.2f %.2f %.2f) cima(%.2f %.2f %.2f) no(%.1f %.1f %.1f)%s", w->id, left ? " (da mao esquerda, levada para a direita)" : "", g_w.fwd.x, g_w.fwd.y, g_w.fwd.z,
+            g_w.up.x, g_w.up.y, g_w.up.z, g_w.rel.p.x, g_w.rel.p.y, g_w.rel.p.z, g_w.marks ? "" : " sem marcadores: usa os dedos");
+    }
+}
 V3 Xr(const Frame& f, V3 v) {                                                  // mesma conta de XrToGame (cocvr.cpp)
     float c = std::cos(-f.refYaw), s = std::sin(-f.refYaw), x = v.x * c + v.z * s, z = -v.x * s + v.z * c;
     const V3 r{f.right[0], f.right[1], f.right[2]}, fw{f.fwd[0], f.fwd[1], f.fwd[2]}, u{f.up[0], f.up[1], f.up[2]};
     return r * x + fw * -z + u * v.y;
 }
 V3 XrPos(const Frame& f, const float p[3]) { return V3{f.pos[0], f.pos[1], f.pos[2]} + Xr(f, {p[0] - f.refPos[0], p[1] - f.refPos[1], p[2] - f.refPos[2]}) * f.scale; }
+
+// Ajuste da arma na mao (frente, direita, cima da arma; u do modelo), por ID do no: [ArmsGrip] W<id>. A lightninggun (252) e segura por
+// baixo na animacao, com o corpo 32 u acima da palma; o padrao dela foi posto pelo usuario no headset.
+struct Offset { int id; V3 o; } g_offs[] = {{48, {}}, {49, {}}, {50, {}}, {51, {}}, {53, {}}, {56, {}}, {69, {}}, {353, {}}, {252, {-6.1f, 0.6f, -18.4f}}};
+char g_iniPath[MAX_PATH] = ""; int g_adjKey = VK_F7; bool g_adj = false;
+Offset* OffsetOf(int id) { for (Offset& o : g_offs) if (o.id == id) return &o; return nullptr; }
+// Modo de ajuste (F7): com o grip esquerdo apertado a arma acompanha a mao esquerda (so posicao); ao soltar, grava no ini.
+void AdjustWeapon(const Frame& f, Offset& o, V3 right) {
+    static bool down = false, grab = false; static V3 p0, o0; static Node* who = nullptr;
+    const bool k = g_adjKey && (GetAsyncKeyState(g_adjKey) & 0x8000); if (k && !down) { g_adj = !g_adj; Log("Bracos: ajuste da arma na mao %s", g_adj ? "LIGADO (segure o grip esquerdo e mova)" : "desligado"); } down = k;
+    const vr::HandPose& l = f.st.hand[0]; const Arm& r = g_arm[1];
+    const bool g = g_adj && l.valid && l.squeeze > (grab ? 0.4f : 0.6f) && (!grab || who == g_w.n);
+    if (g) {
+        const M3 Rr = Rot(r.n[H]); V3 p = Mul(XrPos(f, l.p) - Pos(r.n[H]), T(Rr)) * (1 / RowLen(r.n[H])); p = {Dot(p, g_w.fwd), Dot(p, right), Dot(p, g_w.up)};
+        if (!grab) { p0 = p; o0 = o.o; who = g_w.n; } o.o = o0 + (p - p0);
+    } else if (grab && who == g_w.n) {
+        char key[16], v[64]; snprintf(key, sizeof key, "W%d", o.id); snprintf(v, sizeof v, "%.1f,%.1f,%.1f", o.o.x, o.o.y, o.o.z);
+        const BOOL ok = g_iniPath[0] && WritePrivateProfileStringA("ArmsGrip", key, v, g_iniPath); Log("Bracos: ajuste %s=%s %s", key, v, ok ? "gravado no ini" : "NAO gravado");
+    }
+    grab = g;
+}
+// Depois das duas maos no lugar: aplica o ajuste e, se a arma e filha da mao esquerda, poe-na onde a direita esta.
+void PlaceWeapon(const Frame& f) {
+    const Arm &l = g_arm[0], &r = g_arm[1]; if (!g_w.n) return;
+    if (!l.found || !r.applied) { UndoExtra(g_held); return; }
+    Offset* o = OffsetOf(g_weapon); V3 off{};
+    if (o) { const V3 right = Cross(g_w.fwd, g_w.up); AdjustWeapon(f, *o, right); off = g_w.fwd * o->o.x + right * o->o.y + g_w.up * o->o.z; }
+    if (!g_w.left) {
+        if (!g_held.applied && Len(off) < 0.01f) return;
+        Local& x = g_held.anim; const Local& n = g_held.n->l;                   // a animacao pode mexer a arma na mao: so o que ela reescreveu muda
+        if (!g_held.applied) x = n; else { if (memcmp(&n.t, &g_held.wrote.t, sizeof n.t)) x.t = n.t; if (memcmp(&n.q, &g_held.wrote.q, sizeof n.q)) x.q = n.q; }
+        PutExtra(g_held, {x.q, x.t + off, x.s}); return;
+    }
+    const M3 Rr = Rot(r.n[H]), Rl = Rot(l.n[H]); const float sr = RowLen(r.n[H]), sl = RowLen(l.n[H]); if (sl < 1e-3f) return;
+    const V3 d = Pos(r.n[H]) + Mul((g_w.rel.p + off) * sr, Rr) - Pos(l.n[H]);
+    PutExtra(g_held, {ToQ(Mul(Mul(g_w.rel.r, Rr), T(Rl))), V3{Dot(d, Rl.r[0]), Dot(d, Rl.r[1]), Dot(d, Rl.r[2])} * (1 / sl), g_held.anim.s * sr / sl});
+}
+
 
 // Tronco: ID 4 (base das claviculas) abaixo/atras da cabeca, virado para o yaw dela. Eixos do ID 2 no mundo (despejos da 7a): X cima, Y frente, Z esquerda.
 bool SolveTorso(const Frame& f) {
@@ -185,6 +254,44 @@ bool SolveTorso(const Frame& f) {
     return true;
 }
 
+// ---------------------------------------------------------------- dedos
+// Poses do proprio jogo (despejos da 7b), mao direita, IDs 28-42 = polegar, indicador, medio, anelar, minimo x 3 juntas:
+// aberta = NoWeapon; fechada = segurando a faca. A esquerda (IDs 9-23) e o espelho: x e y do quaternion trocam de sinal.
+const Q4 kOpen[15] = {
+    {-0.711f, -0.035f, -0.226f, 0.664f}, {0.000f, 0.000f, 0.070f, 0.997f}, {0.000f, 0.000f, 0.000f, 1.000f},
+    {0.005f, -0.034f, -0.069f, 0.997f}, {0.000f, 0.000f, -0.216f, 0.976f}, {0.000f, 0.000f, -0.087f, 0.996f},
+    {0.018f, -0.054f, -0.109f, 0.992f}, {0.000f, 0.000f, -0.233f, 0.972f}, {0.000f, 0.000f, -0.100f, 0.995f},
+    {-0.008f, -0.056f, -0.147f, 0.987f}, {0.000f, 0.000f, -0.100f, 0.995f}, {0.000f, 0.000f, -0.147f, 0.989f},
+    {0.007f, -0.034f, -0.156f, 0.987f}, {0.000f, 0.000f, -0.117f, 0.993f}, {0.000f, 0.000f, -0.195f, 0.980f}};
+const Q4 kFist[15] = {
+    {-0.647f, 0.138f, -0.222f, 0.716f}, {0.000f, 0.000f, 0.183f, 0.983f}, {0.000f, 0.000f, 0.294f, 0.956f},
+    {-0.001f, -0.035f, -0.233f, 0.972f}, {0.000f, 0.000f, -0.693f, 0.721f}, {0.000f, 0.000f, -0.642f, 0.767f},
+    {-0.020f, 0.010f, -0.445f, 0.895f}, {0.000f, 0.000f, -0.680f, 0.733f}, {0.000f, 0.000f, -0.575f, 0.818f},
+    {-0.027f, -0.049f, -0.480f, 0.875f}, {0.000f, 0.000f, -0.571f, 0.821f}, {0.000f, 0.000f, -0.610f, 0.792f},
+    {-0.111f, -0.037f, -0.466f, 0.877f}, {0.000f, 0.000f, -0.692f, 0.722f}, {0.000f, 0.000f, -0.504f, 0.864f}};
+struct Fingers { Extra e[15]; } g_fing[2];
+Q4 Nlerp(Q4 a, Q4 b, float t) {
+    const float s = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w < 0 ? -t : t, u = 1 - t;
+    Q4 q{a.x * u + b.x * s, a.y * u + b.y * s, a.z * u + b.z * s, a.w * u + b.w * s}; const float n = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+    return {q.x / n, q.y / n, q.z / n, q.w / n};
+}
+void UndoFingers(int h) { for (Extra& e : g_fing[h].e) UndoExtra(e); }
+// Gatilho dobra o indicador; grip, os outros. Mao com arma: pose da animacao. Nao propaga: SolveArm faz isso logo depois.
+void SolveFingers(Arm& a, const Frame& f) {
+    const vr::HandPose& hp = f.st.hand[a.hand];
+    if (!g_fingers || a.alt || !hp.valid || (a.hand == 1 && g_w.n)) { UndoFingers(a.hand); return; }
+    for (int i = 0; i < 15; ++i) {
+        Extra& e = g_fing[a.hand].e[i]; e.id = (a.hand ? 28 : 9) + i; if (!FindExtra(e)) continue;
+        if (e.applied) {                                                        // so o giro e nosso; posicao e escala seguem a animacao
+            if (memcmp(&e.n->l.q, &e.wrote.q, sizeof(Q4))) e.anim.q = e.n->l.q;
+            e.anim.t = e.n->l.t; e.anim.s = e.n->l.s;
+        } else e.anim = e.n->l;
+        float v = i / 3 == 1 ? hp.trigger : hp.squeeze; v = v < 0 ? 0 : v > 1 ? 1 : v;
+        Local l = e.anim; l.q = Nlerp(kOpen[i], kFist[i], v); if (!a.hand) { l.q.x = -l.q.x; l.q.y = -l.q.y; }
+        SetLocal(e.n, l); e.wrote = l; e.applied = true;
+    }
+}
+
 void SolveArm(Arm& a, const Frame& f) {
     const vr::HandPose& hp = f.st.hand[a.hand];
     Node* par = At(a.n[C]->parent); if (!hp.valid || !par) { Undo(a); return; }
@@ -193,19 +300,17 @@ void SolveArm(Arm& a, const Frame& f) {
     // mao: posicao da palma (grip), direcao do controle (aim)
     V3 F_ = Xr(f, QRot(hp.aimQ, {0, 0, -1})), U_ = Xr(f, QRot(hp.aimQ, {0, 1, 0}));
     float pc = std::cos(g_pitch), ps = std::sin(g_pitch); V3 df = F_ * pc + U_ * ps, du = U_ * pc - F_ * ps;
-    V3 hfwd = a.hand == 1 ? WeaponFwd(a) : a.fwd, hup = Perp(a.up, hfwd, {0, 0, 1});
+    const bool gun = a.hand == 1 && g_w.n; V3 hfwd = gun ? g_w.fwd : a.fwd, hup = Perp(gun ? g_w.up : a.up, hfwd, {0, 0, 1});
     M3 Bh{{hfwd, hup, Cross(hfwd, hup)}}, Bw{{df, du, Cross(df, du)}}, Rh = Mul(T(Bh), Bw);
     const float ps0 = RowLen(par), cs = a.alt ? g_scale : a.anim[C].s, sc = ps0 * cs;   // escala acumulada abaixo da clavicula
     V3 hand = XrPos(f, hp.p) - Mul(a.fwd * (g_palm * sc), Rh);
     // ombro e alcance
     // clavicula: no lugar dela no tronco, com o giro minimo que leva o osso para fora do corpo; o ombro sai dai
-    const M3 Rp = Rot(par); M3 Ra; { const Q4 q = a.anim[C].q;
-        Ra = {{{1 - 2 * (q.y * q.y + q.z * q.z), 2 * (q.x * q.y - q.z * q.w), 2 * (q.x * q.z + q.y * q.w)}, {2 * (q.x * q.y + q.z * q.w), 1 - 2 * (q.x * q.x + q.z * q.z), 2 * (q.y * q.z - q.x * q.w)},
-               {2 * (q.x * q.z - q.y * q.w), 2 * (q.y * q.z + q.x * q.w), 1 - 2 * (q.x * q.x + q.y * q.y)}}}; Ra = Mul(Ra, Rp); }
+    const M3 Rp = Rot(par); const M3 Ra = Mul(FromQ(a.anim[C].q), Rp);
     M3 Rc; { const float cx = a.anim[U].t.x < 0 ? -1.f : 1.f; Rc.r[0] = out * cx; Rc.r[1] = Perp(Ra.r[1], Rc.r[0], Perp(Ra.r[2], Rc.r[0], up)); Rc.r[2] = Cross(Rc.r[0], Rc.r[1]); }
     const V3 sh0 = a.alt ? g_neck + out * (33 * sc) : Pos(par) + Mul(a.anim[C].t * ps0, Rp) + Mul(a.anim[U].t * sc, Rc);
     V3 sh = sh0;
-    const float l1 = Len(a.anim[F].t) * sc, l2 = Len(a.anim[H].t) * sc; if (l1 < 1 || l2 < 1) { Undo(a); return; }
+    const float l1 = Len(a.anim[F].t) * sc * g_len, l2 = Len(a.anim[H].t) * sc * g_len; if (l1 < 1 || l2 < 1) { Undo(a); return; }
     V3 to = hand - sh; float d = Len(to); V3 dir = Unit(to, bf);
     const float dmax = (l1 + l2) * kStretch, dmin = std::fabs(l1 - l2) + 0.05f * (l1 + l2);
     if (d > dmax) { sh = hand - dir * dmax; d = dmax; } else if (d < dmin) { sh = hand - dir * dmin; d = dmin; }   // a mao nunca sai do controle
@@ -227,8 +332,8 @@ void SolveArm(Arm& a, const Frame& f) {
     n[C] = {ToQ(Mul(Rc, T(Rp))), {Dot(pd, Rp.r[0]), Dot(pd, Rp.r[1]), Dot(pd, Rp.r[2])}, cs};
     if (!a.alt && sh.x == sh0.x && sh.y == sh0.y && sh.z == sh0.z) n[C].t = a.anim[C].t;   // sem ombro deslocado: translacao original exata
     n[U] = {ToQ(Mul(Ru, T(Rc))), a.anim[U].t, a.anim[U].s};
-    n[F] = {ToQ(Mul(Rf, T(Ru))), a.anim[F].t * st, a.anim[F].s};
-    n[H] = {ToQ(Mul(Rh, T(Rf))), a.anim[H].t * st, a.anim[H].s};
+    n[F] = {ToQ(Mul(Rf, T(Ru))), a.anim[F].t * (st * g_len), a.anim[F].s};
+    n[H] = {ToQ(Mul(Rh, T(Rf))), a.anim[H].t * (st * g_len), a.anim[H].s};
     for (auto& l : n) if (!(std::fabs(l.q.x) + std::fabs(l.q.y) + std::fabs(l.q.z) + std::fabs(l.q.w) < 4) || !(Len(l.t) < 1e6f)) { Undo(a); return; }   // NaN
     for (int i = 0; i < Bones; ++i) { SetLocal(a.n[i], n[i]); a.wrote[i] = n[i]; }
     a.applied = true; Propagate(a.n[C], nullptr, 1);
@@ -247,7 +352,10 @@ void Solve(const Frame& f) {
     if (!f.st.head.valid) return;
     __try {
         if (!SolveTorso(f)) return;
-        for (Arm& a : g_arm) if (Resolve(a)) { ReadAnim(a); SolveArm(a, f); }
+        for (Arm& a : g_arm) if (Resolve(a)) ReadAnim(a);
+        UpdateWeapon();
+        for (Arm& a : g_arm) if (a.found) { SolveFingers(a, f); SolveArm(a, f); }
+        PlaceWeapon(f);
         // braco extra do jogo: recolhido a um ponto (o bit de esconder nao vale para malha com skinning), a menos que seja a reserva do esquerdo
         if (!(g_arm[0].found && g_arm[0].alt) && FindExtra(g_parked)) { ReadExtra(g_parked); Local l = g_parked.anim; l.s = 0.001f; PutExtra(g_parked, l); }
     }
@@ -268,8 +376,8 @@ void RealMuzzle(void* self) {
     Arm& a = g_arm[1]; if (!g_on || !g_muzzle || !a.applied) return;
     __try {
         Node* s = *(Node**)((BYTE*)self + 0x28); if (!s || !*(void**)((BYTE*)self + 0x30)) return;
-        Node* n = s; for (int i = 0; i < 16 && n && n != a.n[H]; ++i) n = n->parent == 0xFFFF ? nullptr : At(n->parent);
-        if (n == a.n[H]) *(V3*)((BYTE*)self + 0x10) = Pos(s);                   // so a arma do jogador
+        Node* n = s; for (int i = 0; i < 16 && n && n != a.n[H] && n != g_w.n; ++i) n = n->parent == 0xFFFF ? nullptr : At(n->parent);
+        if (n == a.n[H] || (n && n == g_w.n)) *(V3*)((BYTE*)self + 0x10) = Pos(s);                   // so a arma do jogador
     } __except (EXCEPTION_EXECUTE_HANDLER) {}
 }
 void __fastcall H_Barrel(void* self, void* edx) { o_Barrel(self, edx); RealMuzzle(self); armprobe::OnBarrel(self, _ReturnAddress()); }
@@ -281,16 +389,21 @@ float IniF(const char* ini, const char* k, float def) { char b[32]; GetPrivatePr
 }  // namespace
 
 bool Enabled() { return g_on; }
-void Release() { if (!g_have) return; g_have = false; if (g_on) { __try { for (Arm& a : g_arm) Undo(a); UndoExtra(g_parked); UndoExtra(g_torso); } __except (EXCEPTION_EXECUTE_HANDLER) {} } }
+void Release() { if (!g_have) return; g_have = false; if (g_on) { __try { UndoExtra(g_held); UndoFingers(0); UndoFingers(1); for (Arm& a : g_arm) Undo(a); UndoExtra(g_parked); UndoExtra(g_torso); } __except (EXCEPTION_EXECUTE_HANDLER) {} } }
 void OnFrame(const Frame& f) { if (!g_on) return; g_f = f; g_have = true; g_frameT = GetTickCount64(); Solve(g_f); }
 void BeforeRender() { if (g_have) Solve(g_f); }
 
 void Init(const char* ini, bool codeOk, bool vrOn) {
     g_on = codeOk && vrOn && GetPrivateProfileIntA("Arms", "Enable", 1, ini) != 0;
-    g_down = IniF(ini, "ShoulderDown", 22); g_back = IniF(ini, "ShoulderBack", 6);
+    g_down = IniF(ini, "ShoulderDown", 22); g_back = IniF(ini, "ShoulderBack", 14);
     g_scale = IniF(ini, "ScalePct", 75) / 100; if (!(g_scale > 0.2f && g_scale < 3)) g_scale = 0.75f;
     g_pitch = IniF(ini, "HandPitch", 0) / 57.29578f; g_palm = IniF(ini, "PalmOffset", 8);
+    g_len = IniF(ini, "ArmLengthPct", 88) / 100; if (!(g_len > 0.5f && g_len < 2)) g_len = 0.88f;
     g_muzzle = (int)GetPrivateProfileIntA("Arms", "RealMuzzle", 1, ini);
+    g_fingers = (int)GetPrivateProfileIntA("Arms", "Fingers", 1, ini);
+    strncpy(g_iniPath, ini, sizeof g_iniPath - 1); g_adjKey = (int)GetPrivateProfileIntA("Arms", "AdjustKey", VK_F7, ini);
+    for (Offset& o : g_offs) { char k[16], v[64]; V3 p; snprintf(k, sizeof k, "W%d", o.id); GetPrivateProfileStringA("ArmsGrip", k, "", v, sizeof v, ini);
+        if (sscanf(v, "%f,%f,%f", &p.x, &p.y, &p.z) == 3 && Len(p) < 200) { o.o = p; Log("Bracos: ajuste %s = %s", k, v); } }
     char h[8]; GetPrivateProfileStringA("Arms", "Hand", "R", h, sizeof h, ini);
     if (g_on && memcmp((void*)0x564c80, kProp, sizeof kProp)) { Log("Bracos: prologo de 0x564c80 NAO confere, desligado"); g_on = false; }
     if (!g_on && !armprobe::Enabled()) { Log("Bracos nos controles: desligado"); return; }
@@ -303,8 +416,8 @@ void Init(const char* ini, bool codeOk, bool vrOn) {
         Log("Bracos: hook %s @0x%x -> %s", s[i].name, s[i].va, r == MH_ERROR_UNSUPPORTED_FUNCTION ? "prologo NAO confere" : MH_StatusToString(r));
         if (r != MH_OK && i == 0) g_on = false;
     }
-    Log("Bracos nos controles (fase 7b): %s | ombro baixo %.0f tras %.0f | escala %.2f | HandPitch %.0f PalmOffset %.0f RealMuzzle %d", g_on ? "LIGADO" : "desligado (so a sonda)",
-        g_down, g_back, g_scale, g_pitch * 57.29578f, g_palm, g_muzzle);
+    Log("Bracos nos controles (fase 7b): %s | ombro baixo %.0f tras %.0f | escala %.2f comprimento %.2f | HandPitch %.0f PalmOffset %.0f RealMuzzle %d Fingers %d", g_on ? "LIGADO" : "desligado (so a sonda)",
+        g_down, g_back, g_scale, g_len, g_pitch * 57.29578f, g_palm, g_muzzle, g_fingers);
     if (g_on && (h[0] == 'L' || h[0] == 'l')) Log("Bracos: Hand=L (arma na mao esquerda) ainda NAO implementado; usando a direita");
 }
 }  // namespace arms

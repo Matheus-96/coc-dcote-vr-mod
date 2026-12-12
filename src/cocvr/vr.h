@@ -9,7 +9,8 @@ struct HeadPose { float q[4]; float p[3]; bool valid; };   // q = x,y,z,w
 // Pose de um olho (LOCAL) e seu campo de visao (rad: esquerda, direita, cima, baixo; esquerda/baixo negativos).
 struct EyeView { float q[4]; float p[3]; float fov[4]; };
 // Controle (LOCAL): p = centro da palma (grip), aimQ = direcao apontada (aim: -Z frente, +Y cima).
-struct HandPose { float p[3], aimQ[4]; bool valid; };
+// trigger/squeeze: gatilho e grip analogicos (0..1).
+struct HandPose { float p[3], aimQ[4]; bool valid; float trigger, squeeze; };
 // Amostra da cabeca, olhos e maos no mesmo instante (previsto para o proximo display). eye[0] = esquerdo.
 struct Stereo { HeadPose head; EyeView eye[2]; bool eyesValid; HandPose hand[2]; };   // hand[0] = esquerda
 

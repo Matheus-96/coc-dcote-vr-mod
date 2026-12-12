@@ -7,8 +7,6 @@ static vr::Stereo g_s;
 namespace vr { bool GetStereo(Stereo* o) { *o = g_s; return true; } }
 namespace armprobe { bool Enabled() { return false; } void OnArmsUpdate(void*) {} void OnBarrel(void*, void*) {} }
 using namespace arms;
-static M3 FromQ(Q4 q) { return {{{1 - 2 * (q.y * q.y + q.z * q.z), 2 * (q.x * q.y - q.z * q.w), 2 * (q.x * q.z + q.y * q.w)}, {2 * (q.x * q.y + q.z * q.w), 1 - 2 * (q.x * q.x + q.z * q.z), 2 * (q.y * q.z - q.x * q.w)},
-    {2 * (q.x * q.z - q.y * q.w), 2 * (q.y * q.z + q.x * q.w), 1 - 2 * (q.x * q.x + q.y * q.y)}}}; }
 static void __fastcall Prop(Node* n, void*, int f) {          // 0x564c80: mundo = local x pai, recursivo
     Node* p = At(n->parent); M3 r = FromQ(n->l.q); float s = n->l.s; V3 t = n->l.t;
     for (auto& v : r.r) v = v * s;
@@ -24,6 +22,9 @@ static int Add(int par, int id, Q4 q, V3 t, WORD fl = 9) {
     float k = 1 / std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w); n->l = {{q.x * k, q.y * k, q.z * k, q.w * k}, t, 1};
     if (par >= 0) { n->sibling = At(par)->child; At(par)->child = (WORD)g_n; } return g_n++;
 }
+static const V3 kT[15] = {{5.6f, 3.3f, 6.1f}, {5.7f, 0.0f, 0.0f}, {3.6f, 0.0f, 0.0f}, {15.5f, -0.3f, 5.6f}, {4.2f, 0.0f, 0.0f}, {4.1f, 0.0f, 0.0f}, {15.2f, -1.4f, 1.8f}, {5.7f, 0.0f, 0.0f}, {4.5f, 0.0f, 0.0f}, {15.2f, -1.0f, -2.2f}, {4.0f, 0.0f, 0.0f}, {4.4f, 0.0f, 0.0f}, {13.7f, 0.4f, -5.7f}, {3.4f, 0.0f, 0.0f}, {3.3f, 0.0f, 0.0f}};
+static void AddFingers(int hand, int first, float m) { for (int d = 0; d < 5; ++d) for (int j = 0, p = hand; j < 3; ++j) { int i = d * 3 + j; Q4 q = kOpen[i]; q.x *= m; q.y *= m; p = Add(p, first + i, q, {kT[i].x, kT[i].y, kT[i].z * m}); } }
+static float QErr(Q4 a, Q4 b) { return 1 - fabsf(a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w); }
 int main() {
     // o exe fica em 0x400000 e g_area cobre 0x564c80 e 0x8a6768
     if ((DWORD)g_area > 0x560000 || (DWORD)g_area + sizeof g_area < 0x8b0000) { printf("area em %p nao cobre os enderecos\n", g_area); return 2; }
@@ -31,12 +32,14 @@ int main() {
     static BYTE reg[4 + 200 * 0x6d]; *(BYTE**)0x8a6768 = reg; BYTE* j = (BYTE*)0x564c80; j[0] = 0xe9; *(int*)(j + 1) = (int)((BYTE*)Prop - (j + 5));
     int root = Add(-1, 1, {0.006f, -0.048f, 0.737f, 0.675f}, {1000, 2000, 140}, 5), n2 = Add(root, 2, {.5f, .5f, .5f, .5f}, {0, 0, 0}), n4 = Add(Add(n2, 3, {0, 0, 0, 1}, {8.8f, 0, 0}), 4, {0, 0, 0, 1}, {3.9f, 0, 0});
     int c1 = Add(n4, 24, {.462f, 0, -.887f, 0}, {0, 0, -2.4f}), u1 = Add(c1, 25, {-.147f, .428f, .262f, .852f}, {30.7f, 0, 0}), f1 = Add(u1, 26, {0, 0, .432f, .902f}, {56.2f, 0, 0}), h1 = Add(f1, 27, {-.637f, .058f, -.225f, .735f}, {39.7f, 0, 0});
-    Add(h1, 40, {0, 0, 0, 1}, {13.7f, .4f, -5.7f}); Add(h1, 31, {0, 0, 0, 1}, {15.2f, -1.4f, 5});
+    AddFingers(h1, 28, 1);
     int w = Add(h1, 50, {-.769f, -.025f, -.018f, .639f}, {21.7f, 3.8f, 7.8f}, 0x11), bs = Add(w, 83, {0, -.707f, 0, .707f}, {10.2f, 9.9f, 1.1f}), bt = Add(w, 84, {0, -.707f, 0, .707f}, {2111.2f, 23.2f, -3.4f});
     int c0 = Add(n4, 5, {-.462f, 0, -.887f, 0}, {0, 0, 2.4f}), u0 = Add(c0, 6, {.147f, -.428f, .262f, .852f}, {30.7f, 0, 0}), f0 = Add(u0, 7, {0, 0, .432f, .902f}, {56.2f, 0, 0}), h0 = Add(f0, 8, {.637f, -.058f, -.225f, .735f}, {39.7f, 0, 0});
-    Add(h0, 21, {0, 0, 0, 1}, {13.7f, .4f, 5.7f}); Add(h0, 12, {0, 0, 0, 1}, {15.2f, -1.4f, -5});
+    AddFingers(h0, 9, -1);
+    int rf = Add(h0, 53, {.066f, .817f, .572f, .027f}, {151.8f, -3.6f, -19.6f}, 0x15), rs = Add(rf, 89, {0, 0, 0, 1}, {140, 9, 3}), re = Add(rf, 90, {0, 0, 0, 1}, {-1750, 60, -90});
     int pk = Add(root, 313, {.945f, -.031f, .095f, .312f}, {-28.6f, -3.6f, .1f}), pe = Add(pk, 314, {.443f, .05f, -.04f, .894f}, {-12.6f, 0, 0}); pe = Add(Add(pe, 315, {0, 0, .143f, .99f}, {-54.2f, 0, 0}), 316, {.587f, .011f, -.008f, .809f}, {-55, 0, 0});
     Prop(At(root), nullptr, 1); static Node before[200]; memcpy(before, At(0), g_n * sizeof(Node)); int moved = 0;
+    OffsetOf(50)->o = {5, -3, -15}; OffsetOf(53)->o = {-4, 2, 8};
     g_on = true; g_root = At(root); int bad = 0; float worstP = 0, worstA = 0, worstS = 0; srand(1);
     auto rnd = [](float a, float b) { return a + (b - a) * rand() / RAND_MAX; };
     for (int it = 0; it < 20000; ++it) {
@@ -44,15 +47,28 @@ int main() {
         f.st.head = {{0, 0, 0, 1}, {0, 0, 0}, true};
         // maos a ate 70 cm da cabeca, no lado certo e a frente; controles com rotacao qualquer moderada
         for (int h = 0; h < 2; ++h) { auto& p = f.st.hand[h]; p.p[0] = rnd(-.6f, .6f); p.p[1] = rnd(-.7f, .3f); p.p[2] = rnd(-.8f, .3f); Q4 q{rnd(-.6f, .6f), rnd(-.6f, .6f), rnd(-.6f, .6f), 1}; float k = 1 / std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + 1); p.aimQ[0] = q.x * k; p.aimQ[1] = q.y * k; p.aimQ[2] = q.z * k; p.aimQ[3] = k; p.valid = true; }
+        for (int h = 0; h < 2; ++h) { f.st.hand[h].trigger = it % 2 ? 1.f : 0.f; f.st.hand[h].squeeze = it % 5 == 0 ? 1.f : 0.f; }
+        At(w)->flags = it % 7 < 3 ? 0x15 : 0x11; const bool rifle = it % 7 == 1, armed = it % 7 >= 3 || rifle; At(rf)->flags = rifle ? 0x11 : 0x15;
         g_hookT = GetTickCount64(); OnFrame(f);
+        for (int i = 0; i < 15; ++i) {
+            const bool shut = i / 3 == 1 ? it % 2 : it % 5 == 0; Q4 r = shut ? kFist[i] : kOpen[i], l{-r.x, -r.y, r.z, r.w};
+            if (QErr(Find(At(h0), 9 + i)->l.q, l) > 1e-3f || QErr(Find(At(h1), 28 + i)->l.q, armed ? kOpen[i] : r) > 1e-3f) ++bad;
+        }
         V3 neck = XrPos(f, f.st.head.p) - V3{0, 0, g_down} - g_bf * g_back; if (Len(Pos(At(n4)) - neck) > .05f || Len(Pos(At(pe)) - Pos(At(pk))) > 1) ++bad;
         for (int h = 0; h < 2; ++h) {
             Arm& a = g_arm[h]; if (!a.applied) { ++bad; continue; }
             V3 ax = Xr(f, QRot(f.st.hand[h].aimQ, {0, 0, -1})), uu = Xr(f, QRot(f.st.hand[h].aimQ, {0, 1, 0}));
             V3 palm = Pos(a.n[H]) + Mul(a.fwd * (g_palm * g_scale), Rot(a.n[H])); worstP = fmaxf(worstP, Len(palm - XrPos(f, f.st.hand[h].p)));
-            V3 dir = h ? Unit(Pos(At(bt)) - Pos(At(bs)), {}) : Mul(a.fwd, Rot(a.n[H])); worstA = fmaxf(worstA, acosf(fminf(1, Dot(dir, ax))) * 57.3f);
-            if (Dot(Mul(a.up, Rot(a.n[H])), uu) < 0.9f) ++bad;
-            float l1 = Len(Pos(a.n[F]) - Pos(a.n[U])) / g_scale; worstS = fmaxf(worstS, l1 / 56.2f);
+            V3 dir = h && armed ? Unit(Pos(At(rifle ? re : bt)) - Pos(At(rifle ? rs : bs)), {}) : Mul(a.fwd, Rot(a.n[H])); worstA = fmaxf(worstA, acosf(fminf(1, Dot(dir, ax))) * 57.3f);
+            // cima: sem arma, o dos dedos; com arma, o do tronco na pose original (before), perpendicular ao cano
+            V3 u0 = a.up; if (h && armed) u0 = Perp(Mul(Rot(&before[n2]).r[0], T(Rot(&before[h1]))), Mul(dir, T(Rot(a.n[H]))), {});
+            if (Dot(Mul(u0, Rot(a.n[H])), uu) < 0.98f) ++bad;
+            if (h && armed) {   // relacao mao direita -> rifle igual a da pose original, na escala
+                V3 x = Mul(Pos(At(rifle ? rs : bs)) - Pos(a.n[H]), T(Rot(a.n[H]))) * (1 / g_scale), y = Mul(Pos(&before[rifle ? rs : bs]) - Pos(&before[h1]), T(Rot(&before[h1])));
+                const V3 fw = Mul(dir, T(Rot(a.n[H]))), o = rifle ? V3{-4, 2, 8} : V3{5, -3, -15}; y = y + fw * o.x + Cross(fw, u0) * o.y + u0 * o.z;
+                if (Len(x - y) > 0.1f) ++bad;
+            }
+            float l1 = Len(Pos(a.n[F]) - Pos(a.n[U])) / g_scale; worstS = fmaxf(worstS, l1 / 56.2f / g_len);
             V3 fa = Mul(Unit(Pos(a.n[H]) - Pos(a.n[F]), {}), T(Rot(a.n[U]))); if (fa.y > 0.01f || fabsf(fa.z) > 0.01f) ++bad;   // dobra so em Z, no sentido do jogo
             V3 cl = Unit(Pos(a.n[U]) - Pos(a.n[C]), {}); if (fabsf(cl.z) > .01f || Dot(cl, Cross(g_bf, {0, 0, 1})) * a.side < .99f) ++bad;
             if (memcmp(&a.n[C]->l.t, &before[h ? c1 : c0].l.t, sizeof(V3))) ++moved;       // so quando a mao passa do alcance

@@ -27,7 +27,7 @@ Visão geral do que foi feito e do que vem. Critérios de aceite detalhados de c
 **Fase 5b — painel curvo.** Cutscenes que tomam a câmera (contador `0x7aadf4`) e menus com cursor (pausa/inventário) vão para a tela de cinema curva (cilindro OpenXR), com projeção original do jogo; abrir o painel não muda a frente do jogo. Testada pelo usuário ("deu certo") e confirmada no log.
 
 ## Em andamento (autorizada em 2026-12-12, antes da fase 6)
-**Fase 7b — braços nos controles com IK.** 1ª parte **testada no headset em 2026-12-12 ("funcionou perfeitamente", só o tamanho foi ajustado)**: os dois braços, mira pelo controle direito. Faltam: `Hand=L` (padrão decidido, canhoto), dedos pelo grip/gatilho, chave para soltar a mão nas animações. Detalhes em `07-diario.md`.
+**Fase 7b — braços nos controles com IK.** 1ª parte **testada no headset em 2026-12-12 ("funcionou perfeitamente", só o tamanho foi ajustado)**: os dois braços, mira pelo controle direito. Faltam: `Hand=L` (padrão decidido, canhoto), chave para soltar a mão nas animações. Dedos pelo grip/gatilho, todas as 8 armas e o ajuste da arma na mão (F7) **testados no headset ("ficou perfeito")**. Detalhes em `07-diario.md`.
 
 ## Próxima (aguarda autorização)
 Candidata: **cursor dos menus apontado pelo controle** (raio da pose `aim` contra o painel; precisa das globais de posição do cursor). Depois: fase 6 (marco do capítulo 1).

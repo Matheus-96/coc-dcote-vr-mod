@@ -397,3 +397,23 @@ Pedido do usuário: levar a mão até a porta para executar a ação. Decisões 
 **Usuário**: braços pequenos, "frágeis e delicados"; "o resto funcionou perfeitamente". **Log** (~3 min): braço esquerdo = IDs 5–8 (a reserva 313–316 não foi usada), torção natural ±90/101°, erro da mão 0,00 u e até 0,04° nas amostras conferidas; faca (69), coltsemi (51) e espingarda (48) reconhecidas; 35 registros de origem do tiro, todos com origem − cano = 0; sem exceções.
 **Mudança**: `ScalePct` 60 → **75** (padrão e ini do jogo), a confirmar no headset.
 **Falta na 7b**: `Hand=L`, dedos pelo grip/gatilho, chave para soltar a mão nas animações.
+
+## 2026-12-12 — Fase 7b, 2ª parte: dedos pelo grip/gatilho (NÃO testada com headset)
+Os despejos do teste da 1ª parte deram as duas poses, feitas pelo próprio jogo: aberta (`NoWeapon`) e punho (segurando a faca). A mão esquerda é o espelho exato da direita (x e y do quaternion trocam de sinal). Dedos: polegar 28–30, indicador 31–33, médio 34–36, anelar 37–39, mínimo 40–42; esquerda = −19.
+**Implementado**: `vr.cpp` lê gatilho e grip analógicos; `arms.cpp` interpola aberta → punho (gatilho = indicador; grip = os outros, polegar incluído). Mão direita com arma: pose da animação. `[Arms] Fingers=0` desliga. `armtest` cobre os dedos (passou).
+**Teste no headset**: fechar/abrir cada mão sem arma; só o indicador no gatilho; sacar e guardar a arma (a mão direita deve pegar e soltar a pose dela); mão esquerda com a arma na direita; tamanho com `ScalePct=75`.
+
+## 2026-12-12 — Fase 7b: 2º teste no headset e correções (correções NÃO testadas)
+**Usuário**: a "espingarda" (arma 6 para ele; pelo log, o rifle Springfield, ID de arma 7) gruda na mão esquerda; a arma 8 (lightninggun) fica deslocada; ombros mais para trás; cotovelo dobra demais. Dedos e tamanho de 75%: sem reclamação.
+**Causas (log)**: o nó do rifle (ID 53, cano 89/90) é **filho da mão esquerda (ID 8)**, a 152 u do punho; é a única arma assim (tommygun = ID 49, lightninggun = ID 252, ambas na direita). Na lightninggun o cano passa 32 u para o lado da palma (a mão segura uma alça por cima): usar os nós dos dedos como "cima" a girava ≈ 90°.
+**Correções**: "cima" da arma = cima do tronco na pose animada, no espaço da mão (na coltsemi e na espingarda dá o mesmo que os dedos); rifle recolocado na mão direita com a relação mão direita → arma da animação; os dois medidos ao vivo até a animação parar por 0,3 s e depois fixos. `ShoulderBack` 6 → 14; novo `ArmLengthPct=88` (encurta braço/antebraço sem mudar grossura nem mão). `armtest` cobre rifle na esquerda e "cima" (passou).
+**Teste**: armas 6, 7 e 8; pistola e espingarda continuam certas?; recarga/ferrolho do rifle (a mão esquerda livre não acompanha); cotovelos e ombros.
+**Log**: `arma no ID 53 (da mao esquerda, levada para a direita)`, `arma no ID 252 | na mao: cano(...) cima(...)`.
+
+## 2026-12-12 — Fase 7b: 3º teste no headset; posição da lightninggun e modo de ajuste (NÃO testado)
+**Usuário**: quase tudo certo (rifle, ombros e cotovelo sem reclamação); a arma 8 continua deslocada, agora para cima. **Log**: "cima" medido = −Y da mão (palma para cima): na animação a mão segura a arma por baixo e o corpo dela passa 32 u acima da palma (≈ 24 cm na escala 75%), centrado de lado. A malha da arma está num `.xbd` de fase, não extraída.
+**Implementado**: ajuste de posição por arma em `[ArmsGrip] W<ID>=frente,direita,cima`; `W252=0,0,-15` é chute inicial. Modo de ajuste no headset: F7 liga, grip esquerdo agarra e move a arma (só posição), soltar grava no ini. `armtest` cobre o deslocamento nas duas situações (passou); o agarrar/gravar não tem teste automático.
+
+## 2026-12-12 — Fase 7b: 4º teste no headset, posição das armas aprovada
+**Usuário**: "ficou perfeito". O ajuste com F7 + grip esquerdo funcionou e gravou no ini; valor final da lightninggun `W252=-6.1,0.6,-18.4`, agora padrão no código e no ini. Passou pelas 8 armas, sem exceções do IK.
+**Falta na 7b**: `Hand=L` (a decidir se ainda é desejado) e chave para soltar a mão durante recarga/troca.

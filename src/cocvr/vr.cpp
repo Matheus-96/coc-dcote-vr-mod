@@ -84,7 +84,8 @@ void PlaceQuad(XrTime t, bool setRef) {
 
 // ---- fase 5: acoes OpenXR (controles Touch)
 XrActionSet g_aset = XR_NULL_HANDLE; XrAction g_aMove = XR_NULL_HANDLE, g_aTurn = XR_NULL_HANDLE, g_aBtn[BtnCount] = {};
-XrAction g_aPose[2][2] = {}; XrSpace g_sPose[2][2] = {};      // [mao][0 = grip, 1 = aim] (fase 7b)
+XrAction g_aPose[2][2] = {}; XrAction g_aVal[2][2] = {};   // g_aVal: [mao][0 = gatilho, 1 = grip]
+XrSpace g_sPose[2][2] = {};      // [mao][0 = grip, 1 = aim] (fase 7b)
 bool g_actionsOk = false; std::mutex g_padMtx; Pad g_pad{};
 XrPath P(const char* s) { XrPath p = XR_NULL_PATH; xrStringToPath(g_inst, s, &p); return p; }
 bool MakeAction(const char* name, const char* loc, XrActionType t, XrAction* out) {
@@ -106,6 +107,9 @@ bool InitActions() {
     static const char* pn[2][2] = {{"grip_left", "aim_left"}, {"grip_right", "aim_right"}};
     static const char* pp[2][2] = {{"/user/hand/left/input/grip/pose", "/user/hand/left/input/aim/pose"}, {"/user/hand/right/input/grip/pose", "/user/hand/right/input/aim/pose"}};
     for (int h = 0; h < 2; ++h) for (int k = 0; k < 2; ++k) { if (!MakeAction(pn[h][k], pn[h][k], XR_ACTION_TYPE_POSE_INPUT, &g_aPose[h][k])) return false; b.push_back({g_aPose[h][k], P(pp[h][k])}); }
+    static const char* vn[2][2] = {{"trigger_left", "squeeze_left"}, {"trigger_right", "squeeze_right"}};
+    static const char* vp[2][2] = {{"/user/hand/left/input/trigger/value", "/user/hand/left/input/squeeze/value"}, {"/user/hand/right/input/trigger/value", "/user/hand/right/input/squeeze/value"}};
+    for (int h = 0; h < 2; ++h) for (int k = 0; k < 2; ++k) { if (!MakeAction(vn[h][k], vn[h][k], XR_ACTION_TYPE_FLOAT_INPUT, &g_aVal[h][k])) return false; b.push_back({g_aVal[h][k], P(vp[h][k])}); }
     XrInteractionProfileSuggestedBinding sb{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
     sb.interactionProfile = P("/interaction_profiles/oculus/touch_controller"); sb.countSuggestedBindings = (uint32_t)b.size(); sb.suggestedBindings = b.data();
     if (!Ok(xrSuggestInteractionProfileBindings(g_inst, &sb), "xrSuggestInteractionProfileBindings (touch)")) return false;
@@ -148,6 +152,10 @@ void LocateHands(XrTime t, Stereo& st) {
     static int last[2] = {-1, -1}; static int logs = 0;
     for (int h = 0; h < 2; ++h) {
         HandPose& o = st.hand[h]; o.valid = false;
+        for (int k = 0; k < 2 && g_actionsOk; ++k) {
+            XrActionStateGetInfo gi{XR_TYPE_ACTION_STATE_GET_INFO}; gi.action = g_aVal[h][k]; XrActionStateFloat v{XR_TYPE_ACTION_STATE_FLOAT};
+            (k ? o.squeeze : o.trigger) = XR_SUCCEEDED(xrGetActionStateFloat(g_sess, &gi, &v)) && v.isActive ? v.currentState : 0.0f;
+        }
         XrSpaceLocation g{XR_TYPE_SPACE_LOCATION}, a{XR_TYPE_SPACE_LOCATION};
         const XrSpaceLocationFlags need = XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
         if (g_actionsOk && g_sPose[h][0] && g_sPose[h][1] && XR_SUCCEEDED(xrLocateSpace(g_sPose[h][0], g_local, t, &g)) && XR_SUCCEEDED(xrLocateSpace(g_sPose[h][1], g_local, t, &a)) &&
