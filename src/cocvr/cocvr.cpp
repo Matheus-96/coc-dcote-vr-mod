@@ -207,6 +207,24 @@ static void BobFilter(float pos[3]) {
     if (g_bobMs > 0) pos[2] = zf;
 }
 
+// Altura dos olhos: PgUp/PgDn somam/subtraem cm ao Z dos olhos (e das maos/bracos, que partem do mesmo eyePos). Passo 1 cm; segurando, repete a 10 cm/s
+// depois de 300 ms. Grava [VR] EyeOffsetCm no ini ao soltar. Nao zera ao recentrar.
+static float g_eyeOffCm = 0;           // [VR] EyeOffsetCm, limitado a +-60
+static void AdjustHeight() {
+    static bool dn[2] = {}, dirty = false; static LARGE_INTEGER t0[2], last, fq; static float acc = 0;
+    LARGE_INTEGER t; QueryPerformanceCounter(&t); if (!fq.QuadPart) { QueryPerformanceFrequency(&fq); last = t; }
+    const double dt = std::fmin(0.1, (double)(t.QuadPart - last.QuadPart) / fq.QuadPart); last = t;
+    const int keys[2] = {VK_PRIOR, VK_NEXT}; bool any = false;
+    for (int i = 0; i < 2; ++i) {
+        const bool k = (GetAsyncKeyState(keys[i]) & 0x8000) != 0; const float sgn = i ? -1.0f : 1.0f; float step = 0;
+        if (k && !dn[i]) { t0[i] = t; acc = 0; step = sgn; }
+        else if (k && (double)(t.QuadPart - t0[i].QuadPart) / fq.QuadPart > 0.3) { acc += (float)(dt * 10); if (acc >= 1) { step = sgn * std::floor(acc); acc -= std::floor(acc); } }
+        dn[i] = k; any |= k;
+        if (step != 0) { const float v = std::fmax(-60.0f, std::fmin(60.0f, g_eyeOffCm + step)); if (v != g_eyeOffCm) { g_eyeOffCm = v; dirty = true; Log("Altura dos olhos: %+.0f cm", g_eyeOffCm); } }
+    }
+    if (dirty && !any) { dirty = false; char b[16]; snprintf(b, sizeof b, "%d", (int)g_eyeOffCm); const BOOL ok = WritePrivateProfileStringA("VR", "EyeOffsetCm", b, g_ini.c_str()); Log("Altura dos olhos: %d cm %s", (int)g_eyeOffCm, ok ? "gravado no ini" : "NAO gravado"); }
+}
+
 static void Basis(const float* f, const float* u, float B[9]) {   // colunas: f, r=f x u, u'=r x f
     float ff[3] = {f[0], f[1], f[2]}, r[3], uu[3]; Norm(ff); Cross(ff, u, r); if (!Norm(r)) { r[0] = 1; r[1] = r[2] = 0; } Cross(r, ff, uu); Norm(uu);
     for (int i = 0; i < 3; ++i) { B[i * 3 + 0] = ff[i]; B[i * 3 + 1] = r[i]; B[i * 3 + 2] = uu[i]; }
@@ -320,6 +338,7 @@ static void ApplyHead(void* cam, unsigned totalUpdates) {
     // fase 7b: bracos nos controles, no mesmo referencial (e altura filtrada) com que os olhos sao desenhados
     float eyePos[3]; memcpy(eyePos, pos, sizeof pos);
     BobFilter(eyePos);
+    AdjustHeight(); eyePos[2] += g_eyeOffCm * g_worldScale / 100.0f;
     if (doorprobe::Enabled() || handuse::Enabled()) {   // interacao pela mao (7d) e sonda: controles no mundo, mesma conta dos olhos
         float ref[3], hw[2][3] = {}; bool hok[2]; vr::RefPos(ref);
         BodyFrame b{}; b.refYaw = refYaw; memcpy(b.right, right, sizeof right); memcpy(b.fwd, fwd, sizeof fwd); memcpy(b.up, up, sizeof up);
@@ -789,6 +808,7 @@ static void Init(HMODULE self) {
     g_stereoOn = (int)GetPrivateProfileIntA("VR", "Stereo", 1, ini.c_str());
     g_worldScale = (float)GetPrivateProfileIntA("VR", "WorldScale", 100, ini.c_str());
     g_bobMs = (int)GetPrivateProfileIntA("VR", "BobFilterMs", 0, ini.c_str());
+    g_eyeOffCm = std::fmax(-60.0f, std::fmin(60.0f, (float)GetPrivateProfileIntA("VR", "EyeOffsetCm", 0, ini.c_str())));
     g_panelCut = (int)GetPrivateProfileIntA("VR", "PanelCutscenes", 1, ini.c_str());
     g_panelMenu = (int)GetPrivateProfileIntA("VR", "PanelMenus", 1, ini.c_str());
     g_lampCfg = (int)GetPrivateProfileIntA("Light", "Lantern", 1, ini.c_str());

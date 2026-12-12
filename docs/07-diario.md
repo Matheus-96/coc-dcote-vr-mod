@@ -659,3 +659,6 @@ Tinta 100/78/48 (âmbar) + saturação 180 empurravam para o vermelho. Agora 100
 
 ## 2026-12-12 — Fase 8c testada no headset e aprovada
 **Usuário**: "aprovado" (modelo na mão, grip, feixe amarelado e mais fraco). Valores finais no ini: `LampHandTilt=50`, `LampPalmMm=25`, `LampInPass=1`, `LampBiasCm=1`, `LampLenCm=16`, `OffsetCm=9`; feixe `BeamR/G/B=100/93/52`, `BeamGain=75`, `BeamLift=25`, `BeamFloor=1`, `BeamSat=140`. Fase 8 concluída.
+
+## 2026-12-12 — Altura dos olhos ajustável (PgUp/PgDn)
+Pedido do usuário. `AdjustHeight` em `cocvr.cpp`: PgUp/PgDn somam/subtraem 1 cm à altura dos olhos (e de mãos/braços, que partem do mesmo `eyePos`), limite ±60 cm; segurando, repete a 10 cm/s depois de 300 ms; ao soltar grava `[VR] EyeOffsetCm` no ini. Não zera ao recentrar. Compilado; teste no headset por conta do usuário.
