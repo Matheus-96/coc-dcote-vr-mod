@@ -73,6 +73,8 @@ double Now() { LARGE_INTEGER t; QueryPerformanceCounter(&t); return (double)t.Qu
 double g_menuT0 = 0; bool g_menuDown = false, g_menuFired = false; unsigned g_menuPresses = 0, g_escCount = 0;
 // Giro: modo degraus (rearma quando o analogico volta ao centro)
 bool g_snapArmed = true; int g_snapPending = 0;     // contagens pendentes do proximo degrau
+// Analogico direito na vertical: cima/baixo disparam uma acao (padrao pular/agachar) uma vez por movimento; rearma no centro
+Target g_stickUp, g_stickDown; bool g_vertArmed = true; unsigned g_upCount = 0, g_downCount = 0;
 float g_turnRate = 0;                               // graus/s do giro suave neste momento (para a vinheta)
 
 const char* kBtnName[vr::BtnCount] = {"A", "B", "X", "Y", "Menu", "LStick", "RStick", "LTrig", "RTrig", "LGrip", "RGrip"};
@@ -93,8 +95,15 @@ void Tick(const vr::Pad& p) {
     g_menuPresses = p.presses[vr::BtnMenu];
     // giro
     float dz = g_dz / 100.0f; g_turnRate = 0;
+    bool vertical = std::fabs(p.ry) > std::fabs(p.rx);   // analogico mais na vertical: nao gira
     if (g_gameplay && p.focused) {
-        if (g_turnMode == 1) {
+        if (std::fabs(p.ry) < dz && std::fabs(p.rx) < dz) g_vertArmed = true;
+        else if (g_vertArmed && vertical && std::fabs(p.ry) > 0.7f) {
+            g_vertArmed = false; if (p.ry > 0) ++g_upCount; else ++g_downCount;
+            static int l = 0; if (l++ < 40) Log("Controles: analogico direito para %s", p.ry > 0 ? "cima" : "baixo");
+        }
+        if (vertical && std::fabs(p.ry) > dz) {}       // sem giro enquanto o analogico estiver na vertical
+        else if (g_turnMode == 1) {
             if (std::fabs(p.rx) < dz) g_snapArmed = true;
             else if (g_snapArmed && std::fabs(p.rx) > 0.7f) { g_snapArmed = false; g_snapPending += (int)std::lround((p.rx > 0 ? 1 : -1) * g_snapDeg * g_cpd); }
         } else if (std::fabs(p.rx) > dz) {
@@ -113,7 +122,7 @@ void Tick(const vr::Pad& p) {
 // Estado desejado de uma leitura
 struct Want { BYTE keys[256]; bool mbtn[4]; float dx, dy; };
 // Cada caminho de leitura (device x GetDeviceState/GetDeviceData) consome os toques e o tempo por conta propria.
-struct Path { unsigned consumed[vr::BtnCount]; unsigned esc; double lastT; float fx, fy; BYTE sentKeys[256]; bool sentBtn[4]; bool init; };
+struct Path { unsigned consumed[vr::BtnCount]; unsigned esc, up, down; double lastT; float fx, fy; BYTE sentKeys[256]; bool sentBtn[4]; bool init; };
 
 void Apply(Want& w, const Target& tg, bool mouseDev) {
     Target t = tg; Bind b;
@@ -129,6 +138,7 @@ void Compute(Path& ps, bool mouseDev, bool turnHere, Want& w) {
     bool act[vr::BtnCount];
     for (int i = 0; i < vr::BtnCount; ++i) { act[i] = p.focused && (p.btn[i] || p.presses[i] != ps.consumed[i]); ps.consumed[i] = p.presses[i]; }
     bool esc = g_escCount != ps.esc; ps.esc = g_escCount;
+    const unsigned upPrev = ps.up, downPrev = ps.down; ps.up = g_upCount; ps.down = g_downCount;
     if (!p.focused) return;
     float dz = g_dz / 100.0f;
     if (esc && !mouseDev) { w.keys[DIK_ESCAPE] = 0x80; static int l = 0; if (l++ < 30) Log("Controles: Esc injetado [%s]", g_gameplay ? "gameplay" : "menu"); }
@@ -138,6 +148,8 @@ void Compute(Path& ps, bool mouseDev, bool turnHere, Want& w) {
         if (p.lx < -dz) Apply(w, {TBind, 2}, mouseDev);
         if (p.lx > dz) Apply(w, {TBind, 3}, mouseDev);
         for (int i = 0; i < vr::BtnCount; ++i) if (act[i] && i != vr::BtnMenu) Apply(w, g_map[i], mouseDev);
+        if (g_upCount != upPrev) Apply(w, g_stickUp, mouseDev);
+        if (g_downCount != downPrev) Apply(w, g_stickDown, mouseDev);
         if (mouseDev && turnHere) {
             ps.fx += g_turnRate * dt * g_cpd;
             if (g_snapPending) { ps.fx += (float)g_snapPending; g_snapPending = 0; }
@@ -295,7 +307,7 @@ void Init(const char* ini, bool bindTable) {
     g_table = bindTable;
     if (!GetPrivateProfileIntA("Controls", "Enable", 1, ini)) { Log("Controles Touch desligados (Controls/Enable=0)"); return; }
     static const char* keys[vr::BtnCount] = {"A", "B", "X", "Y", "Menu", "LStick", "RStick", "LTrig", "RTrig", "LGrip", "RGrip"};
-    static const char* defs[vr::BtnCount] = {"b4", "b10", "b16", "b17", "", "b24", "b19", "b18", "b14", "b9", "b12"};
+    static const char* defs[vr::BtnCount] = {"b4", "b17", "b16", "b19", "", "b24", "", "b18", "b14", "", "b12"};
     std::string desc;
     for (int i = 0; i < vr::BtnCount; ++i) {
         char b[32]; GetPrivateProfileStringA("Controls", keys[i], defs[i], b, sizeof b, ini);
@@ -307,6 +319,8 @@ void Init(const char* ini, bool bindTable) {
     g_turnSpeed = IniF(ini, "TurnSpeed", 120); g_snapDeg = IniF(ini, "SnapDeg", 30);
     g_cpd = IniF(ini, "TurnCountsPerDeg", 5.0f); g_calibOn = (int)GetPrivateProfileIntA("Controls", "TurnAutoCalib", 1, ini);
     g_cursorSpeed = IniF(ini, "CursorSpeed", 900);
+    { char b[32]; GetPrivateProfileStringA("Controls", "RStickUp", "b10", b, sizeof b, ini); g_stickUp = Parse(b); desc += std::string("RStickUp=") + b + " ";
+      GetPrivateProfileStringA("Controls", "RStickDown", "b9", b, sizeof b, ini); g_stickDown = Parse(b); desc += std::string("RStickDown=") + b + " "; }
     g_vignette = (int)GetPrivateProfileIntA("Controls", "Vignette", 0, ini); g_vigMove = (int)GetPrivateProfileIntA("Controls", "VignetteOnMove", 0, ini);
     void* orig = nullptr;
     bool ok = PatchIat("dinput8.dll", "DirectInput8Create", (void*)H_DI8Create, &orig);
