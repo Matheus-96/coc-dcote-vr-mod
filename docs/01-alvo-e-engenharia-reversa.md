@@ -124,3 +124,46 @@ Dois `IDirectInput8` próprios, um por device: teclado `HfDX8DeviceKeyboard` (`0
 | `0x6ba3e4…` | Nomes `GIMSG_*` em registros de 72 bytes (flags, id, nome[64]); ids de `0x190` (FORWARDS) a `0x1b6` e `0x253` (LOOKSTRAFE) |
 
 Padrões (id: tecla → mensagem): 0 W → FORWARDS; 1 X → BACKWARDS; 2 A / 3 D → STRAFE; 4 S → ACTION (usar); 7 Z → `0x25d`; 9 C → TOGGLECROUCH; 10 Espaço → JUMP; 12/13 mouse 7 aperta/solta → AIMWEAPON/`0x19c`; 14/15 mouse 6 segura/solta → FIREWEAPON/FIRERELEASE; 16 R → RELOAD; 17 I → `0x24a`; 18 H → `0x249`; 19 Backspace → `0x236`; 20 Shift apertou → `0x20e`; 21/22 Q/E → LEANLEFT/RIGHT; 23 F → LOOKSTRAFE; 24 Shift segurando → `0x254`; 25–32 teclas 1–8 → `0x255…0x25c`. Mensagens acima de `0x1b6` sem nome: função **[hipótese]** até ver a tela de controles. Esc não está na tabela (fixo).
+
+## Braços do jogador, nós de cena e tiro (fase 7; análise estática, 2026-12-11)
+Só análise estática (REA/Ghidra). Nada medido em execução; o que falta medir está na fase 7a do `09-roadmap.md`. `[hipótese]` marca o que não foi confirmado no código.
+
+**Fonte de câmera do jogador** (o objeto em `cam+0x120`; o do jogador é `*(0x7ab000+4)`, singleton `0x7ab000` via `0x53a680`): `+0x00` forward, `+0x0c` posição, `+0x30` matriz de mundo, composta em `0x435e60` = base `+0x74` × camadas `+0xb4…+0x274` (animação/balanço de câmera, flags `+0x70` bits 0x20/0x400).
+
+**HfeNode** (nó do grafo de cena: ossos, raiz dos braços, marcadores da arma). Registro empacotado de `0x6d` bytes em `root+4+idx*0x6d` (máx. `0x23f0`; raiz corrente `DAT_008a6768`; registro singleton `0x7ae810`, getter `0x564060`, busca por ID `0x562db0`).
+
+| Offset | Campo |
+|---|---|
+| `+0x00` | u16 flags: `0x1000` local sujo; `0x4` ligado/visível [hipótese]; `0x2` herda o mundo do pai sem multiplicar |
+| `+0x02` / `+0x04` / `+0x06` | u16 pai (`0xFFFF` = nenhum) / primeiro filho / próximo irmão |
+| `+0x08` | u16 ID |
+| `+0x0a` / `+0x1a` / `+0x26` | quaternion local (x,y,z,w) / translação local / escala |
+| `+0x2a` | matriz de mundo 4x4 row-major (translação em `+0x5a`) = local × mundo do pai |
+
+| Função (thiscall, ECX = HfeNode*) | O que faz |
+|---|---|
+| `0x564110(float pos[3])` | grava translação local, marca sujo |
+| `0x564170(float quat[4])` | grava quaternion local, marca sujo |
+| `0x564c80(char force)` | recalcula o mundo e propaga aos filhos (`0x564250`). Prólogo `83 ec 40 53 8b d9 66 8b 03 66 0f b6 4c 24 48 25` |
+| `0x5647d0(char on)` | liga/desliga o bit `0x4` |
+| `0x5641f0()` | devolve o pai |
+
+Matemática: `0x536dd0(out,a,b)` multiplica (cdecl); `0x536cb0` matriz → quaternion; `0x537200` quaternion de eixo+ângulo.
+
+**Classes dos braços**
+
+| Endereço | O quê |
+|---|---|
+| `0x542700` | ctor `CoCPlayerArms` (8 bytes: `+0` ArmIK, `+4` ArmsMain) |
+| `0x542850` | `CoCPlayerArms::Update` (thiscall, sem args): `ArmIK::Update` (`0x53c0d0`) e tail-jmp para `ArmsMain::Update` (`0x544da0`). Chamado por `CoCPlayer::Update` (`0x53a9d0`) quando `(*(0x4b1b80())+0x630) != 0`. Prólogo `56 8b f1 8b 0e e8 76 98 ff ff 8b 4e 04 5e e9 3d`. **Melhor ponto de gancho** para gravar os ossos depois da animação |
+| `0x544bb0` | ctor `CoCPlayerArmsMain` (0x618 bytes, vtable `0x695b38`; base ctor `0x54a430`, vtable `0x696058`). Campos: `+0x0c` máquina de estados, `+0x10` HfeNode* raiz dos braços, `+0x95` bool [hipótese: ativo/visível], `+0xa0/+0xa4` arma atual/anterior, `+0xa8 +0xe8 +0x128 +0x168 +0x1a8` 5 matrizes de deslocamento [hipótese: balanço/tremor/recuo], `+0x394` flag "posicionar raiz" |
+| `0x544820` | Posiciona a raiz dos braços (thiscall). Posição = câmera `+0xc` + offsets na base da câmera (`0x543410`, balanço `0x549890`/`0x545010`); rotação = A8·E8·128·**Mcam(+0x30)**·168·1A8, suavizada opcionalmente (`0x543760`, global `0x7ab6b0`). Variante sem suavização `0x544730`. Prólogo `81 ec a0 00 00 00 56 8b f1 80 be 94 03 00 00 00` |
+| `0x544e20(char)` | Mostra/esconde os braços (bit `0x4`); chamado por `0x524a10(char)` |
+| `0x550940` | Getter do animador dos braços (singleton `0x7ac160`: `+4` mixer, `+0x1e8` nó raiz = nó ID 1 do registro `0x7ae810`). Animações em `Development\ArmAnims\<Arma>\*.anm` (inclui **`NoWeapon`**); os `.anm` indexam ossos por número |
+| `0x53bec0` | ctor `CoCPlayerArmIK` (0x11c bytes, vtable `0x6953d8`). Só para as animações de **alcançar objeto** (`CoCActionNodeReach`: `IkPushButton`, `IkTwistKnob`, `IkPickup`, `IkGrabWheel`, `IkPressBig`, `IkSlideBolt`, `IkCling`). Um braço, dois ossos pela lei dos cossenos (`0x53b9d0`), alcance limitado a [0,25·(L1+L2), L1+L2]; nós da cadeia em `+0x18/+0x20/+0x28` [hipótese: ombro/cotovelo/mão] |
+
+**Desenho**: skinning na GPU (`Skinning_{1..4}bones*`, `HfeTriShapeMovableSkinned`). `0x4729c0` monta a paleta (bindOffset × `*ppMatrices[osso]`, 4x3, constantes do vertex shader a partir de `c9`, até 25 ossos) e desenha. `ppMatrices` apontaria para `node+0x2a` [hipótese forte]. Serve só para diagnóstico, não para escrever.
+
+**Tiro** (`CoCWeaponBallistics`): `+0x28` nó `BarrelStart`, `+0x30` nó `BarrelTarget`. `0x4ea870` (thiscall, arg char): direção = normalize(Target − Start), desvio opcional `0x4ea310`. `0x4ea5d0`: origem = posição de BarrelStart, depois projetada num plano do jogador (`0x441d30`). **A direção vem da arma, não da câmera.** Que o tiro do jogador passe por aqui é [hipótese]; também não se sabe se a arma é filha do osso da mão.
+
+Esqueleto Biped (`Bip01 … Clavicle/UpperArm/Forearm/Hand/Finger*`, marcadores `*WEAPONR/*WEAPONL`) visto nos `.xbd` de personagens (`Resources\Xbox`); o modelo dos braços de gameplay e a lista de ossos dele **não** foram isolados.

@@ -304,3 +304,8 @@ Pedido do usuário. Analógico direito para cima = pular (`RStickUp=b10`), para 
 
 ## 2026-12-11 — Fase 5 concluída
 **Usuário**: cursor aparece no headset; menus com setas/A/B e cursor OK; "usar" sem toque duplo. Fase 5 encerrada (roadmap). Ao fechar, o jogo terminou normalmente desta vez (o travamento na saída segue como pendência intermitente).
+
+## 2026-12-11 — Planejamento da fase 7: braços nos controles com IK (grill)
+Sessão de grill com o usuário: a Q1 ("D sem IK") foi revertida. Decisões na rodada 4 de `04-decisoes.md`, fases 7a/7b em `09-roadmap.md`.
+**RE estático** (detalhes em `01`, seção "Braços do jogador"): os braços são um esqueleto de HfeNode (árvore com quaternion/translação locais e mundo = local × pai), skinning na GPU. O jogo já grava ossos pela API de nó (`0x564170`/`0x564c80`); gancho candidato depois de `CoCPlayerArms::Update` (`0x542850`). O `CoCPlayerArmIK` do jogo só serve às animações de alcançar objetos (um braço, lei dos cossenos). A direção do tiro vem dos marcadores `BarrelStart`/`BarrelTarget` da arma, não da câmera, mas a origem é projetada num plano do jogador. Há animações `NoWeapon`. Nada disso foi medido em execução.
+Próximo passo (com autorização): sonda 7a só de log, numa sessão de teste qualquer (a fase 5 já está concluída).

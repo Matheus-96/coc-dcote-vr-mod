@@ -8,7 +8,7 @@ Tomadas em 2026-12-11 (sessão de grill):
 
 | Tema | Decisão | Consequência |
 |---|---|---|
-| Ambição | Nível **C** primeiro (estéreo + 6DoF). **D** é possibilidade futura, só mãos e armas flutuantes, **sem IK** | Não amarrar mira/arma à cabeça de forma que impeça passá-las para o controle depois. `CoCPlayerArmIK` fica fora do escopo |
+| Ambição | Nível **C** primeiro (estéreo + 6DoF). ~~**D** é possibilidade futura, só mãos e armas flutuantes, **sem IK**~~ **Revertida em 2026-12-11 (rodada 4): D = braços do jogo nos controles com IK** | Não amarrar mira/arma à cabeça de forma que impeça passá-las para o controle depois |
 | Conexão | **Virtual Desktop** | Runtime alvo: VDXR (32-bit pouco testado **[web]**); alternativas: SteamVR pelo próprio VD, ou host 64-bit. O Virtual Desktop Streamer ainda não está instalado no PC |
 | Distribuição | Uso **pessoal** | Sem requisitos de publicação |
 | Patch HD | Construir **em cima dele**; nosso mod é um plugin `.asi` separado | Cuidar da ordem dos hooks de `Present`/`Reset` |
@@ -34,6 +34,29 @@ Rodada 3 (2026-12-11):
 | Stack | C++ MSVC x86, CMake, MinHook, loader OpenXR 32-bit, entregue como plugin `.asi` |
 | Primeiro marco | Capítulo 1 (`01_house`) jogável do início ao fim em estéreo, cabeça + controles Touch; acabamento de HUD/efeitos pode faltar |
 | Testes | Janela espelho do olho esquerdo no monitor + log (pose, FOV, contagem de frames); headset só para julgamento humano (escala, conforto, profundidade) |
+
+Rodada 4 (2026-12-11) — braços nos controles (nível D). Revê a Q1. Fatos de RE em `01-alvo-e-engenharia-reversa.md` (seção "Braços do jogador"):
+
+| Tema | Decisão |
+|---|---|
+| Escopo | Braços do próprio jogo seguem os controles; cotovelo por IK. Mira sai da arma na mão; chave no ini para voltar à mira pela cabeça |
+| Quando | **7a**: sonda só de log (desligada por padrão), pode rodar numa sessão de teste qualquer, antes do marco (a fase 5 já foi concluída). **7b**: implementação só depois do marco da fase 6 |
+| IK | Próprio do mod, dois ossos por braço, gravando pelas funções de nó do jogo (`0x564170`/`0x564c80`) depois de `CoCPlayerArms::Update` (`0x542850`). O `CoCPlayerArmIK` do jogo (só alcance de interação) serve de modelo, não é reaproveitado |
+| Mão × controle | A mão nunca se separa do controle: o braço estica até ~15%; além disso o ombro acompanha |
+| Ombros | Posição a partir do headset (offsets no ini); giro pelo yaw do corpo (`BodyYaw`) |
+| Animações de arma (recarregar, trocar, sacar) | Rodam em volta da mão presa ao controle; chave para soltar durante a animação |
+| Animações de alcance do jogo (`Ik*`) | Ignoradas no visual; a ação continua pelo "usar" |
+| Usar / interagir | Continua pelo olhar da cabeça |
+| Mãos visíveis | **Sempre**, com ou sem arma: conjunto `NoWeapon` + bit de visibilidade. Sem asset externo; se não der, mãos sem arma ficam para depois |
+| Mão da arma | **Esquerda** por padrão, `Hand=L/R` no ini. Canhoto por espelhamento do conjunto braços+arma (reflexão na raiz + culling invertido no desenho deles); se quebrar, arma presa ao osso da mão esquerda |
+| Armas de duas mãos | Direção só da mão da arma; a outra mão segue o próprio controle |
+| Corpo a corpo | Pelo botão (animação do jogo) |
+| Camadas de movimento | Balanço de caminhada e atraso da arma descartados; tremor de sanidade e recuo mantidos, suavizados, fator no ini |
+| Origem do tiro | Posição real do cano (sem a projeção no plano do jogador), se a sonda confirmar que esse é o caminho do tiro |
+| Mirar | Botão de mirar **descartado** (o deslocamento visual também). Bônus de precisão: **pendente**, avaliar no uso (pode nem ser necessário) |
+| Botões | Atirar/recarregar seguem a mão da arma (com `Hand=L`: gatilho esq., X); analógicos inalterados. Grip da mão da arma só fecha os dedos |
+| Dedos | Grip fecha a mão, gatilho dobra o indicador (por valor analógico), se houver ossos de dedo; com arma, pose da animação |
+| `HeadNode` | Deixa de agir sobre os braços no modo mão |
 
 Ambiente: Smart App Control desligado (`VerifiedAndReputablePolicyState` = 0); Defender ativo (pode exigir exclusão de pasta para a DLL do mod).
 
