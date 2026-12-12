@@ -1,7 +1,7 @@
 # coc-vr
 
 Mod VR para **Call of Cthulhu: Dark Corners of the Earth** (2005) no **Meta Quest 2**, via PCVR (Virtual Desktop).
-Estéreo, cabeça controlando a câmera, braços e armas nos controles Touch, interação pela mão, painel para menus e cutscenes, lanterna.
+Estéreo, cabeça controlando a câmera, braços e armas nos controles Touch, interação pela mão, painel para menus e cutscenes, lanterna com sombras.
 
 Projeto pessoal em desenvolvimento, sem vínculo com os detentores do jogo. O repositório não inclui o jogo.
 
@@ -95,6 +95,8 @@ Nos menus, aponte o controle para o painel e aperte o gatilho.
 
 | Tecla | Função |
 |---|---|
+| F2 | Liga/desliga a normal suavizada dos personagens na luz da lanterna (comparar) |
+| F3 | Liga/desliga as sombras da lanterna |
 | F4 | Alterna a luz nova da lanterna |
 | F5 | Vista do buffer de textura (diagnóstico) |
 | F6 | Com `Hand=L`: espelha os braços |
