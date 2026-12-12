@@ -249,3 +249,8 @@ Teste humano: profundidade e escala, água, velocidade de partículas/animaçõe
 ## 2026-12-11 — Fase 4: estéreo confirmado no headset
 **Teste (usuário)**: com `WorldScale=250` a profundidade ficou evidente (exagerada); com 100 "estava bem melhor". O estéreo funciona de ponta a ponta; **`WorldScale=100` (1 u ≈ 1 cm) mantido** (o ini do jogo voltou a 100). Desempenho com estéreo: **60 Present/s** estáveis, ponte 1–4,7 ms/frame.
 **Ainda não avaliado**: água/reflexo, velocidade de partículas/animações, HUD/legendas (espremidos, esperado), nitidez (`Resolution` do `CoCHD.ini`), sessões longas. Diagnóstico F9 (grava os olhos em BMP) fica no código.
+
+## 2026-12-11 — Fase 4: avaliação do usuário e HUD encolhido
+**Teste (usuário)**: estéreo correto; animações ok; nitidez ok; água quase sem reflexo, provavelmente o normal do jogo (usuário); **HUD e legendas tão embaixo que não dá para ler**.
+**RE**: o GUI é um objeto da cena (vtable `0x631524`, render `0x45cfc0`); `0x4dfd90` (thiscall, args dev/largura/altura, `ret 0Ch`, só chamado por `0x45d01d`) grava PROJECTION = `Ortho(w, h)` (`0x488c84`, thunk D3DX), VIEW = WORLD = identidade (`0x425490` tipos 3, 2, 0x100). Legendas: `CoCSubtitles.cpp` (`0x4c4120`), [hipótese] desenhadas pelo mesmo GUI.
+**Implementado** (`H_GuiSetup`): só nas passadas estéreo, depois do original, lê a PROJECTION do cache (`dev+0x8cc+3*0x40`), escala x/y e regrava via `0x425490`. `sy = HudScale` (padrão 40% da altura do olho ≈ ±25°), `sx` corrige a proporção (w:h no FOV do olho), então o texto deixa de sair espremido. Nova chave `[VR] HudScale` (100 = desliga). **Não testado.**

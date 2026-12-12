@@ -305,6 +305,21 @@ typedef int(__fastcall* DynTex_t)(void* self, void* edx, void* dev, void* a); st
 typedef void(__cdecl* Ramp_t)(void* ramp); static Ramp_t o_Ramp;
 static volatile BYTE* const kWaterToggle = (volatile BYTE*)0x8b2d78;   // agua (0x5d8600) alterna reflexo/superficie a cada chamada
 
+// Setup do GUI/HUD 0x4dfd90 (thiscall, 3 args: device da engine, largura, altura): PROJECTION = Ortho(w, h), VIEW = WORLD = identidade.
+// So o objeto GUI (0x45cfc0) chama. Em estereo o HUD ocuparia o FOV inteiro (~100 graus) e ficaria na borda das lentes: encolhe para o centro.
+typedef void(__fastcall* GuiSetup_t)(void* self, void* edx, void* dev, int w, int h); static GuiSetup_t o_GuiSetup;
+typedef int(__fastcall* SetTransform_t)(void* dev, void* edx, int type, float* m);   // 0x425490
+static float g_hudScale = 0.4f;        // [VR] HudScale (%): altura do HUD em fracao da altura da imagem do olho
+static void __fastcall H_GuiSetup(void* self, void* edx, void* dev, int w, int h) {
+    o_GuiSetup(self, edx, dev, w, h);
+    if (!g_pass || g_hudScale <= 0 || g_hudScale >= 1 || h <= 0) return;
+    float m[16]; if (!ReadFloats(dev, 0x8cc + 3 * 0x40, m, 16)) return;      // cache de estado da engine: PROJECTION (banco 0)
+    float sy = g_hudScale, sx = sy * ((float)w / h) * g_passTanV / g_passTanH;   // mantem a proporcao do HUD (w:h) no FOV do olho
+    if (sx > 1) { sy /= sx; sx = 1; }
+    for (int i = 0; i < 4; ++i) { m[i * 4 + 0] *= sx; m[i * 4 + 1] *= sy; }
+    ((SetTransform_t)0x425490)(dev, nullptr, 3, m);
+    static int logged = 0; if (!logged++) Log("HUD: Ortho %dx%d encolhido sx=%.3f sy=%.3f", w, h, sx, sy);
+}
 static void __cdecl H_Ramp(void* ramp) { o_Ramp(ramp); vr::SetGammaRamp((const D3DGAMMARAMP*)ramp); }
 static int __fastcall H_DynTex(void* self, void* edx, void* dev, void* a) { if (g_pass == 2) return 0; return o_DynTex(self, edx, dev, a); }
 
@@ -594,6 +609,7 @@ static const BYTE kRotRemove[] = {0x56,0x57,0x8b,0x7c,0x24,0x0c,0x83,0xff,0x08,0
 static const BYTE kScene[] = {0x51,0x53,0x8b,0xd9,0x8d,0x43,0x04,0x50,0x8d,0x4c,0x24,0x08,0xe8,0x5f,0x8d,0x0f};
 static const BYTE kDevPresent[] = {0x53,0x56,0x57,0x8b,0xf1,0x8b,0x1e,0x68,0x2c,0x01,0x00,0x00,0x53,0xff,0x15,0xe0};
 static const BYTE kDynTex[] = {0x83,0xec,0x24,0x53,0x55,0x56,0x8b,0x74,0x24,0x34,0x57,0x8b,0xf9,0x33,0xed,0x8d};
+static const BYTE kGuiSetup[] = {0x81,0xec,0x80,0x00,0x00,0x00,0xf3,0x0f,0x2a,0x84,0x24,0x8c,0x00,0x00,0x00,0x56};
 static const BYTE kRamp[] = {0x8b,0x44,0x24,0x04,0x05,0x00,0x04,0x00,0x00,0xb9,0x00,0x01,0x00,0x00,0x8b,0xff};
 static const BYTE kUpdView[] = {0x83,0xec,0x7c,0x53,0x56,0x8b,0xf1,0x8b,0x8e,0x20,0x01,0x00,0x00,0x85,0xc9,0x57};
 
@@ -615,6 +631,7 @@ static void Init(HMODULE self) {
     g_bodySign = (int)GetPrivateProfileIntA("VR", "BodySign", 1, ini.c_str());
     g_stereoOn = (int)GetPrivateProfileIntA("VR", "Stereo", 1, ini.c_str());
     g_worldScale = (float)GetPrivateProfileIntA("VR", "WorldScale", 100, ini.c_str());
+    g_hudScale = (float)GetPrivateProfileIntA("VR", "HudScale", 40, ini.c_str()) / 100.0f;
     Log("cocvr fase 4 | FovOverride=%d ExProbe=%d", g_fovOverride, g_exProbe);
     Log("VR=%d HeadTrack=%d FovV=%.0f BasePitch=%d HeadAim=%d HeadNode=%d BodyYaw=%d BodySign=%d Stereo=%d WorldScale=%.0f", g_vr, g_headTrack, g_vrFov, g_basePitch, g_headAim, g_headNode, g_bodyYaw, g_bodySign, g_stereoOn, g_worldScale);
 
@@ -641,9 +658,10 @@ static void Init(HMODULE self) {
             {0x457040, kDevPresent, sizeof kDevPresent, (void*)H_DevPresent, (void**)&o_DevPresent, "Dev_Present"},
             {0x49b070, kDynTex, sizeof kDynTex, (void*)H_DynTex, (void**)&o_DynTex, "Characters_UpdateDynTextures"},
             {0x4be240, kRamp, sizeof kRamp, (void*)H_Ramp, (void**)&o_Ramp, "GammaRamp"},
+            {0x4dfd90, kGuiSetup, sizeof kGuiSetup, (void*)H_GuiSetup, (void**)&o_GuiSetup, "GuiSetup"},
         };
         int okN = 0;
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < 5; ++i) {
             Site& s = st[i];
             MH_STATUS r = memcmp((void*)s.va, s.expect, s.len) ? MH_ERROR_UNSUPPORTED_FUNCTION : MH_CreateHook((void*)s.va, s.hook, s.orig);
             if (r == MH_OK) r = MH_EnableHook((void*)s.va);
