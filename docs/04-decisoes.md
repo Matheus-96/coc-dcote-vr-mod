@@ -79,16 +79,16 @@ Rodada 5 (2026-12-12) — interação pela mão (fases 7d/7e). Complementa "Usar
 | Trancada ou emperrada | "Usar" normal do jogo (som, mensagem, chave) + vibração; a porta não se mexe |
 | Qual mão | Com arma, só a livre; sem arma, as duas |
 | Mão visível | Gruda no ponto segurado e solta se o controle se afastar mais de 25 cm. **Exceção** à regra "a mão nunca se separa do controle", só enquanto segura algo. Porta bloqueada: para, e a mão continua presa até esse limite |
-| Aviso de alcance | Vibração curta ao entrar no alcance (15 cm, ajustável no ini); sem destaque visual |
+| Aviso de alcance | Vibração curta ao entrar no alcance (**20 cm**, ajustável no ini; eram 15 antes da sonda); sem destaque visual |
 | Ruído para NPCs | O fixo do jogo, uma vez por abertura |
 | Botão A | Continua pelo olhar, como alternativa; chave no ini desliga a interação pela mão |
 | Ordem | Sonda só de log (qualquer sessão de teste) → 7b → 7d → 7e |
 
-Regras para o que a sonda medir:
+Regras para o que medir (a 1ª pela sonda; a 2ª e a 3ª exigem gravar na porta, logo um teste ativo no início da 7e; a sonda só reúne indícios):
 
 | Questão | Se a resposta for ruim |
 |---|---|
-| O ponto de interação fica na maçaneta? | Aumentar o alcance ou deslocar por tipo de porta; casos ruins ficam com o botão A |
+| O ponto de interação fica na maçaneta? **Medido (4 portas de girar, 2 falsas): não, fica ≈ 31 cm à frente da porta, alinhado com ela.** **Regra decidida (2026-12-12)**: medir a mão até a linha entre os dois marcadores (até 13,9 cm em 12 toques) ou até o marcador único da porta falsa (até 16,3 cm em 4 toques), com alcance de **20 cm** em vez de 15 | Aumentar o alcance ou deslocar por tipo de porta; casos ruins ficam com o botão A |
 | `0x50d420` aceita ser chamada a cada quadro, fora da animação? | Gravar a rotação direto e chamar só o teste de colisão do jogo; se falhar também, a porta fica como na 7d |
 | Terminar o movimento a partir do meio funciona (som, scripts)? | A porta volta para a posição de onde saiu |
 

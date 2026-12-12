@@ -8,6 +8,7 @@
 #include "vr.h"
 #include "input.h"
 #include "armprobe.h"
+#include "doorprobe.h"
 #include "arms.h"
 #include <cstdio>
 #include <cstdarg>
@@ -316,6 +317,15 @@ static void ApplyHead(void* cam, unsigned totalUpdates) {
     // fase 7b: bracos nos controles, no mesmo referencial (e altura filtrada) com que os olhos sao desenhados
     float eyePos[3]; memcpy(eyePos, pos, sizeof pos);
     BobFilter(eyePos);
+    if (doorprobe::Enabled()) {                     // sonda de interacao (so log): controles no mundo, mesma conta dos olhos
+        float ref[3], hw[2][3] = {}; bool hok[2]; vr::RefPos(ref);
+        BodyFrame b{}; b.refYaw = refYaw; memcpy(b.right, right, sizeof right); memcpy(b.fwd, fwd, sizeof fwd); memcpy(b.up, up, sizeof up);
+        for (int k = 0; k < 2; ++k) {
+            const float* p = st.hand[k].p; const float d[3] = {p[0] - ref[0], p[1] - ref[1], p[2] - ref[2]}; float o[3];
+            hok[k] = st.hand[k].valid; XrToGame(b, d, o); for (int i = 0; i < 3; ++i) hw[k][i] = eyePos[i] + o[i] * g_worldScale;
+        }
+        doorprobe::OnFrame(eyePos, hw, hok);
+    }
     if (arms::Enabled()) {
         arms::Frame af; af.st = st; af.refYaw = refYaw; vr::RefPos(af.refPos); af.scale = g_worldScale;
         memcpy(af.right, right, sizeof right); memcpy(af.fwd, fwd, sizeof fwd); memcpy(af.up, up, sizeof up); memcpy(af.pos, eyePos, sizeof eyePos);
@@ -734,6 +744,7 @@ static void Init(HMODULE self) {
         if (!g_stereoHooks) { Log("Estereo desligado: hooks de render incompletos"); for (int i = 0; i < 3; ++i) MH_DisableHook((void*)st[i].va); }
     }
     armprobe::Init(ini.c_str(), codeOk);           // fase 7a: [ArmProbe] Enable=1
+    doorprobe::Init(ini.c_str(), codeOk);          // antes da fase 7d: [DoorProbe] Enable=1
     arms::Init(ini.c_str(), codeOk, g_vr && g_headTrack);   // fase 7b: depois da sonda (dono dos hooks que as duas usam)
     if (arms::Enabled()) g_headNode = 0;           // os bracos seguem os controles, nao a cabeca
     if (g_vr) input::Init(ini.c_str(), codeOk);    // depois dos bracos: o botao de mirar sai do grip

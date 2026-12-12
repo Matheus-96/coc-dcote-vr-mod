@@ -403,6 +403,16 @@ Os despejos do teste da 1ª parte deram as duas poses, feitas pelo próprio jogo
 **Implementado**: `vr.cpp` lê gatilho e grip analógicos; `arms.cpp` interpola aberta → punho (gatilho = indicador; grip = os outros, polegar incluído). Mão direita com arma: pose da animação. `[Arms] Fingers=0` desliga. `armtest` cobre os dedos (passou).
 **Teste no headset**: fechar/abrir cada mão sem arma; só o indicador no gatilho; sacar e guardar a arma (a mão direita deve pegar e soltar a pose dela); mão esquerda com a arma na direita; tamanho com `ScalePct=75`.
 
+## 2026-12-12 — Sonda de interação implementada e instalada, ligada no ini do jogo (NÃO testada)
+`src/cocvr/doorprobe.cpp`, só log, `[DoorProbe] Enable=0` por padrão. Independe de `[Arms]` e `[ArmProbe]`, mas precisa da cabeça controlando a câmera (VR ligado).
+- Hooks que só observam: `0x53d700` (alvo escolhido pelo jogo), `0x53dae0` (ação do "usar"), `0x50d420` (rotação da porta: conta chamadas e as que o jogo desfez).
+- Por quadro (15 varreduras/s): pontos de ação a até `RangeCm` do olho, estado/tranca das portas, mão entrando/saindo do alcance `ReachCm`.
+- **Grip de qualquer mão = `MARCA`**: distância da mão aos 4 pontos mais próximos e aos marcadores da porta.
+**Verificado offline** com memória simulada (porta de girar, bloqueio, ponteiro inválido, nó destruído): linhas corretas, sem falha. Não prova os offsets no jogo real.
+**Limite**: não responde se `0x50d420` aceita ser chamada fora da animação nem se dá para terminar o movimento a partir do meio; isso exige gravar na porta (teste ativo no início da 7e).
+**Roteiro do teste** (`[DoorProbe] Enable=1`): (1) encostar o controle na maçaneta e apertar o grip, dos dois lados da porta, em 3 ou 4 portas; (2) abrir e fechar com o A; (3) abrir ficando no caminho da porta; (4) porta trancada: grip na maçaneta e A; (5) grip em gaveta, item e botão.
+**Log**: `Interacao: hook ... -> MH_OK` (3×), `MARCA`, `no->marcA/B`, `mao -> marcador`, `ESTADO`, `PAROU`, `BLOQUEADA`.
+
 ## 2026-12-12 — Fase 7b: 2º teste no headset e correções (correções NÃO testadas)
 **Usuário**: a "espingarda" (arma 6 para ele; pelo log, o rifle Springfield, ID de arma 7) gruda na mão esquerda; a arma 8 (lightninggun) fica deslocada; ombros mais para trás; cotovelo dobra demais. Dedos e tamanho de 75%: sem reclamação.
 **Causas (log)**: o nó do rifle (ID 53, cano 89/90) é **filho da mão esquerda (ID 8)**, a 152 u do punho; é a única arma assim (tommygun = ID 49, lightninggun = ID 252, ambas na direita). Na lightninggun o cano passa 32 u para o lado da palma (a mão segura uma alça por cima): usar os nós dos dedos como "cima" a girava ≈ 90°.
@@ -410,9 +420,35 @@ Os despejos do teste da 1ª parte deram as duas poses, feitas pelo próprio jogo
 **Teste**: armas 6, 7 e 8; pistola e espingarda continuam certas?; recarga/ferrolho do rifle (a mão esquerda livre não acompanha); cotovelos e ombros.
 **Log**: `arma no ID 53 (da mao esquerda, levada para a direita)`, `arma no ID 252 | na mao: cano(...) cima(...)`.
 
+## 2026-12-12 — Sonda de interação: 1ª execução
+Hooks OK, sem exceções. O usuário marcou uma porta com as duas mãos, fechada e aberta, e usou o A três vezes; duas aberturas e uma ação na porta já aberta.
+**O ponto de ação fica na maçaneta?** Não: fica à frente dela, a 31,5 u do plano da porta (há um de cada lado, um por marcador). Altura e largura batem com a mão.
+
+| Toque | mão → ponto | mão → linha entre os marcadores | mão → plano da porta |
+|---|---|---|---|
+| esquerda, fechada | 15,5 | 6,4 | 17,4 |
+| direita, fechada | 13,3 | 2,5 | 18,5 |
+| direita, aberta | 15,3 | 13,9 | 25,0 |
+| esquerda, aberta | 10,0 | 3,3 | 22,0 |
+
+Com 15 cm até o ponto, dois dos quatro toques ficariam de fora; até a linha, os quatro entram. Amostra de uma porta só.
+**Estados**: 0 fechada, 1 aberta, 2 abrindo, 3 fechando. Três portas se moveram sem "usar" registrado [hipótese: script ou NPC]. Nenhum bloqueio registrado.
+**Defeitos da sonda, corrigidos depois** (verificados só offline): não achava a porta dona do ponto (filtro de alinhamento errado), então não houve linhas de estado, tranca e parada; só começava a varrer depois do 1º "usar"; usava a posição em cache, velha na porta aberta.
+**Falta medir** (versão corrigida, instalada em 2026-12-12): outras portas e o outro lado, porta bloqueada, porta trancada, gaveta, item e botão.
+
 ## 2026-12-12 — Fase 7b: 3º teste no headset; posição da lightninggun e modo de ajuste (NÃO testado)
 **Usuário**: quase tudo certo (rifle, ombros e cotovelo sem reclamação); a arma 8 continua deslocada, agora para cima. **Log**: "cima" medido = −Y da mão (palma para cima): na animação a mão segura a arma por baixo e o corpo dela passa 32 u acima da palma (≈ 24 cm na escala 75%), centrado de lado. A malha da arma está num `.xbd` de fase, não extraída.
 **Implementado**: ajuste de posição por arma em `[ArmsGrip] W<ID>=frente,direita,cima`; `W252=0,0,-15` é chute inicial. Modo de ajuste no headset: F7 liga, grip esquerdo agarra e move a arma (só posição), soltar grava no ini. `armtest` cobre o deslocamento nas duas situações (passou); o agarrar/gravar não tem teste automático.
+
+## 2026-12-12 — Sonda de interação: 2ª execução (versão corrigida)
+Sonda sem exceções; agora acha a porta dona de cada ponto e acompanha o estado. 12 marcas em 5 portas: 3 de girar (2 trancadas, 1 livre, aberta e fechada) e 2 falsas. Todas com as duas mãos.
+**Alcance** (porta de girar, somando a 1ª execução: 4 portas, 12 toques): mão → ponto 10,0 a 22,7 (5 de 12 cabem em 15 cm); **mão → linha entre os marcadores 2,5 a 13,9 (12 de 12)**. Porta falsa (só um marcador, 4 toques): mão → ponto 11,3 a 16,3 (2 de 4 em 15 cm). Com 20 cm e a regra da linha, os 16 toques entram.
+**Trancada**: `*(porta+0x24)+8` = 1 nas 2 de girar e nas 2 falsas; o "usar" chega nelas, mas estado e giro não mudam.
+**Ciclo da porta livre**: fechar 1 → 3 → 0 e abrir 0 → 2 → 1, 90° em 1,0 s, 60 rotações, nenhuma bloqueada. O marcador acompanha o giro.
+**Alvo do jogo**: o "usar" pode escolher o ponto do outro lado da porta (aconteceu nas 2 trancadas); na 7d, identificar a porta, não o lado.
+**Outros pontos** (`CoCDOBActionNode`, vtable `0x6907d8`): raio de 1 a 3,5 m; os que vi de perto ficam a 147-194 u de altura no térreo. [hipótese] servem para examinar a cena, não para tocar; ficariam só com o botão A.
+**Não medido**: porta bloqueada, gaveta, item para pegar e botão (nenhuma marca neles).
+**Decisões do usuário**: alcance de 20 cm, com a regra da linha entre os marcadores nas portas de girar; terminar a 7b antes de começar a 7d.
 
 ## 2026-12-12 — Fase 7b: 4º teste no headset, posição das armas aprovada
 **Usuário**: "ficou perfeito". O ajuste com F7 + grip esquerdo funcionou e gravou no ini; valor final da lightninggun `W252=-6.1,0.6,-18.4`, agora padrão no código e no ini. Passou pelas 8 armas, sem exceções do IK.

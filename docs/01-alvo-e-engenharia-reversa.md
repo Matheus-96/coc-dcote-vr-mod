@@ -194,13 +194,21 @@ Só análise estática (REA/Ghidra); nada medido em execução. `[hipótese]` = 
 | `CoCDOBDoorSwing` | O quê |
 |---|---|
 | `+0x84` | HfeNode raiz da porta |
-| `+0xa4` / `+0xa8` | estado pedido [hipótese] / estado atual; 9 e 10 = movimento nos dois sentidos |
+| `+0x8c` / `+0x90` | HfeNodes marcadores, usados para calcular lado e largura da porta (da base `CoCDOBDoor`). Medido em 4 portas de girar: um de cada lado, a 31,5 u do plano dela, na altura e na largura da maçaneta; a linha entre os dois passa pela maçaneta |
+| `+0xac` / `+0xb0` | nós de ação da própria porta, registrados em `0x4ffd40` (da base) [hipótese: um por lado] |
+| `*(+0x24)+8` (byte) | trancada (medido: com 1, "usar" não muda estado nem giro; `0x4ffa20` recusa abrir). `DoorFake` também traz 1 e tem só o marcador A |
+| `+0xa4` / `+0xa8` | estado atual / anterior (`0x4ffa20` copia um no outro). 0 = fechada, 1 = aberta, 2 = abrindo, 3 = fechando (medidos), 9 e 10 = invertida por bloqueio; os demais, a medir |
 | `+0x164` | ponteiro para o tempo de abertura (float em `+8`); `+0x1c8` = instante inicial [hipótese] |
-| `+0x188` / `+0x198` | quaternions de destino (arg ≠ 0 / = 0 em `0x50d690`) [hipótese: aberta / fechada] |
+| `+0x188` / `+0x198` | quaternions de destino aberta (usado por `0x50c9b0`, abrir) / fechada (usado por `0x50cb50`, fechar) |
 | `+0x1a8` / `+0x1b8` | quaternions de início e fim do movimento atual |
+| `0x50c9b0` / `0x50cb50` | abrir / fechar (virtuais `+0x50` / `+0x54`; 2 args): definem início, fim e instante do movimento |
 | `0x50d420` | thiscall(`quat*`, char sentido): aplica a rotação, testa com `0x50cc20` [hipótese: colisão] e, se bloqueada, desfaz e pede o estado oposto. **Candidata para a 7e** |
 | `0x50d510` | Passo da animação: interpola pelo tempo e chama `0x50d420` |
 | `0x50d690` | Ensaia o percurso inteiro em passos de 1/64 e restaura a rotação; devolve 1 se algo bloqueia |
+
+Vtables: `0x6908b0` DoorSwing, `0x6910f8` SwingBreakNormal, `0x691210` SwingBreakMorph, `0x693d48` SwingBreak, `0x68ebb0` Door (base), `0x691048` DoorFake, `0x691700` DoorAnimated; nós de ação `0x69546c` (base, posição em `+0x88`) e `0x695bf0`.
+
+**Medido em execução (2026-12-12)**: o ponto de ação `0x695bf0` da porta coincide com o marcador do lado dele e gira com ela. O cache `+0x88` só é refeito quando o jogo consulta o nó; a posição sempre certa é `*(nó+0xd0)+0x5a`. Gerenciador = objeto fixo `0x7ab2f0` (getter `0x53da20`). `0x53d700` só rodou ao apertar "usar" (nenhuma consulta contínua). Portas (`CoCDOBDoor*`) ficam em endereços **não múltiplos de 4**. Distâncias da porta: 90/250/170.
 
 XML embutido: `UseReachArm` = 0, `DisableActionNodeDuration` = 0,3, `DefaultAdjustableRange` = 160, `ePlayerMovesDoor` = 600 e `ePlayerMovesDoorIntoNpc` = 300 (ruído para NPCs [hipótese]).
 
