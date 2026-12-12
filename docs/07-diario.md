@@ -568,3 +568,10 @@ Autorizada pelo usuário. Antes: o analógico direito injetava deslocamento de m
 
 ## 2026-12-12 — Cursor pelo controle: testado no headset, aprovado
 **Usuário**: "testei no headset, o cursor funcionou". **Log** (`build/backup/cocvr_cursor_teste1.log`): gancho `MH_OK`; pixels coerentes com a imagem 1920x1080 e viewport 0,0 1920x1080; nenhuma exceção. Não registrado: bordas, tremor (`PointSmooth`), `Hand=L`, menu principal.
+
+## 2026-12-12 — Fase 8a testada no headset e aprovada
+- **Sonda**: INTZ, DF24, DF16, D24S8, D16 existem como textura de profundidade (RAWZ e D32F_LOCKABLE não). Teste funcional: rampa de Z lida corretamente num INTZ (cinza 75/130/184 contra 70/128/186). **Profundidade legível no D3D9 sobre 9On12.** O depth do jogo é D24S8 1920x1080 com MSAA 4x (`AutoDepthStencil=1`, fmt 75), e MSAA não é legível em shader.
+- **MSAA**: `[Light] ForceNoMSAA=1` (em `H_CreateDevice`) cria o device sem MSAA. Abriu sem problemas; serrilhado um pouco maior, aceitável. Fica ligado por padrão. Para a 8b, falta o jogo criar o depth como INTZ.
+- **Curva**: primeiro teste (corte 60, força 100) ficou pouco escuro e cinzento com luz acesa (escurecia meios-tons). Novo padrão: corte 40, força 150; sombras mais fundas e o iluminado intacto. F12 compara.
+- `DepthProbe` fica 0 no ini do jogo (já respondeu), padrão 1 no código só para reinvestigar se preciso.
+

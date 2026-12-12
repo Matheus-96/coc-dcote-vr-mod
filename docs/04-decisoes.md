@@ -92,6 +92,19 @@ Regras para o que medir (a 1ª pela sonda; a 2ª e a 3ª exigem gravar na porta,
 | `0x50d420` aceita ser chamada a cada quadro, fora da animação? | Gravar a rotação direto e chamar só o teste de colisão do jogo; se falhar também, a porta fica como na 7d |
 | Terminar o movimento a partir do meio funciona (som, scripts)? | A porta volta para a posição de onde saiu |
 
+Rodada 6 (2026-12-12) — lanterna e escurecimento (fase 8). Fatos do jogo em `01-alvo-e-engenharia-reversa.md` (seção "Luz, lanterna e escuridão"):
+
+| Tema | Decisão |
+|---|---|
+| Objetivo | Clima. Lanterna só visual: não muda IA nem furtividade |
+| Escurecimento | Curva que esmaga sombras e meios-tons e preserva os claros, no nosso passe de gamma. Sempre ligado (independe da lanterna), força e ponto de corte no ini, **F12** liga/desliga para comparar. Só na imagem 3D; o painel curvo (menus, inventário, cutscenes) não escurece. HUD e legendas escurecem por enquanto (resolver com a pendência do HUD). Mexer por fase (ambiente/neblina) só se a curva ficar ruim em alguma |
+| Lanterna | Elétrica de mão, feixe em cone: ~20° miolo / ~35° borda, ~10 m com queda gradual, levemente amarelada; sem facho no ar, sem tremulação, **sem sombras por enquanto**. Disponível desde o início, sem bateria. Tudo no ini |
+| Mão | A livre (direita com `Hand=L`), sem arma ou com arma de uma mão (revólver, coltsemi, pé de cabra, faca). Com arma de duas mãos ela some e se apaga; ao voltar para uma de uma mão, volta acesa se estava ligada |
+| Botão | Clique do analógico direito (`RStick`), configurável. Com arma de duas mãos não faz nada. O grip da mão da lanterna continua interagindo, com ela acesa |
+| Técnica | Passe nosso: ler a profundidade da cena e iluminar os pixels dentro do cone que sai do controle (desfazer o escurecimento e clarear). Antes, sonda para provar que a profundidade é legível no D3D9 via 9On12; se não for, investigar o `Projector1` do jogo. `CoCDOBLightCone` descartada (objeto por fase, RE pesada, afetaria a furtividade) |
+| Modelo | Primeiro sem modelo (mão fechada, feixe saindo dela). Depois procurar a malha de `NPC_TORCH`; reserva: cilindro simples desenhado pelo mod |
+| Ordem | 8a sonda da profundidade + curva de escurecimento → 8b feixe → 8c modelo. Nenhuma começa sem autorização |
+
 Ambiente: Smart App Control desligado (`VerifiedAndReputablePolicyState` = 0); Defender ativo (pode exigir exclusão de pasta para a DLL do mod).
 
 Em aberto (dependem de fatos, não de preferência), com a regra de decisão já combinada:

@@ -560,8 +560,8 @@ bool Init(const char* ini) {
     g_gammaOn = (int)GetPrivateProfileIntA("VR", "EyeGamma", 1, ini);
     g_curved = (int)GetPrivateProfileIntA("VR", "PanelCurved", 1, ini);
     g_darkOn = (int)GetPrivateProfileIntA("Light", "Darken", 1, ini);
-    g_darkExp = (float)GetPrivateProfileIntA("Light", "DarkStrength", 100, ini) / 100.0f;      // expoente - 1
-    g_darkKnee = (float)GetPrivateProfileIntA("Light", "DarkKnee", 60, ini) / 100.0f; if (g_darkKnee < 0.05f) g_darkKnee = 0.05f;
+    g_darkExp = (float)GetPrivateProfileIntA("Light", "DarkStrength", 150, ini) / 100.0f;      // expoente - 1
+    g_darkKnee = (float)GetPrivateProfileIntA("Light", "DarkKnee", 40, ini) / 100.0f; if (g_darkKnee < 0.05f) g_darkKnee = 0.05f;
     g_darkKey = (int)GetPrivateProfileIntA("Light", "DarkKey", VK_F12, ini);
     g_depthProbe = GetPrivateProfileIntA("Light", "DepthProbe", 1, ini) != 0;
     g_dumpDir = ini; g_dumpDir = g_dumpDir.substr(0, g_dumpDir.find_last_of("\\/") + 1);

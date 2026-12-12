@@ -596,8 +596,12 @@ static void SharedTextureTest(IDirect3DDevice9* dev) {
 }
 
 static HRESULT STDMETHODCALLTYPE H_CreateDevice(IDirect3D9* d3d, UINT ad, D3DDEVTYPE t, HWND hw, DWORD fl, D3DPRESENT_PARAMETERS* pp, IDirect3DDevice9** out) {
+    if (pp && vr::Active() && GetPrivateProfileIntA("Light", "ForceNoMSAA", 0, g_ini.c_str()) && pp->MultiSampleType != D3DMULTISAMPLE_NONE) {
+        Log("CreateDevice: ForceNoMSAA, multisample %d -> 0", (int)pp->MultiSampleType); pp->MultiSampleType = D3DMULTISAMPLE_NONE; pp->MultiSampleQuality = 0;
+    }
     HRESULT hr = o_CreateDevice(d3d, ad, t, hw, fl, pp, out);
     Log("CreateDevice -> 0x%08lx | %ux%u windowed=%d", hr, pp ? pp->BackBufferWidth : 0, pp ? pp->BackBufferHeight : 0, pp ? pp->Windowed : -1);
+    if (pp) Log("CreateDevice: AutoDepthStencil=%d fmt %d multisample=%d backbuffer fmt %d", (int)pp->EnableAutoDepthStencil, (int)pp->AutoDepthStencilFormat, (int)pp->MultiSampleType, (int)pp->BackBufferFormat);
     if (SUCCEEDED(hr) && out && *out) {
         void** vt = *(void***)(*out);
         if (vr::Active() && !o_BeginScene) { if (MH_CreateHook(vt[41], (void*)H_BeginScene, (void**)&o_BeginScene) == MH_OK) MH_EnableHook(vt[41]); Log("Hook BeginScene (device do jogo) %p", vt[41]); if (MH_CreateHook(vt[42], (void*)H_EndScene, (void**)&o_EndScene) == MH_OK) MH_EnableHook(vt[42]); if (MH_CreateHook(vt[82], (void*)H_DIP, (void**)&o_DIP) == MH_OK) MH_EnableHook(vt[82]); if (MH_CreateHook(vt[81], (void*)H_DP, (void**)&o_DP) == MH_OK) MH_EnableHook(vt[81]); }
