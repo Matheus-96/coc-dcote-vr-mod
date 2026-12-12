@@ -20,6 +20,11 @@ Visão geral do que foi feito e do que vem. Critérios de aceite detalhados de c
 ## Em andamento
 **Fase 4 — estéreo real.** Implementada e confirmada no headset em 2026-12-11 (passada dupla de `0x45b1e0`, camada de projeção, `WorldScale=100`, 60 fps). Pendente avaliar: água, partículas, HUD, nitidez.
 
+## Pendências para resolver depois
+| Pendência | Estado | Pistas |
+|---|---|---|
+| **HUD e legendas ilegíveis no estéreo** | Em aberto; tentativas revertidas a pedido do usuário (2026-12-11) | O HUD ocupa o FOV inteiro do olho (~100° vertical) e as legendas ficam a ~37° abaixo do centro, na borda da lente. (1) Encolher o ortho do GUI (`0x4dfd90`) não move as legendas: o texto não usa a PROJECTION da engine. (2) Desviar o GUI (`0x45cfc0`) para uma textura e compô-la reduzida no centro: o usuário achou o resultado ruim (detalhe não registrado). Ideias: achar onde o texto/legendas (`CoCSubtitles`, `0x4c4010`; itens de texto em `+0x14/+0x174`) calcula as posições em pixels e deslocá-las; ou levar HUD/legendas para uma camada OpenXR própria (quad a ~2 m, nítida e com profundidade), separada da cena. Detalhes em `07-diario.md` (entradas "HUD encolhido" e "HUD por textura composta") |
+
 ## Fases seguintes
 | Fase | Objetivo | Critério de aceite |
 |---|---|---|

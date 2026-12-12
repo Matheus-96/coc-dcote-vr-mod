@@ -41,10 +41,6 @@ void RefPos(float out[3]);
 bool CaptureEye(IDirect3DDevice9* dev, int eye);
 // Rampa de gamma que o jogo passou a SetGammaRamp (o patch HD a aplica no Present dele; nos a aplicamos por olho).
 void SetGammaRamp(const D3DGAMMARAMP* r);
-// HUD em estereo: desvia o desenho para uma textura transparente (HudBegin) e depois a compoe reduzida e centrada
-// no backbuffer (HudEnd; sx, sy = fracao da largura/altura). Chamadas dentro de BeginScene/EndScene do jogo.
-bool HudBegin(IDirect3DDevice9* dev);
-void HudEnd(IDirect3DDevice9* dev, float sx, float sy);
 // Chamado a cada Present do jogo, antes do Present real.
 void OnPresent(IDirect3DDevice9* dev, const FrameInfo& fi);
 }

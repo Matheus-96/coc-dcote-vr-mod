@@ -80,7 +80,6 @@ static float g_playerTanH = 1, g_playerTanV = 1, g_usedTanH = 1, g_usedTanV = 1;
 // Referencial do corpo do ultimo ApplyHead: base (direita/frente/cima do jogo), posicao do no, yaw e posicao de referencia do OpenXR, olhos.
 struct BodyFrame { void* cam; float right[3], fwd[3], up[3], pos[3], refYaw, refPos[3]; vr::Stereo st; float tanH, tanV; bool valid; };
 static BodyFrame g_frame{};
-static int g_hudDiag = 1; static unsigned g_guiCalls = 0; static HMODULE g_exe = nullptr;
 static int g_pass = 0, g_passEye = 0; static bool g_eyeOk[2]; static vr::EyeView g_passEyes[2]; static float g_passTanH = 1, g_passTanV = 1;
 static bool g_uvThisFrame = false, g_tracing = false; static unsigned g_gameFrames = 0, g_traceDone = 0, g_draws = 0;
 static char g_trace[3000]; static int g_traceLen = 0;
@@ -306,60 +305,12 @@ typedef int(__fastcall* DynTex_t)(void* self, void* edx, void* dev, void* a); st
 typedef void(__cdecl* Ramp_t)(void* ramp); static Ramp_t o_Ramp;
 static volatile BYTE* const kWaterToggle = (volatile BYTE*)0x8b2d78;   // agua (0x5d8600) alterna reflexo/superficie a cada chamada
 
-// Setup do GUI/HUD 0x4dfd90 (thiscall, 3 args: device da engine, largura, altura): PROJECTION = Ortho(w, h), VIEW = WORLD = identidade.
-// So o objeto GUI (0x45cfc0) chama. Em estereo o HUD ocuparia o FOV inteiro (~100 graus) e ficaria na borda das lentes: encolhe para o centro.
-typedef void(__fastcall* GuiSetup_t)(void* self, void* edx, void* dev, int w, int h); static GuiSetup_t o_GuiSetup;
-typedef int(__fastcall* SetTransform_t)(void* dev, void* edx, int type, float* m);   // 0x425490
-static float g_hudScale = 0.4f;        // [VR] HudScale (%): altura do HUD em fracao da altura da imagem do olho
-static void __fastcall H_GuiSetup(void* self, void* edx, void* dev, int w, int h) {
-    o_GuiSetup(self, edx, dev, w, h);
-    if (g_guiCalls++ < 3) Log("HUDDIAG GuiSetup chamado: pass=%d w=%d h=%d", g_pass, w, h);
-}
-// Render do objeto GUI 0x45cfc0 (thiscall, 2 args). Em estereo, tudo o que for desenhado dele ate o Present da passada vai para uma
-// textura (vr::HudBegin) que depois e composta reduzida e centrada (H_DevPresent -> HudFinish): cobre texto em pixels, shaders e ortho.
-typedef void(__fastcall* GuiRender_t)(void* self, void* edx, void* dev, void* a); static GuiRender_t o_GuiRender;
-static bool g_hudActive = false, g_inScene = false; static IDirect3DDevice9* g_hudDev = nullptr;
-static void __fastcall H_GuiRender(void* self, void* edx, void* dev, void* a) {
-    if (g_pass && !g_hudActive && g_hudScale > 0 && g_hudScale < 1) {
-        IDirect3DDevice9* d = nullptr; ReadFloats(dev, 0x68, (float*)&d, 1);
-        if (d && vr::HudBegin(d)) { g_hudActive = true; g_hudDev = d; }
-    }
-    o_GuiRender(self, edx, dev, a);
-}
-static void HudFinish() {
-    if (!g_hudActive) return;
-    g_hudActive = false;
-    float sy = g_hudScale, sx = sy * (16.0f / 9.0f) * g_passTanV / g_passTanH;   // HUD mantem 16:9 no FOV do olho
-    if (sx > 1) { sy /= sx; sx = 1; }
-    bool open = !g_inScene && SUCCEEDED(g_hudDev->BeginScene());   // o Present da cena vem depois do EndScene
-    vr::HudEnd(g_hudDev, sx, sy);
-    if (open) g_hudDev->EndScene();
-}
-// ---- diagnostico do HUD: quem desenha 2D durante as passadas estereo ([VR] HudDiag=1)
-struct DiagSite { DWORD ret; int kind; DWORD fvf; unsigned n; };
-static DiagSite g_diag[64]; static int g_diagN = 0;
-static void DiagNote(DWORD ret, int kind, DWORD fvf, const float* m, const float* v) {
-    if (!g_hudDiag || !g_pass) return;
-    for (int i = 0; i < g_diagN; ++i) if (g_diag[i].ret == ret && g_diag[i].kind == kind && g_diag[i].fvf == fvf) { ++g_diag[i].n; return; }
-    if (g_diagN >= 64) return;
-    g_diag[g_diagN++] = {ret, kind, fvf, 1};
-    DWORD r = ret - (DWORD)g_exe;
-    static const char* kn[] = {"SetTransform PROJ ortho", "DrawPrimitiveUP", "DrawIndexedPrimitiveUP", "DIP com FVF RHW", "DP com FVF RHW"};
-    if (m) Log("HUDDIAG novo: %s ret=+%05x | m00=%.5f m11=%.5f m30=%.3f m31=%.3f", kn[kind], r, m[0], m[5], m[12], m[13]);
-    else Log("HUDDIAG novo: %s ret=%s%05x fvf=0x%x | v0=(%.1f %.1f %.3f %.3f)", kn[kind], r < 0x300000 ? "+" : "abs ", r < 0x300000 ? r : ret, fvf, v ? v[0] : 0, v ? v[1] : 0, v ? v[2] : 0, v ? v[3] : 0);
-}
-typedef int(__fastcall* SetTrE_t)(void* dev, void* edx, int type, float* m); static SetTrE_t o_SetTrE;
-static int __fastcall H_SetTrE(void* dev, void* edx, int type, float* m) {
-    if (g_pass && type == 3 && m && m[3] == 0 && m[7] == 0 && m[11] == 0 && m[15] == 1) DiagNote((DWORD)_ReturnAddress(), 0, 0, m, nullptr);
-    return o_SetTrE(dev, edx, type, m);
-}
 static void __cdecl H_Ramp(void* ramp) { o_Ramp(ramp); vr::SetGammaRamp((const D3DGAMMARAMP*)ramp); }
 static int __fastcall H_DynTex(void* self, void* edx, void* dev, void* a) { if (g_pass == 2) return 0; return o_DynTex(self, edx, dev, a); }
 
 static HRESULT __fastcall H_DevPresent(void* self, void* edx, void* a, void* b, void* c, void* d) {
     if (g_pass) {
         IDirect3DDevice9* dev = nullptr; ReadFloats(self, 0x68, (float*)&dev, 1);
-        HudFinish();
         g_eyeOk[g_passEye] = dev && vr::CaptureEye(dev, g_passEye);
         { static int k = 0; float vm[16]; void* pv = nullptr;
           if (k < 6 && ReadFloats(g_frame.cam, 0x114, (float*)&pv, 1) && pv && ReadFloats(pv, 0, vm, 16)) { ++k; Log("Present na passada %d (olho %d): view linha3 = %.2f %.2f %.2f | col0 = %.3f %.3f %.3f", g_pass, g_passEye, vm[12], vm[13], vm[14], vm[0], vm[4], vm[8]); } }
@@ -423,15 +374,7 @@ static void __fastcall H_SceneRender(void* scene, void* edx, void* dev) {
         if (!SetEye(cam, pView, e)) { LoadCam(cam, pView, save); ((Frustum_t)0x434c30)(cam, nullptr); }
         g_pass = k + 1; g_passEye = e;
         o_SceneRender(scene, edx, dev);
-        HudFinish();                         // seguranca: passada sem Present
     }
-    { static bool listed = false;            // ordem dos objetos da cena (uma vez)
-      void* list = nullptr; int cnt = 0;
-      if (!listed && ReadFloats(scene, 8, (float*)&list, 1) && list && ReadFloats(list, 0x100, (float*)&cnt, 1) && cnt > 0 && cnt <= 64) {
-          listed = true; char line[900]; int o = 0;
-          for (int i = 0; i < cnt && o < 860; ++i) { void* ob = nullptr; void* vt = nullptr; ReadFloats(list, i * 4, (float*)&ob, 1); if (ob) ReadFloats(ob, 0, (float*)&vt, 1); o += snprintf(line + o, sizeof line - o, "%p ", vt); }
-          Log("Cena: %d objetos (vtables): %s", cnt, line);
-      } }
     g_pass = 0;
     LoadCam(cam, pView, save);
 }
@@ -446,6 +389,7 @@ static bool g_presentHooked = false, g_createDeviceHooked = false;
 typedef HRESULT(STDMETHODCALLTYPE* Scene_t)(IDirect3DDevice9*);
 static Scene_t o_BeginScene, o_EndScene;
 static unsigned g_bsInFrame = 0, g_loggedFrames = 0;
+static HMODULE g_exe = nullptr;
 
 static void LogStack(const char* tag, void* const* fr, int n) {
     char line[600]; int o = 0;
@@ -471,21 +415,16 @@ static void ScanStack(const char* tag, void* sp) {
     Log("  %s: %s", tag, line);
 }
 static HRESULT STDMETHODCALLTYPE H_BeginScene(IDirect3DDevice9* d) {
-    ++g_bsInFrame; g_draws = 0; g_inScene = true;
+    ++g_bsInFrame; g_draws = 0;
     if (g_tracing) { char t[40]; snprintf(t, sizeof t, "BeginScene #%u ret=+%05x", g_bsInFrame, (unsigned)((DWORD)_ReturnAddress() - (DWORD)g_exe)); ScanStack(t, _AddressOfReturnAddress()); Tr("BS "); }
     return o_BeginScene(d);
 }
-static HRESULT STDMETHODCALLTYPE H_EndScene(IDirect3DDevice9* d) { g_inScene = false; Tr("ES[draws=%u] ", g_draws); if (g_tracing) { char t[40]; snprintf(t, sizeof t, "EndScene ret=+%05x", (unsigned)((DWORD)_ReturnAddress() - (DWORD)g_exe)); ScanStack(t, _AddressOfReturnAddress()); } return o_EndScene(d); }
+static HRESULT STDMETHODCALLTYPE H_EndScene(IDirect3DDevice9* d) { Tr("ES[draws=%u] ", g_draws); if (g_tracing) { char t[40]; snprintf(t, sizeof t, "EndScene ret=+%05x", (unsigned)((DWORD)_ReturnAddress() - (DWORD)g_exe)); ScanStack(t, _AddressOfReturnAddress()); } return o_EndScene(d); }
 typedef HRESULT(STDMETHODCALLTYPE* Draw_t)(IDirect3DDevice9*, ...);
 static HRESULT(STDMETHODCALLTYPE* o_DIP)(IDirect3DDevice9*, D3DPRIMITIVETYPE, INT, UINT, UINT, UINT, UINT);
 static HRESULT(STDMETHODCALLTYPE* o_DP)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UINT, UINT);
-static bool RhwFvf(IDirect3DDevice9* d, DWORD* f) { *f = 0; if (!g_pass || !g_hudDiag) return false; d->GetFVF(f); return (*f & D3DFVF_POSITION_MASK) == D3DFVF_XYZRHW; }
-static HRESULT STDMETHODCALLTYPE H_DIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT b, UINT mi, UINT nv, UINT si, UINT pc) { ++g_draws; DWORD f; if (RhwFvf(d, &f)) DiagNote((DWORD)_ReturnAddress(), 3, f, nullptr, nullptr); return o_DIP(d, t, b, mi, nv, si, pc); }
-static HRESULT STDMETHODCALLTYPE H_DP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT sv, UINT pc) { ++g_draws; DWORD f; if (RhwFvf(d, &f)) DiagNote((DWORD)_ReturnAddress(), 4, f, nullptr, nullptr); return o_DP(d, t, sv, pc); }
-static HRESULT(STDMETHODCALLTYPE* o_DPUP)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UINT, const void*, UINT);
-static HRESULT(STDMETHODCALLTYPE* o_DIPUP)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UINT, UINT, UINT, const void*, D3DFORMAT, const void*, UINT);
-static HRESULT STDMETHODCALLTYPE H_DPUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT pc, const void* v, UINT st) { ++g_draws; DWORD f; RhwFvf(d, &f); DiagNote((DWORD)_ReturnAddress(), 1, f, nullptr, (const float*)v); return o_DPUP(d, t, pc, v, st); }
-static HRESULT STDMETHODCALLTYPE H_DIPUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT mi, UINT nv, UINT pc, const void* ix, D3DFORMAT fm, const void* v, UINT st) { ++g_draws; DWORD f; RhwFvf(d, &f); DiagNote((DWORD)_ReturnAddress(), 2, f, nullptr, (const float*)v); return o_DIPUP(d, t, mi, nv, pc, ix, fm, v, st); }
+static HRESULT STDMETHODCALLTYPE H_DIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT b, UINT mi, UINT nv, UINT si, UINT pc) { ++g_draws; return o_DIP(d, t, b, mi, nv, si, pc); }
+static HRESULT STDMETHODCALLTYPE H_DP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT sv, UINT pc) { ++g_draws; return o_DP(d, t, sv, pc); }
 
 static unsigned g_frames = 0; static DWORD g_lastReport = 0; static unsigned g_reports = 0; static bool g_sharedTested = false; static unsigned g_totalFrames = 0;
 
@@ -564,7 +503,7 @@ static HRESULT STDMETHODCALLTYPE H_CreateDevice(IDirect3D9* d3d, UINT ad, D3DDEV
     Log("CreateDevice -> 0x%08lx | %ux%u windowed=%d", hr, pp ? pp->BackBufferWidth : 0, pp ? pp->BackBufferHeight : 0, pp ? pp->Windowed : -1);
     if (SUCCEEDED(hr) && out && *out) {
         void** vt = *(void***)(*out);
-        if (vr::Active() && !o_BeginScene) { if (MH_CreateHook(vt[41], (void*)H_BeginScene, (void**)&o_BeginScene) == MH_OK) MH_EnableHook(vt[41]); Log("Hook BeginScene (device do jogo) %p", vt[41]); if (MH_CreateHook(vt[42], (void*)H_EndScene, (void**)&o_EndScene) == MH_OK) MH_EnableHook(vt[42]); if (MH_CreateHook(vt[82], (void*)H_DIP, (void**)&o_DIP) == MH_OK) MH_EnableHook(vt[82]); if (MH_CreateHook(vt[81], (void*)H_DP, (void**)&o_DP) == MH_OK) MH_EnableHook(vt[81]); if (MH_CreateHook(vt[83], (void*)H_DPUP, (void**)&o_DPUP) == MH_OK) MH_EnableHook(vt[83]); if (MH_CreateHook(vt[84], (void*)H_DIPUP, (void**)&o_DIPUP) == MH_OK) MH_EnableHook(vt[84]); }
+        if (vr::Active() && !o_BeginScene) { if (MH_CreateHook(vt[41], (void*)H_BeginScene, (void**)&o_BeginScene) == MH_OK) MH_EnableHook(vt[41]); Log("Hook BeginScene (device do jogo) %p", vt[41]); if (MH_CreateHook(vt[42], (void*)H_EndScene, (void**)&o_EndScene) == MH_OK) MH_EnableHook(vt[42]); if (MH_CreateHook(vt[82], (void*)H_DIP, (void**)&o_DIP) == MH_OK) MH_EnableHook(vt[82]); if (MH_CreateHook(vt[81], (void*)H_DP, (void**)&o_DP) == MH_OK) MH_EnableHook(vt[81]); }
         if (!g_presentHooked && MH_CreateHook(vt[17], (void*)H_Present, (void**)&o_Present) == MH_OK && MH_EnableHook(vt[17]) == MH_OK) { g_presentHooked = true; Log("Hook Present ok"); }
     }
     return hr;
@@ -655,9 +594,6 @@ static const BYTE kRotRemove[] = {0x56,0x57,0x8b,0x7c,0x24,0x0c,0x83,0xff,0x08,0
 static const BYTE kScene[] = {0x51,0x53,0x8b,0xd9,0x8d,0x43,0x04,0x50,0x8d,0x4c,0x24,0x08,0xe8,0x5f,0x8d,0x0f};
 static const BYTE kDevPresent[] = {0x53,0x56,0x57,0x8b,0xf1,0x8b,0x1e,0x68,0x2c,0x01,0x00,0x00,0x53,0xff,0x15,0xe0};
 static const BYTE kDynTex[] = {0x83,0xec,0x24,0x53,0x55,0x56,0x8b,0x74,0x24,0x34,0x57,0x8b,0xf9,0x33,0xed,0x8d};
-static const BYTE kGuiSetup[] = {0x81,0xec,0x80,0x00,0x00,0x00,0xf3,0x0f,0x2a,0x84,0x24,0x8c,0x00,0x00,0x00,0x56};
-static const BYTE kSetTrE[] = {0x8b,0x44,0x24,0x04,0x53,0x55,0x56,0x8b,0xf0,0x8b,0xe9,0xc1,0xfe,0x08,0x83,0xe6};
-static const BYTE kGuiRender[] = {0x51,0x56,0x8b,0xf1,0x8d,0x46,0x08,0x50,0x8d,0x4c,0x24,0x08,0xe8,0x7f,0x6f,0x0f};
 static const BYTE kRamp[] = {0x8b,0x44,0x24,0x04,0x05,0x00,0x04,0x00,0x00,0xb9,0x00,0x01,0x00,0x00,0x8b,0xff};
 static const BYTE kUpdView[] = {0x83,0xec,0x7c,0x53,0x56,0x8b,0xf1,0x8b,0x8e,0x20,0x01,0x00,0x00,0x85,0xc9,0x57};
 
@@ -679,8 +615,6 @@ static void Init(HMODULE self) {
     g_bodySign = (int)GetPrivateProfileIntA("VR", "BodySign", 1, ini.c_str());
     g_stereoOn = (int)GetPrivateProfileIntA("VR", "Stereo", 1, ini.c_str());
     g_worldScale = (float)GetPrivateProfileIntA("VR", "WorldScale", 100, ini.c_str());
-    g_hudDiag = (int)GetPrivateProfileIntA("VR", "HudDiag", 1, ini.c_str());
-    g_hudScale = (float)GetPrivateProfileIntA("VR", "HudScale", 40, ini.c_str()) / 100.0f;
     Log("cocvr fase 4 | FovOverride=%d ExProbe=%d", g_fovOverride, g_exProbe);
     Log("VR=%d HeadTrack=%d FovV=%.0f BasePitch=%d HeadAim=%d HeadNode=%d BodyYaw=%d BodySign=%d Stereo=%d WorldScale=%.0f", g_vr, g_headTrack, g_vrFov, g_basePitch, g_headAim, g_headNode, g_bodyYaw, g_bodySign, g_stereoOn, g_worldScale);
 
@@ -707,13 +641,9 @@ static void Init(HMODULE self) {
             {0x457040, kDevPresent, sizeof kDevPresent, (void*)H_DevPresent, (void**)&o_DevPresent, "Dev_Present"},
             {0x49b070, kDynTex, sizeof kDynTex, (void*)H_DynTex, (void**)&o_DynTex, "Characters_UpdateDynTextures"},
             {0x4be240, kRamp, sizeof kRamp, (void*)H_Ramp, (void**)&o_Ramp, "GammaRamp"},
-            {0x4dfd90, kGuiSetup, sizeof kGuiSetup, (void*)H_GuiSetup, (void**)&o_GuiSetup, "GuiSetup"},
-            {0x45cfc0, kGuiRender, sizeof kGuiRender, (void*)H_GuiRender, (void**)&o_GuiRender, "GuiRender"},
-            {0x425490, kSetTrE, sizeof kSetTrE, (void*)H_SetTrE, (void**)&o_SetTrE, "Dev_SetTransform (diag)"},
         };
         int okN = 0;
-        for (int i = 0; i < 7; ++i) {
-            if (i == 6 && !g_hudDiag) break;
+        for (int i = 0; i < 4; ++i) {
             Site& s = st[i];
             MH_STATUS r = memcmp((void*)s.va, s.expect, s.len) ? MH_ERROR_UNSUPPORTED_FUNCTION : MH_CreateHook((void*)s.va, s.hook, s.orig);
             if (r == MH_OK) r = MH_EnableHook((void*)s.va);
