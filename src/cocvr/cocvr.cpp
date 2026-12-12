@@ -13,6 +13,7 @@
 #include "arms.h"
 #include "lightmath.h"
 #include "albedo.h"
+#include "shadow.h"
 #include <cstdio>
 #include <cstdarg>
 #include <cstring>
@@ -485,6 +486,7 @@ static void LampEyes(void* cam) {
             static int k = 0; if (k < 4) { ++k; Log("Lanterna olho %d: pos(%.1f %.1f %.1f) dir(%.3f %.3f %.3f) cos %.3f/%.3f alcance %.0f u", e, b.pos[0], b.pos[1], b.pos[2], b.dir[0], b.dir[1], b.dir[2], b.cosIn, b.cosOut, 1 / b.invRange); }
         }
         vr::SetEyeLight(e, &el);
+        if (e == 1) shadow::SetLight(el.on, el.pos, el.dir, el.cosOut, el.invRange, g_worldScale);   // 8e-3: o mapa de sombras sai da 1a passada (olho 1)
     }
 }
 
@@ -530,7 +532,7 @@ static void __fastcall H_SceneRender(void* scene, void* edx, void* dev) {
         g_pass = k + 1; g_passEye = e; ++g_passSerial;
         { float v[16], pm[16]; void* pProj = nullptr;   // fase 8e-1: vista-projecao da passada para a sonda (so copia)
           const bool ok = ReadFloats(pView, 0, v, 16) && ReadFloats(cam, 0x110, (float*)&pProj, 1) && pProj && ReadFloats(pProj, 0, pm, 16);
-          albedo::SetPassCamera(g_pass, e, ok ? v : nullptr, ok ? pm : nullptr); }
+          albedo::SetPassCamera(g_pass, e, ok ? v : nullptr, ok ? pm : nullptr); shadow::SetPassCamera(g_pass, e, ok ? v : nullptr, ok ? pm : nullptr); }
         o_SceneRender(scene, edx, dev);
     }
     g_pass = 0;
@@ -685,7 +687,7 @@ typedef HRESULT(STDMETHODCALLTYPE* Reset_t)(IDirect3DDevice9*, D3DPRESENT_PARAME
 // Reset do device: o INTZ (fase 8b) tem de ser solto antes e refeito depois, senao o D3D9 volta ao depth automatico.
 static HRESULT STDMETHODCALLTYPE H_Reset(IDirect3DDevice9* dev, D3DPRESENT_PARAMETERS* pp) {
     Log("Reset do device chamado (%ux%u)", pp ? pp->BackBufferWidth : 0, pp ? pp->BackBufferHeight : 0);
-    albedo::Release();
+    albedo::Release(); shadow::Release();
     const bool had = vr::ReleaseGameDepth(dev);
     if (pp && vr::Active() && GetPrivateProfileIntA("Light", "ForceNoMSAA", 0, g_ini.c_str())) { pp->MultiSampleType = D3DMULTISAMPLE_NONE; pp->MultiSampleQuality = 0; }
     HRESULT hr = o_Reset(dev, pp);
@@ -704,7 +706,7 @@ static HRESULT STDMETHODCALLTYPE H_CreateDevice(IDirect3D9* d3d, UINT ad, D3DDEV
     if (SUCCEEDED(hr) && out && *out) {
         void** vt = *(void***)(*out);
         if (vr::Active() && !o_BeginScene) { if (MH_CreateHook(vt[41], (void*)H_BeginScene, (void**)&o_BeginScene) == MH_OK) MH_EnableHook(vt[41]); Log("Hook BeginScene (device do jogo) %p", vt[41]); if (MH_CreateHook(vt[42], (void*)H_EndScene, (void**)&o_EndScene) == MH_OK) MH_EnableHook(vt[42]); if (MH_CreateHook(vt[82], (void*)H_DIP, (void**)&o_DIP) == MH_OK) MH_EnableHook(vt[82]); if (MH_CreateHook(vt[81], (void*)H_DP, (void**)&o_DP) == MH_OK) MH_EnableHook(vt[81]);
-            if (GetPrivateProfileIntA("Light", "DepthINTZ", 0, g_ini.c_str())) { albedo::Init(g_ini.c_str()); albedo::InstallHooks(vt, o_DIP, o_DP); } }
+            if (GetPrivateProfileIntA("Light", "DepthINTZ", 0, g_ini.c_str())) { albedo::Init(g_ini.c_str()); albedo::InstallHooks(vt, o_DIP, o_DP); shadow::Init(g_ini.c_str(), o_DIP, o_DP); } }
         if (vr::Active() && GetPrivateProfileIntA("Light", "DepthINTZ", 0, g_ini.c_str())) { vr::CreateGameDepth(*out); albedo::ProbeFormats(*out); }   // 8e-1: formatos do mapa de sombras (so log)
         if (!g_presentHooked && MH_CreateHook(vt[17], (void*)H_Present, (void**)&o_Present) == MH_OK && MH_EnableHook(vt[17]) == MH_OK) { g_presentHooked = true; Log("Hook Present ok"); }
     }

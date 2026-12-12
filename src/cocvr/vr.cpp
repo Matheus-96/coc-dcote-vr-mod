@@ -6,6 +6,7 @@
 #include "lightmath.h"
 #include "lightprobe.h"
 #include "albedo.h"
+#include "shadow.h"
 #include <d3d12.h>
 #include <dxgi1_4.h>
 #include <wrl/client.h>
@@ -574,6 +575,7 @@ void DrawLampModel(IDirect3DDevice9* dev, const EyeLight& el, bool inPass = fals
 void ReadLight3(const char* ini) {
     g_beamLight = GetPrivateProfileIntA("Light", "BeamLight", 40, ini) / 100.0f; g_beamObj = GetPrivateProfileIntA("Light", "BeamObj", 50, ini) / 100.0f;
     g_normalPx = (int)GetPrivateProfileIntA("Light", "NormalPx", 1, ini); if (g_normalPx < 1) g_normalPx = 1;
+    static bool first = true; if (!first) shadow::ReadTuning(); first = false;   // F4 rele tambem o vies e a suavidade das sombras
 }
 bool EnsureLight3(IDirect3DDevice9* dev) {
     if (g_ps3) return true;
@@ -632,10 +634,13 @@ bool GammaPass(IDirect3DDevice9* dev, IDirect3DSurface9* dst, int eye) {
             dev->SetPixelShaderConstantF(6, c6, 1); dev->SetPixelShaderConstantF(7, c7, 1); dev->SetPixelShaderConstantF(8, c8, 1);
             dev->SetVertexShader(g_vs3); dev->SetVertexDeclaration(g_decl3); dev->SetPixelShader(g_ps3);
             dev->SetTexture(3, av.color); dev->SetTexture(4, av.depth);
+            float S[16], s13[4], s14[4]; IDirect3DTexture9* st = nullptr;   // fase 8e-3: mapa de sombras da lanterna (c13.y = 0: sem sombra)
+            if (shadow::ForEye(eye, S, s13, s14, &st)) dev->SetTexture(5, st);
+            dev->SetPixelShaderConstantF(9, S, 4); dev->SetPixelShaderConstantF(13, s13, 1); dev->SetPixelShaderConstantF(14, s14, 1);
             static int logged = 0; if (logged < 2) { ++logged; Log("Luz: luz nova (8d-2) no olho %d", eye); }
         }
     }
-    for (DWORD s = 0; s < 5; ++s) {
+    for (DWORD s = 0; s < 6; ++s) {
         dev->SetSamplerState(s, D3DSAMP_MINFILTER, D3DTEXF_POINT); dev->SetSamplerState(s, D3DSAMP_MAGFILTER, s == 1 && !aview ? D3DTEXF_LINEAR : D3DTEXF_POINT);
         dev->SetSamplerState(s, D3DSAMP_MIPFILTER, D3DTEXF_NONE); dev->SetSamplerState(s, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
         dev->SetSamplerState(s, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP); dev->SetSamplerState(s, D3DSAMP_SRGBTEXTURE, 0);
@@ -652,7 +657,7 @@ bool GammaPass(IDirect3DDevice9* dev, IDirect3DSurface9* dst, int eye) {
     bool ok = SUCCEEDED(dev->BeginScene());
     if (ok) { ok = SUCCEEDED(light3 ? dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, q3, sizeof q3[0]) : dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, q, sizeof(V))); dev->EndScene(); }
     dev->SetTexture(2, nullptr);                  // o INTZ volta a ser so a profundidade do jogo
-    if (aview || light3) { dev->SetTexture(1, nullptr); dev->SetTexture(3, nullptr); dev->SetTexture(4, nullptr); }   // o INTZ do buffer volta a ser depth na proxima passada
+    if (aview || light3) { dev->SetTexture(1, nullptr); dev->SetTexture(3, nullptr); dev->SetTexture(4, nullptr); dev->SetTexture(5, nullptr); }   // o INTZ do buffer (e o mapa de sombras) volta a ser depth na proxima passada
     if (ok && el.model && !g_lampInPass[eye]) DrawLampModel(dev, el);
     g_lampInPass[eye] = false;
     dev->SetRenderTarget(0, oldRt); dev->SetDepthStencilSurface(oldDs);
@@ -874,7 +879,7 @@ void OnPresent(IDirect3DDevice9* dev, const FrameInfo& fi) {
     static bool darkDown = false;      // F12: liga/desliga o escurecimento (uma leitura por frame, nao por olho)
     if (g_darkKey) { const bool k = (GetAsyncKeyState(g_darkKey) & 0x8000) != 0; if (k && !darkDown) { g_darkRt = !g_darkRt; Log("Luz: escurecimento %s (F12)", g_darkRt ? "LIGADO" : "desligado"); } darkDown = k; }
 
-    albedo::PollKeys();               // fase 8d-1: vista do buffer de cor da textura
+    albedo::PollKeys(); shadow::PollKeys();               // fase 8d-1: vista do buffer de cor da textura
     static bool bmDown = false;       // fase 8d-2: feixe aprovado <-> luz nova
     if (g_beamModelKey) { const bool k = (GetAsyncKeyState(g_beamModelKey) & 0x8000) != 0; if (k && !bmDown) { g_beamModel = !g_beamModel; ReadLight3(g_lightIni.c_str()); Log("Luz: BeamModel=%d (%s) | relido do ini: BeamLight=%.2f BeamObj=%.2f NormalPx=%d", g_beamModel, g_beamModel ? "luz nova sobre a cor da textura" : "feixe aprovado da 8c", g_beamLight, g_beamObj, g_normalPx); } bmDown = k; }
     static bool dvDown = false;       // F11: mostra a profundidade lida em cinza (diagnostico da 8b)

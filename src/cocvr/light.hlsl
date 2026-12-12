@@ -8,11 +8,15 @@
 // c6: x = 1/largura, y = 1/altura, z = tanH, w = tanV (projecao simetrica do frame)
 // c7: rgb = cor da luz x BeamLight, w = tolerancia da comparacao de profundidade
 // c8: x = 1 se o buffer foi gravado nesta passada, y = distancia dos vizinhos da normal (pixels), z = forca do feixe antigo nos pixels fora do buffer (BeamObj)
+// Fase 8e-3 (mapa de sombras da lanterna, s5 = INTZ gravado na 1a passada): c9-c12 = linhas da matriz espaco do olho -> recorte da lanterna;
+// c13: x = 1/tamanho do mapa, y = 1 com sombra, z = raio do PCF (texels), w = vies fixo (unidades); c14: x = _33, y = _43 da projecao da lanterna,
+// z = vies por distancia (unidades por unidade). A visibilidade multiplica a luz nos dois caminhos (buffer e feixe antigo).
 sampler img : register(s0);
 sampler lut : register(s1);
 sampler dep : register(s2);
 sampler alb : register(s3);
 sampler dalb : register(s4);
+sampler shm : register(s5);
 float4 c0 : register(c0);
 float4 c1 : register(c1);
 float4 c2 : register(c2);
@@ -22,6 +26,12 @@ float4 c5 : register(c5);
 float4 c6 : register(c6);
 float4 c7 : register(c7);
 float4 c8 : register(c8);
+float4 c9 : register(c9);
+float4 c10 : register(c10);
+float4 c11 : register(c11);
+float4 c12 : register(c12);
+float4 c13 : register(c13);
+float4 c14 : register(c14);
 
 void mainVS(float4 p : POSITION, out float4 o : POSITION) { o = p; }
 
@@ -31,6 +41,22 @@ float3 EyePos(float2 uv, float d) {
     return float3((2.0 * uv.x - 1.0) * c6.z * zl, (1.0 - 2.0 * uv.y) * c6.w * zl, -zl);
 }
 float3 AlbPos(float2 uv) { return EyePos(uv, tex2Dlod(dalb, float4(uv, 0, 0)).r); }
+
+// Visibilidade da lanterna no ponto P (espaco do olho): PCF 4x4, comparando distancias ao longo do eixo da lanterna (lineares).
+float Shadow(float3 P) {
+    float4 q = P.x * c9 + P.y * c10 + P.z * c11 + c12;
+    float2 uv = float2(0.5 + 0.5 * q.x / q.w, 0.5 - 0.5 * q.y / q.w) + 0.5 * c13.x;
+    if (c13.y < 0.5 || q.w <= 0.0 || any(uv < 0.0) || any(uv > 1.0)) return 1.0;
+    float zl = q.w - c13.w - c14.z * q.w;
+    float2 st = c13.x * c13.z;
+    float s = 0.0;
+    [unroll] for (int j = 0; j < 4; ++j)
+        [unroll] for (int i = 0; i < 4; ++i) {
+            float dm = tex2Dlod(shm, float4(uv + float2(i - 1.5, j - 1.5) * st, 0, 0)).r;
+            s += c14.y / (dm + c14.x) >= zl ? 1.0 : 0.0;
+        }
+    return s * (1.0 / 16.0);
+}
 
 float4 mainPS(float2 vpos : VPOS) : COLOR {
     float2 uv = (floor(vpos) + 0.5) * c6.xy;   // centro do pixel (vale com VPOS inteiro do D3D9 ou x,5 do D3D10); independe do quad
@@ -47,6 +73,7 @@ float4 mainPS(float2 vpos : VPOS) : COLOR {
     k = k * k * (3.0 - 2.0 * k);
     float att = saturate(1.0 - dist * c1.w);
     float f = k * att * att * c0.w * (d < 0.99999 ? 1.0 : 0.0);
+    [branch] if (f > 0.0) f *= Shadow(P);
     float3 outc;
     float da = tex2Dlod(dalb, float4(uv, 0, 0)).r;
     if (c8.x > 0.5 && abs(d - da) <= c7.w && d < 0.99999) {

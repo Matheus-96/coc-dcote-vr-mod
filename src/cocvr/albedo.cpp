@@ -3,6 +3,7 @@
 // saidas oT0 base, oT1 detalhe, oT2 lightmap, oD0 cor do vertice. BackgroundDiffuse*.pso: s0 base, s1 detalhe, s2 lightmap.
 #include "albedo.h"
 #include "arms.h"
+#include "shadow.h"
 #include "vr.h"
 #include "albedo_base_ps.h"
 #include "albedo_detail_ps.h"
@@ -122,7 +123,7 @@ HRESULT STDMETHODCALLTYPE H_CreateVS(IDirect3DDevice9* d, const DWORD* f, IDirec
 HRESULT STDMETHODCALLTYPE H_Clear(IDirect3DDevice9* d, DWORD n, const D3DRECT* r, DWORD f, D3DCOLOR c, float z, DWORD s) {
     if ((f & D3DCLEAR_ZBUFFER) && vr::GameDepthSurface()) {
         IDirect3DSurface9* ds = nullptr;
-        if (SUCCEEDED(d->GetDepthStencilSurface(&ds)) && ds) { if (ds == vr::GameDepthSurface()) { g_needClear = true; g_has = false; ++g_pClears; } ds->Release(); }
+        if (SUCCEEDED(d->GetDepthStencilSurface(&ds)) && ds) { if (ds == vr::GameDepthSurface()) { g_needClear = true; g_has = false; ++g_pClears; shadow::OnGameDepthClear(); } ds->Release(); }
     }
     return o_clear(d, n, r, f, c, z, s);
 }
@@ -410,6 +411,20 @@ void AfterDraw(IDirect3DDevice9* d, unsigned serial, int eye, bool indexed, bool
         }
     }
     ++g_drawEye[eye & 1];
+    if (shadow::Recording()) {   // 8e-3: projetores = cenario (vs Static_*), NPCs e moveis (como na 8e-2), opacos no backbuffer + INTZ do jogo; bracos e arma nunca
+        IDirect3DVertexShader9* vs = nullptr; d->GetVertexShader(&vs);
+        if (vs) {
+            const ShInfo& vi = Info(vs, false); const int fam = vi.kind, vo = vi.obj; vs->Release();
+            if (fam == fStatic || (vo && indexed && arms::DrawHooks() && !arms::OwnDraw())) {
+                IDirect3DSurface9 *rt = nullptr, *ds = nullptr; d->GetRenderTarget(0, &rt); d->GetDepthStencilSurface(&ds);
+                if (!g_bb) { IDirect3DSurface9* b = nullptr; if (SUCCEEDED(d->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &b)) && b) { g_bb = b; b->Release(); } }
+                DWORD blend = 0; d->GetRenderState(D3DRS_ALPHABLENDENABLE, &blend);
+                const bool cast = rt && rt == g_bb && ds && ds == vr::GameDepthSurface() && !blend;
+                if (rt) rt->Release(); if (ds) ds->Release();
+                if (cast) shadow::Draw(d, fam == fStatic, mir, indexed, t, base, mi, nv, start, pc);
+            }
+        }
+    }
     IDirect3DPixelShader9* ps = nullptr; d->GetPixelShader(&ps);
     const ShInfo& pi = Info(ps, true); const int kind = pi.kind, psObj = pi.obj;
     // 8e-2: NPC = vs Skinning de cena + ps Skinning_0/BumpSpec; movel = vs Movable sem ps, textura no estagio 0. Bracos e arma (OwnDraw, so no DIP) ficam de fora
