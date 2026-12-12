@@ -25,7 +25,28 @@ static int Add(int par, int id, Q4 q, V3 t, WORD fl = 9) {
 static const V3 kT[15] = {{5.6f, 3.3f, 6.1f}, {5.7f, 0.0f, 0.0f}, {3.6f, 0.0f, 0.0f}, {15.5f, -0.3f, 5.6f}, {4.2f, 0.0f, 0.0f}, {4.1f, 0.0f, 0.0f}, {15.2f, -1.4f, 1.8f}, {5.7f, 0.0f, 0.0f}, {4.5f, 0.0f, 0.0f}, {15.2f, -1.0f, -2.2f}, {4.0f, 0.0f, 0.0f}, {4.4f, 0.0f, 0.0f}, {13.7f, 0.4f, -5.7f}, {3.4f, 0.0f, 0.0f}, {3.3f, 0.0f, 0.0f}};
 static void AddFingers(int hand, int first, float m) { for (int d = 0; d < 5; ++d) for (int j = 0, p = hand; j < 3; ++j) { int i = d * 3 + j; Q4 q = kOpen[i]; q.x *= m; q.y *= m; p = Add(p, first + i, q, {kT[i].x, kT[i].y, kT[i].z * m}); } }
 static float QErr(Q4 a, Q4 b) { return 1 - fabsf(a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w); }
+// 0x536970 sobre a matriz crua, como o jogo faz (escala e reflexao incluidas)
+static Q4* __fastcall GameQ(Node* n, void*, Q4* o) {
+    const float* w = n->w; const float a = w[0], b = w[5], c = w[10]; float s;
+    if (a + b + c >= 0) { s = sqrtf(a + b + c + 1); *o = {(w[9] - w[6]) * .5f / s, (w[2] - w[8]) * .5f / s, (w[4] - w[1]) * .5f / s, s * .5f}; }
+    else if (c > a && c > b) { s = sqrtf(c - a - b + 1); *o = {(w[8] + w[2]) * .5f / s, (w[9] + w[6]) * .5f / s, s * .5f, (w[4] - w[1]) * .5f / s}; }
+    else if (b > a) { s = sqrtf(b - a - c + 1); *o = {(w[4] + w[1]) * .5f / s, s * .5f, (w[9] + w[6]) * .5f / s, (w[2] - w[8]) * .5f / s}; }
+    else { s = sqrtf(a - b - c + 1); *o = {s * .5f, (w[4] + w[1]) * .5f / s, (w[8] + w[2]) * .5f / s, (w[9] - w[6]) * .5f / s}; }
+    return o;
+}
+static V3 g_shot; static void __fastcall FakeShot(void*, void*, BYTE* r) { g_shot = *(V3*)(r + 0x10); }
+static float Ang(V3 a, V3 b) { return acosf(fmaxf(-1, fminf(1, Dot(Unit(a, {}), Unit(b, {}))))) * 57.3f; }
+// Clarao e chumbos: eixo Z do no do cano (frente do clarao) pela conta do jogo e pela nossa; direcao que chega ao tiro da espingarda.
+static float g_flash[2], g_pellet, g_npc; static double g_sum; static int g_cnt;
+static void CheckShot(Node* s, Node* t, Node* other) {
+    V3 z{s->w[8], s->w[9], s->w[10]}; Q4 q; GameQ(s, nullptr, &q); float e = Ang(FromQ(q).r[2], z); g_sum += e; ++g_cnt; g_flash[0] = fmaxf(g_flash[0], e);
+    H_NodeQ(s, nullptr, &q); g_flash[1] = fmaxf(g_flash[1], Ang(FromQ(q).r[2], z) + 100 * fabsf(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w - 1));
+    BYTE self[0x50] = {}, req[0x30] = {}; const V3 look{.6f, .8f, 0}; *(Node**)(self + 0x28) = s; *(Node**)(self + 0x30) = t; req[0x24] = 1; *(V3*)(req + 0x10) = look;
+    H_Shotgun(self, nullptr, req); g_pellet = fmaxf(g_pellet, Ang(g_shot, Pos(t) - Pos(s)) + 1000 * Len(*(V3*)(req + 0x10) - look));
+    *(Node**)(self + 0x28) = other; H_Shotgun(self, nullptr, req); g_npc = fmaxf(g_npc, Len(g_shot - look));          // arma de NPC: pedido intacto
+}
 int main() {
+    o_NodeQ = GameQ; o_Shotgun = FakeShot;
     // o exe fica em 0x400000 e g_area cobre 0x564c80 e 0x8a6768
     if ((DWORD)g_area > 0x560000 || (DWORD)g_area + sizeof g_area < 0x8b0000) { printf("area em %p nao cobre os enderecos\n", g_area); return 2; }
     DWORD old; if (!VirtualProtect((void*)0x564000, 0x1000, PAGE_EXECUTE_READWRITE, &old)) { puts("VirtualProtect"); return 2; }
@@ -83,6 +104,7 @@ int main() {
         const float hy = rnd(-1, 1); f.st.head = {{0, sinf(hy), 0, cosf(hy)}, {rnd(-.3f, .3f), 0, rnd(-.3f, .3f)}, true};
         for (int h = 0; h < 2; ++h) { auto& p = f.st.hand[h]; p.p[0] = rnd(-.6f, .6f); p.p[1] = rnd(-.7f, .3f); p.p[2] = rnd(-.8f, .3f); Q4 q{rnd(-.6f, .6f), rnd(-.6f, .6f), rnd(-.6f, .6f), 1}; float k = 1 / std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + 1); p.aimQ[0] = q.x * k; p.aimQ[1] = q.y * k; p.aimQ[2] = q.z * k; p.aimQ[3] = k; p.valid = true; }
         g_hookT = GetTickCount64(); OnFrame(f); Prop(At(root), nullptr, 1);                 // o jogo repropaga a partir dos locais
+        if (!rifle) CheckShot(At(bs), At(bt), At(pe));
         for (int h = 0; h < 2; ++h) {
             Arm& a = g_arm[h]; const int c = 1 - h; if (!a.applied) { ++lbad; continue; }
             auto V = [](const Node* n, V3 v) { return V3{v.x * n->w[0] + v.y * n->w[4] + v.z * n->w[8], v.x * n->w[1] + v.y * n->w[5] + v.z * n->w[9], v.x * n->w[2] + v.y * n->w[6] + v.z * n->w[10]}; };
@@ -95,6 +117,17 @@ int main() {
         }
     }
     printf("Hand=L: posicao max %.3f u | cano/frente max %.3f graus | cima max %.3f | casos ruins %d\n", lp, la, lu, lbad);
+    printf("Hand=L: clarao fora do cano: conta do jogo media %.0f max %.0f graus, corrigida max %.3f | chumbos x cano max %.3f graus | NPC alterado %.4f\n", g_sum / g_cnt, g_flash[0], g_flash[1], g_pellet, g_npc);
+    if (g_flash[1] > .2f || g_pellet > .2f || g_npc > 0) ++bad;
+    // Hand=R, escala 0,75
+    g_left = false; g_scale = .75f; g_flash[0] = g_flash[1] = g_pellet = 0; g_sum = 0; g_cnt = 0; At(w)->flags = 0x11; At(rf)->flags = 0x15;
+    for (int it = 0; it < 5000; ++it) {
+        Frame f{}; float y = rnd(-3, 3); f.fwd[0] = cosf(y); f.fwd[1] = sinf(y); f.right[0] = sinf(y); f.right[1] = -cosf(y); f.up[2] = 1; f.pos[2] = 175; f.scale = 100; f.refYaw = rnd(-3, 3); f.st.head = {{0, 0, 0, 1}, {0, 0, 0}, true};
+        for (auto& p : f.st.hand) { p.p[0] = .2f; p.p[1] = -.3f; p.p[2] = -.4f; Q4 q{rnd(-.6f, .6f), rnd(-.6f, .6f), rnd(-.6f, .6f), 1}; float k = 1 / std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + 1); p.aimQ[0] = q.x * k; p.aimQ[1] = q.y * k; p.aimQ[2] = q.z * k; p.aimQ[3] = k; p.valid = true; }
+        g_hookT = GetTickCount64(); OnFrame(f); Prop(At(root), nullptr, 1); CheckShot(At(bs), At(bt), At(pe));
+    }
+    printf("Hand=R: clarao fora do cano: conta do jogo media %.0f max %.0f graus, corrigida max %.3f | chumbos x cano max %.3f graus\n", g_sum / g_cnt, g_flash[0], g_flash[1], g_pellet);
+    if (g_flash[1] > .2f || g_pellet > .2f) ++bad;
     bad += lbad; worstP = fmaxf(worstP, lp); worstA = fmaxf(worstA, fmaxf(la, lu));
     Release(); float dl = 0; for (int i = 0; i < g_n; ++i) for (int k = 0; k < 16; ++k) dl = fmaxf(dl, fabsf(At(i)->w[k] - before[i].w[k]));
     printf("Release: diferenca max do mundo original %.4f\n", dl);

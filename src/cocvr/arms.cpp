@@ -407,6 +407,38 @@ void RealMuzzle(void* self) {
 }
 void __fastcall H_Barrel(void* self, void* edx) { o_Barrel(self, edx); RealMuzzle(self); armprobe::OnBarrel(self, _ReturnAddress()); }
 
+// No pendurado na arma empunhada pelo jogador?
+bool OnWeapon(const Node* n) {
+    for (int i = 0; i < 24 && n && g_w.n; ++i) { if (n == g_w.n) return true; n = n->parent == 0xFFFF ? nullptr : At(n->parent); }
+    return false;
+}
+// Espingarda (CoCWeaponBallisticsShotgun::Fire, 0x4e9d60): as outras armas atiram na direcao do cano, mas ela espalha os chumbos em volta da
+// direcao do pedido (+0x10), que o jogador preenche com o olhar. Troca pela do cano, ja normalizada, so na arma do jogador.
+typedef void(__fastcall* Fire_t)(void*, void*, BYTE*); Fire_t o_Shotgun = nullptr;
+void __fastcall H_Shotgun(void* self, void* edx, BYTE* req) {
+    V3 look{}; bool put = false;
+    __try {
+        const Node *s = *(Node**)((BYTE*)self + 0x28), *t = *(Node**)((BYTE*)self + 0x30);
+        if (g_on && g_arm[1].applied && req && req[0x24] && s && t && OnWeapon(s)) {
+            V3& d = *(V3*)(req + 0x10); look = d; d = Unit(Pos(t) - Pos(s), look); put = true;
+            static int k = 0; if (k++ < 40) Log("Bracos: espingarda, chumbos pelo cano (%.3f %.3f %.3f), olhar era (%.3f %.3f %.3f), diferenca %.1f graus", d.x, d.y, d.z, look.x, look.y, look.z,
+                std::acos(std::fmax(-1.f, std::fmin(1.f, Dot(d, look)))) * 57.2958f);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    o_Shotgun(self, edx, req);
+    if (put) *(V3*)(req + 0x10) = look;
+}
+// Rotacao de mundo de um no (0x5645f0): o jogo converte a matriz em quaternion supondo escala 1 e sem reflexao; com os bracos em escala 0,75 ou
+// refletidos o resultado sai torto, e o clarao do tiro (0x4e75b0) e a fumaca o usam. Na arma: matriz normalizada e, se refletida, com o X
+// invertido. O cano dos nos de clarao e o Z, que fica intacto.
+typedef Q4*(__fastcall* NodeQ_t)(Node*, void*, Q4*); NodeQ_t o_NodeQ = nullptr;
+Q4* __fastcall H_NodeQ(Node* n, void* edx, Q4* out) {
+    __try {
+        if (g_on && OnWeapon(n)) { M3 r = Rot(n); if (Dot(r.r[0], Cross(r.r[1], r.r[2])) < 0) r.r[0] = r.r[0] * -1.f; *out = ToQ(r); return out; }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    return o_NodeQ(n, edx, out);
+}
+
 // Hand=L: malha refletida tem o sentido dos triangulos invertido. Skinning (0x4729c0): determinante dos ossos da paleta (3 linhas x 4
 // colunas por osso em 0x78c0c0, montada logo antes do desenho). Malha rigida (0x471750): mundo em 0x6f6fd0, valido se 0x6f6eb5 == 0.
 typedef void(__cdecl* Skin_t)(void*, void*, void*); Skin_t o_Skin = nullptr;
@@ -419,6 +451,8 @@ float Det(const float* a, const float* b, const float* c) { return Dot({a[0], a[
 
 const BYTE kSkin[] = {0x83, 0xec, 0x14, 0x53, 0x55, 0x56, 0x8b, 0x74, 0x24, 0x28, 0x57, 0x8b, 0xce, 0xe8, 0x9e, 0xa2};
 const BYTE kRigid[] = {0x8b, 0x44, 0x24, 0x0c, 0x53, 0x55, 0x56, 0x8b, 0x74, 0x24, 0x10, 0x57, 0x50, 0x56, 0xe8, 0xed};
+const BYTE kShotgun[] = {0x81, 0xec, 0xa8, 0x00, 0x00, 0x00, 0x53, 0x55, 0x56, 0x57, 0x8b, 0xf9, 0x8d, 0x4c, 0x24, 0x5c};
+const BYTE kNodeQ[] = {0x56, 0x8b, 0x74, 0x24, 0x08, 0x83, 0xc1, 0x2a, 0x51, 0x8b, 0xce, 0xe8, 0xb0, 0x26, 0xfd, 0xff};
 const BYTE kArms[] = {0x56, 0x8b, 0xf1, 0x8b, 0x0e, 0xe8, 0x76, 0x98, 0xff, 0xff, 0x8b, 0x4e, 0x04, 0x5e, 0xe9, 0x3d};
 const BYTE kBarrel[] = {0x83, 0xec, 0x44, 0x57, 0x8b, 0xf9, 0x83, 0x7f, 0x28, 0x00, 0x75, 0x14, 0x6a, 0x5f, 0x68, 0x28};
 const BYTE kProp[] = {0x83, 0xec, 0x40, 0x53, 0x8b, 0xd9, 0x66, 0x8b, 0x03, 0x66, 0x0f, 0xb6, 0x4c, 0x24, 0x48, 0x25};
@@ -464,8 +498,10 @@ void Init(const char* ini, bool codeOk, bool vrOn) {
     if (!g_on && !armprobe::Enabled()) { Log("Bracos nos controles: desligado"); return; }
     struct { DWORD va; const BYTE* p; size_t n; void* h; void** o; const char* name; } s[] = {
         {0x542850, kArms, sizeof kArms, (void*)H_Arms, (void**)&o_Arms, "CoCPlayerArms::Update"},
-        {0x4ea5d0, kBarrel, sizeof kBarrel, (void*)H_Barrel, (void**)&o_Barrel, "WeaponBallistics::BarrelOrigin"}};
-    for (int i = 0; i < 2; ++i) {
+        {0x4ea5d0, kBarrel, sizeof kBarrel, (void*)H_Barrel, (void**)&o_Barrel, "WeaponBallistics::BarrelOrigin"},
+        {0x4e9d60, kShotgun, sizeof kShotgun, (void*)H_Shotgun, (void**)&o_Shotgun, "WeaponBallisticsShotgun::Fire"},
+        {0x5645f0, kNodeQ, sizeof kNodeQ, (void*)H_NodeQ, (void**)&o_NodeQ, "HfeNode::GetWorldRotation"}};
+    for (int i = 0; i < 4; ++i) {
         MH_STATUS r = memcmp((void*)s[i].va, s[i].p, s[i].n) ? MH_ERROR_UNSUPPORTED_FUNCTION : MH_CreateHook((void*)s[i].va, s[i].h, s[i].o);
         if (r == MH_OK) r = MH_EnableHook((void*)s[i].va);
         Log("Bracos: hook %s @0x%x -> %s", s[i].name, s[i].va, r == MH_ERROR_UNSUPPORTED_FUNCTION ? "prologo NAO confere" : MH_StatusToString(r));
