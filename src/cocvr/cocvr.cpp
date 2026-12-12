@@ -329,6 +329,9 @@ static int __fastcall H_DynTex(void* self, void* edx, void* dev, void* a) { if (
 static HRESULT __fastcall H_DevPresent(void* self, void* edx, void* a, void* b, void* c, void* d) {
     if (g_pass) {
         IDirect3DDevice9* dev = nullptr; ReadFloats(self, 0x68, (float*)&dev, 1);
+        // O cursor do jogo e desenhado por 0x404f40 dentro deste wrapper, depois da nossa captura: com menu ativo, desenha antes.
+        // (0x6c7ff8 != 0 = imagem unica pendente que 0x404f40 consome e zera: nao mexe.)
+        if (input::MenuActive() && *(volatile BYTE*)0x6c7ffc && !*(void* volatile*)0x6c7ff8) ((void(__cdecl*)(void*))0x404f40)(self);
         g_eyeOk[g_passEye] = dev && vr::CaptureEye(dev, g_passEye);
         { static int k = 0; float vm[16]; void* pv = nullptr;
           if (k < 6 && ReadFloats(g_frame.cam, 0x114, (float*)&pv, 1) && pv && ReadFloats(pv, 0, vm, 16)) { ++k; Log("Present na passada %d (olho %d): view linha3 = %.2f %.2f %.2f | col0 = %.3f %.3f %.3f", g_pass, g_passEye, vm[12], vm[13], vm[14], vm[0], vm[4], vm[8]); } }

@@ -296,3 +296,8 @@ Pedido do usuário. Analógico direito para cima = pular (`RStickUp=b10`), para 
 ## 2026-12-11 — Fase 5: toque duplo, causa real
 **Log**: `0x417e90` roda 60/s **também no jogo**; o cursor liga quando a tela de menu atual não é "BLANK" (`0x40e490`), e isso pisca por 1–2 frames o tempo todo durante o jogo (avisos/telas 2D). Um A apertado em modo jogo (tecla S) virava Enter quando o modo piscava para menu, e depois S de novo = segundo "usar".
 **Correção**: botões e analógico esquerdo têm o **mesmo destino em qualquer modo** (saíram A=Enter, B=Esc e as setas dos menus). Só o analógico direito depende do modo (cursor × giro + pular/agachar), que só troca depois de 0,15 s estável (log `analogico direito em modo JOGO/MENU`). Nos menus: cursor + gatilho direito (clique) + Menu (Esc).
+
+## 2026-12-11 — Fase 5: menus com teclas de volta e cursor no headset
+**Usuário**: toque duplo resolvido; mas nos menus só o cursor funciona (ruim) e **o cursor não aparece no headset**, só no monitor.
+**Causa do cursor**: o jogo desenha o cursor em `0x404f40` (cdecl, arg = wrapper do device), chamado dentro de `Dev_Present` `0x457040` (em `0x457054`), **depois** da nossa captura dos olhos. Fora do estéreo (menu principal) a captura é no Present real e o cursor aparece.
+**Correções**: (1) nas passadas estéreo, com modo menu estável e o byte do cursor ligado, `H_DevPresent` chama `0x404f40` antes de capturar (se `0x6c7ff8` estiver pendente, não chama: ela o consome). (2) Nos menus voltam A = Enter, B = Esc e analógico esquerdo = setas, agora **com trava por toque**: cada botão/direção guarda o modo do momento em que foi apertado até ser solto (é o que evita o toque duplo). Não testado; instalação pendente (jogo aberto).

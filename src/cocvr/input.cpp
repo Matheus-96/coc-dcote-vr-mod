@@ -148,7 +148,7 @@ void Tick(const vr::Pad& p) {
 // Estado desejado de uma leitura
 struct Want { BYTE keys[256]; bool mbtn[4]; float dx, dy; };
 // Cada caminho de leitura (device x GetDeviceState/GetDeviceData) consome os toques e o tempo por conta propria.
-struct Path { unsigned consumed[vr::BtnCount]; unsigned esc, up, down; double lastT; float fx, fy; BYTE sentKeys[256]; bool sentBtn[4]; bool init; };
+struct Path { unsigned consumed[vr::BtnCount]; bool was[vr::BtnCount + 4], latchGp[vr::BtnCount + 4]; unsigned esc, up, down; double lastT; float fx, fy; BYTE sentKeys[256]; bool sentBtn[4]; bool init; };
 
 void Apply(Want& w, const Target& tg, bool mouseDev) {
     Target t = tg; Bind b;
@@ -168,13 +168,23 @@ void Compute(Path& ps, bool mouseDev, bool turnHere, Want& w) {
     if (!p.focused) return;
     float dz = g_dz / 100.0f;
     if (esc && !mouseDev) { w.keys[DIK_ESCAPE] = 0x80; static int l = 0; if (l++ < 30) Log("Controles: Esc injetado [%s]", gp ? "jogo" : "menu"); }
-    // Botoes e analogico esquerdo: o mesmo destino em qualquer modo (trocar o destino no meio de um toque gerava toque duplo).
-    // Nos menus: cursor no analogico direito, gatilho direito = clique (atirar = botao esquerdo do mouse), Menu = Esc.
-    if (p.ly > dz) Apply(w, {TBind, 0}, mouseDev);
-    if (p.ly < -dz) Apply(w, {TBind, 1}, mouseDev);
-    if (p.lx < -dz) Apply(w, {TBind, 2}, mouseDev);
-    if (p.lx > dz) Apply(w, {TBind, 3}, mouseDev);
-    for (int i = 0; i < vr::BtnCount; ++i) if (act[i] && i != vr::BtnMenu) Apply(w, g_map[i], mouseDev);
+    // Cada botao (e cada direcao do analogico esquerdo) guarda o modo do momento em que foi apertado ate ser solto:
+    // o modo pode piscar no meio de um toque e trocar o destino geraria toque duplo.
+    auto latch = [&](int i, bool on) { if (on && !ps.was[i]) ps.latchGp[i] = gp; ps.was[i] = on; return on; };
+    const bool dir[4] = {p.ly > dz, p.ly < -dz, p.lx < -dz, p.lx > dz};
+    static const BYTE arrows[4] = {DIK_UP, DIK_DOWN, DIK_LEFT, DIK_RIGHT};
+    for (int d = 0; d < 4; ++d) {
+        int i = vr::BtnCount + d;
+        if (!latch(i, dir[d])) continue;
+        if (ps.latchGp[i]) Apply(w, {TBind, d}, mouseDev);
+        else if (!mouseDev && std::fabs(d < 2 ? p.ly : p.lx) > 0.5f) w.keys[arrows[d]] = 0x80;
+    }
+    for (int i = 0; i < vr::BtnCount; ++i) {
+        if (i == vr::BtnMenu || !latch(i, act[i])) continue;
+        if (!ps.latchGp[i] && i == vr::BtnA) { if (!mouseDev) w.keys[DIK_RETURN] = 0x80; }      // menus: A = Enter
+        else if (!ps.latchGp[i] && i == vr::BtnB) { if (!mouseDev) w.keys[DIK_ESCAPE] = 0x80; } // menus: B = Esc
+        else Apply(w, g_map[i], mouseDev);                                                       // gatilho direito = clique
+    }
     if (gp) {
         if (g_upCount != upPrev) Apply(w, g_stickUp, mouseDev);
         if (g_downCount != downPrev) Apply(w, g_stickDown, mouseDev);
@@ -298,6 +308,7 @@ HRESULT WINAPI H_DI8Create(HINSTANCE h, DWORD v, REFIID r, void** out, void* out
 }  // namespace
 
 bool g_headHave = false;                 // OnHeading tem amostra anterior valida
+bool MenuActive() { return !Gameplay(); }
 void SetGameplay(bool on) {
     // frames soltos sem camera (carga de trecho, troca de estado) nao contam como menu: so depois de ~0,25 s seguidos
     static int offFrames = 0; offFrames = on ? 0 : offFrames + 1;

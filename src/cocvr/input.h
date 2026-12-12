@@ -8,4 +8,6 @@ void Init(const char* iniPath, bool bindTable);
 void SetGameplay(bool on);
 // Yaw do corpo do jogo (rad, antes do giro da cabeca), uma vez por frame: calibra contagens do mouse por grau.
 void OnHeading(float rad);
+// Modo menu estavel (cursor do jogo ativo ha >= 0,15 s, ou sem camera do jogador).
+bool MenuActive();
 }
