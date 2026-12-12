@@ -25,6 +25,15 @@ Projeto pessoal em desenvolvimento, sem vínculo com os detentores do jogo. O re
 
 OpenXR SDK e MinHook são baixados sozinhos na primeira compilação (precisa de internet). SteamVR e Meta Quest Link não são necessários.
 
+## Instalação rápida (sem compilar)
+
+1. Faça o passo 1 abaixo (jogo + HD Patch).
+2. Instale o [Visual C++ Redistributable **x86**](https://aka.ms/vc14/vc_redist.x86.exe).
+3. Baixe o zip em [Releases](https://github.com/Matheus-96/coc-dcote-vr-mod/releases/latest) e extraia na pasta do jogo (a que contém `Engine`).
+4. Siga o passo 4.
+
+Os itens 5 e 6 da tabela só são necessários para compilar.
+
 ## Passo a passo
 
 ### 1. Jogo
