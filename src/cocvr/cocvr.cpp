@@ -528,6 +528,9 @@ static void __fastcall H_SceneRender(void* scene, void* edx, void* dev) {
         if (k == 1) *kWaterToggle = water;   // os dois olhos veem a agua no mesmo estado (reflexo/superficie)
         if (!SetEye(cam, pView, e)) { LoadCam(cam, pView, save); ((Frustum_t)0x434c30)(cam, nullptr); }
         g_pass = k + 1; g_passEye = e; ++g_passSerial;
+        { float v[16], pm[16]; void* pProj = nullptr;   // fase 8e-1: vista-projecao da passada para a sonda (so copia)
+          const bool ok = ReadFloats(pView, 0, v, 16) && ReadFloats(cam, 0x110, (float*)&pProj, 1) && pProj && ReadFloats(pProj, 0, pm, 16);
+          albedo::SetPassCamera(g_pass, e, ok ? v : nullptr, ok ? pm : nullptr); }
         o_SceneRender(scene, edx, dev);
     }
     g_pass = 0;
@@ -580,24 +583,24 @@ static HRESULT(STDMETHODCALLTYPE* o_DIP)(IDirect3DDevice9*, D3DPRIMITIVETYPE, IN
 static HRESULT(STDMETHODCALLTYPE* o_DP)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UINT, UINT);
 static HRESULT STDMETHODCALLTYPE H_DIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT b, UINT mi, UINT nv, UINT si, UINT pc) {
     ++g_draws; DWORD c = D3DCULL_NONE;
-    const bool mir = arms::MirroredDraw(); HRESULT hr;
+    const bool mir = arms::MirroredDraw(); HRESULT hr; bool flipped = false;
     if (!mir) hr = o_DIP(d, t, b, mi, nv, si, pc);
     else {
         const bool read = SUCCEEDED(d->GetRenderState(D3DRS_CULLMODE, &c)); arms::CullResult(!read ? 2 : c == D3DCULL_NONE ? 1 : 0);
         if (!read || c == D3DCULL_NONE) hr = o_DIP(d, t, b, mi, nv, si, pc);
         else {
-            d->SetRenderState(D3DRS_CULLMODE, c == D3DCULL_CW ? D3DCULL_CCW : D3DCULL_CW);   // devolvido em seguida: a engine guarda o estado em cache
+            flipped = true; d->SetRenderState(D3DRS_CULLMODE, c == D3DCULL_CW ? D3DCULL_CCW : D3DCULL_CW);   // devolvido em seguida: a engine guarda o estado em cache
             hr = o_DIP(d, t, b, mi, nv, si, pc); d->SetRenderState(D3DRS_CULLMODE, c);
         }
     }
     // fase 8c: a lanterna entra na passada da cena logo depois do primeiro desenho dos bracos (mesmo depth e camera da mao); uma vez por passada
     if (g_pass && g_lampOn && g_lampPassDrawn != g_passSerial && arms::OwnDraw()) { g_lampPassDrawn = g_passSerial; vr::DrawLampInPass(d, g_passEye); }
-    if (g_pass) albedo::AfterDraw(d, g_passSerial, g_passEye, true, t, b, mi, nv, si, pc);   // fase 8d-1: cenario estatico repetido no buffer de cor da textura
+    if (g_pass) albedo::AfterDraw(d, g_passSerial, g_passEye, true, flipped, t, b, mi, nv, si, pc);   // fase 8d-1/8e-2: cenario, NPCs e moveis repetidos no buffer de cor da textura
     return hr;
 }
 static HRESULT STDMETHODCALLTYPE H_DP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT sv, UINT pc) {
     ++g_draws; const HRESULT hr = o_DP(d, t, sv, pc);
-    if (g_pass) albedo::AfterDraw(d, g_passSerial, g_passEye, false, t, 0, 0, 0, sv, pc);
+    if (g_pass) albedo::AfterDraw(d, g_passSerial, g_passEye, false, false, t, 0, 0, 0, sv, pc);
     return hr;
 }
 
@@ -702,7 +705,7 @@ static HRESULT STDMETHODCALLTYPE H_CreateDevice(IDirect3D9* d3d, UINT ad, D3DDEV
         void** vt = *(void***)(*out);
         if (vr::Active() && !o_BeginScene) { if (MH_CreateHook(vt[41], (void*)H_BeginScene, (void**)&o_BeginScene) == MH_OK) MH_EnableHook(vt[41]); Log("Hook BeginScene (device do jogo) %p", vt[41]); if (MH_CreateHook(vt[42], (void*)H_EndScene, (void**)&o_EndScene) == MH_OK) MH_EnableHook(vt[42]); if (MH_CreateHook(vt[82], (void*)H_DIP, (void**)&o_DIP) == MH_OK) MH_EnableHook(vt[82]); if (MH_CreateHook(vt[81], (void*)H_DP, (void**)&o_DP) == MH_OK) MH_EnableHook(vt[81]);
             if (GetPrivateProfileIntA("Light", "DepthINTZ", 0, g_ini.c_str())) { albedo::Init(g_ini.c_str()); albedo::InstallHooks(vt, o_DIP, o_DP); } }
-        if (vr::Active() && GetPrivateProfileIntA("Light", "DepthINTZ", 0, g_ini.c_str())) vr::CreateGameDepth(*out);
+        if (vr::Active() && GetPrivateProfileIntA("Light", "DepthINTZ", 0, g_ini.c_str())) { vr::CreateGameDepth(*out); albedo::ProbeFormats(*out); }   // 8e-1: formatos do mapa de sombras (so log)
         if (!g_presentHooked && MH_CreateHook(vt[17], (void*)H_Present, (void**)&o_Present) == MH_OK && MH_EnableHook(vt[17]) == MH_OK) { g_presentHooked = true; Log("Hook Present ok"); }
     }
     return hr;

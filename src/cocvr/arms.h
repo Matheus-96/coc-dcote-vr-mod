@@ -17,6 +17,8 @@ bool TwoHanded();                                  // arma em maos que exige as 
 // Dentro de DrawIndexedPrimitive: a malha deste desenho esta refletida (Hand=L), logo o culling tem de ser trocado.
 bool MirroredDraw();
 bool OwnDraw();                                    // o desenho que acabou de passar por MirroredDraw e malha na escala dos bracos (bracos/mao/arma)
+bool DrawHooks();                                  // fase 8e-2: ganchos de desenho instalados (Hand=L); sem eles OwnDraw e sempre false
+int DrawKind();                                    // fase 8e-1: 1 = dentro do desenho com skinning (0x4729c0), 2 = rigido (0x471750), 0 = fora (ganchos so com Hand=L)
 void CullResult(int r);                            // so log: 0 = trocado, 1 = ja era NONE, 2 = GetRenderState falhou
 // Camera do quadro pronta: guarda o referencial e refaz o IK (o gancho dos bracos pode ter rodado com a camera do quadro anterior).
 void OnFrame(const Frame& f);

@@ -120,6 +120,19 @@ Rodada 7 (2026-12-12): melhoria da luz da lanterna (fase 8d). O feixe da 8b/8c f
 | Etapas | **8d-1**: sonda (shaders, estágios de textura, formatos de vértice e contagem dos desenhos do cenário por olho) + gravação do buffer + vista F6, sem luz nova. Sucesso: texturas reconhecíveis sem a luz fixa, 60 fps, os dois olhos iguais e sem atraso de um quadro. **8d-2**: luz nova com normal + F8. Nenhuma começa sem autorização |
 | Desempenho | Se a 8d-1 derrubar os 60 fps (os desenhos do cenário dobram): primeiro gravar o buffer em meia resolução; se ainda cair, G1 é descartada e G2 volta à mesa |
 
+Rodada 8 (2026-12-12): sombras da lanterna e NPCs claros (fase 8e). Pedido do usuário depois da 8d: "seguir para as sombras"; os NPCs ficam claros demais, como os objetos fora do buffer antes do `BeamObj`. Causa: os NPCs (`Skinning_*`) vão pelo feixe antigo, cujo `lift` clareia muito os pixels escuros. Registradores conferidos offline (`fxc /dumpbin`): `Skinning_*`, `Skinning_*_Shadow`, `Movable_NoLight_*` e `Movable_VertexLight_*` usam todos `matFinal` em c0–c3 (row_major); nos `Skinning_*` a paleta dos ossos começa em c9. Em `Skinning_0.pso`, s0 `lmTexBase` é a cor e t1 é o mapa de normais. O nome `ShaderDefines` na sonda da 8d-1 é o include, não o vs.
+
+| Tema | Decisão |
+|---|---|
+| NPCs claros | **NPCs e móveis entram no buffer de cor da textura** (s0 = cor) e recebem a mesma luz do cenário. Muda o "Alcance" da rodada 7. O feixe antigo continua só para o que sobra (água, partículas, desenhos com mistura). `BeamObj` mais baixo no ini fica como paliativo |
+| Projetores de sombra | Cenário + NPCs + móveis. **Braços e lanterna nunca projetam**, porque estão na origem da luz |
+| Técnica | Mapa de sombras da lanterna (rodada 7): repetir os desenhos opacos com o **vs do jogo** e c0–c3 = mundo × vista-projeção da lanterna, num INTZ só de profundidade. Mundo = `matFinal` × inversa da vista-projeção do olho (em double), ou lido de `0x6f6fd0`; a sonda decide qual. Gravado **uma vez por quadro**, na **1ª passada** (olho direito, 1: cada olho passa pelo gamma logo ao fim da própria passada, então gravar na 2ª deixaria o 1º olho um quadro atrasado); o outro olho reaproveita. Frustum: ângulo da borda do cone, alcance de 10 m |
+| Borda | **Suave** (PCF, várias amostras), com viés pela inclinação |
+| Aplicação | A visibilidade multiplica a luz nos dois caminhos (buffer e feixe antigo) |
+| Limite aceito | Objetos fora do campo de visão do olho já foram descartados pelo jogo e não projetam. Isso deve ser raro, porque a lanterna fica perto do olho |
+| Etapas | **8e-1** sonda, só log: nome real dos vs; grupos Skinning/Movable; erro entre `matFinal` e mundo × vista-projeção do olho; como separar braços e lanterna dos NPCs; formatos `NULL`/INTZ 1024² aceitos no 9On12. **8e-2** NPCs e móveis no buffer (F4 compara com o antigo). **8e-3** mapa de sombras + PCF, com tecla própria para comparar. Nenhuma começa sem autorização |
+| Desempenho | Se cair dos 60 fps: mapa em 512², depois só os desenhos dentro do cone |
+
 Ambiente: Smart App Control desligado (`VerifiedAndReputablePolicyState` = 0); Defender ativo (pode exigir exclusão de pasta para a DLL do mod).
 
 Em aberto (dependem de fatos, não de preferência), com a regra de decisão já combinada:

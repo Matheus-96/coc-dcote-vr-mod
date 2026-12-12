@@ -32,8 +32,11 @@ Visão geral do que foi feito e do que vem. Critérios de aceite detalhados de c
 ## Concluída em 2026-12-12
 **Cursor dos menus apontado pelo controle.** **Testado no headset em 2026-12-12: funciona (aprovado).** raio da pose `aim` (mão da arma, ou a outra) contra o painel curvo, gancho em `0x4016d0` (ver `docs/01`). `[Controls] PointCursor=1`, `PointSmooth=60`. Teste offline: `tools/pointtest`. Roteiro e log na última entrada de `07-diario.md`.
 
+## Em andamento
+Fase 8e-2 (NPCs e móveis no buffer de cor; rodada 8): **testada e aprovada no headset em 2026-12-12**. Pendente: personagem parece facetado sob a lanterna (normal pela profundidade); correção proposta, aguarda autorização.
+
 ## Próxima (aguarda autorização)
-Fase 6 (marco do capítulo 1 completo em estéreo).
+8e-3. Depois, fase 6 (marco do capítulo 1 completo em estéreo).
 
 ## Pendências para resolver depois
 | Pendência | Estado | Pistas |
@@ -62,6 +65,7 @@ Fase 6 (marco do capítulo 1 completo em estéreo).
 | 7e (**testada em 2026-12-12 e preterida**; no lugar, abrir andando (`WalkDoors`) e grip em notas e objetos (`ExamineNodes`), **testados e aprovados no headset em 2026-12-12**) | **Portas de girar seguem a mão** enquanto o grip estiver apertado; ao soltar, o jogo termina o movimento | Abrir, espiar e fechar com a mão; porta não atravessa jogador/NPC; trancada não se mexe; scripts e sons corretos |
 | 8 (8a ✔ **testada e aprovada em 2026-12-12** (profundidade legível, MSAA desligado, curva corte 40/força 150); 8b ✔ **testada e aprovada em 2026-12-12**; 8c ✔ **testada e aprovada em 2026-12-12**: modelo `torch.obj` na mão, desenhado na passada da cena, punho inclinado e dedos fechados, feixe amarelado) | **Lanterna e escurecimento** (decisões em `04-decisoes.md`, rodada 6): **8a** sonda da profundidade legível + curva de escurecimento no passe de gamma (F12 compara); **8b** feixe em cone da mão livre, no clique do analógico direito, só sem arma ou com arma de uma mão; **8c** modelo na mão (`NPC_TORCH` ou cilindro) | Cantos escuros e lâmpadas legíveis; o feixe ilumina onde o controle aponta, com profundidade correta nos dois olhos; sem custo perceptível a 60 fps |
 | 8d (planejada em 2026-12-12; 8d-1 ✔ **testada e aprovada no headset em 2026-12-12**; 8d-2 ✔ **testada e aprovada no headset em 2026-12-12**) | **Luz da lanterna sobre a cor da textura** (decisões em `04-decisoes.md`, rodada 7): repetir os desenhos do cenário estático com o vs do jogo e um ps nosso que grava só a cor da textura; o passe de gamma (ps_3_0) a ilumina com cone, queda e normal reconstruída da profundidade, somando à imagem escurecida. **8d-1** sonda + buffer + vista F5 (F6 é do espelhamento dos braços); **8d-2** luz nova + F4 (antigo ↔ novo, `BeamModel`; F8 é o recentrar) | 8d-1: texturas reconhecíveis sem a luz fixa, 60 fps, olhos iguais. 8d-2: luz com volume (ângulo da superfície), texturas preservadas, F4 mostra a diferença; feixe aprovado continua como reserva |
+| 8e (planejada em 2026-12-12; 8e-1 ✔ **testada no headset em 2026-12-12** (sonda: resultados no diário); 8e-2 ✔ **testada e aprovada no headset em 2026-12-12**) | **Sombras da lanterna + NPCs no buffer** (decisões em `04-decisoes.md`, rodada 8): **8e-1** sonda (vs reais, grupos Skinning/Movable, mundo × vista-projeção, braços × NPCs, formatos); **8e-2** NPCs e móveis no buffer de cor, com a mesma luz do cenário; **8e-3** mapa de sombras da lanterna (cenário, NPCs e móveis; braços nunca), uma vez por quadro, PCF | 8e-2: NPCs com brilho igual ao das paredes, F4 compara. 8e-3: sombras nos dois olhos, borda suave, sem acne nem sombra solta do objeto, 60 fps |
 
 ## Riscos que podem mudar o plano
 1. Passada de cena não reentrante → fallback: duplicar draw calls num proxy D3D9.

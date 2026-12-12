@@ -494,6 +494,8 @@ bool MirroredDraw() {
     return neg && g_draw;                                                       // fora dos ganchos so conta: o mundo em 0x6f6fd0 pode ser resto do desenho anterior
 }
 void CullResult(int r) { ++g_cull[r]; }
+int DrawKind() { return g_draw; }
+bool DrawHooks() { return g_canMirror; }
 void Release() { if (!g_have) return; g_have = false; if (g_on) { __try { UndoExtra(g_held); UndoFingers(0); UndoFingers(1); for (Arm& a : g_arm) Undo(a); UndoExtra(g_parked); UndoExtra(g_torso); } __except (EXCEPTION_EXECUTE_HANDLER) {} } }
 void OnFrame(const Frame& f) { if (!g_on) return; g_f = f; g_have = true; g_frameT = GetTickCount64(); Solve(g_f); }
 void BeforeRender() { if (g_have) Solve(g_f); }
