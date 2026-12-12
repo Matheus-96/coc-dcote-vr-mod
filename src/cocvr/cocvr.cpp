@@ -326,7 +326,8 @@ static void ApplyHead(void* cam, unsigned totalUpdates) {
             hok[k] = st.hand[k].valid; XrToGame(b, d, o); for (int i = 0; i < 3; ++i) hw[k][i] = eyePos[i] + o[i] * g_worldScale;
         }
         doorprobe::OnFrame(eyePos, hw, hok);
-        handuse::OnFrame(hw, hok, arms::GunHand(), arms::Adjusting());
+        handuse::Body hb; memcpy(hb.pos, eyePos, sizeof eyePos); memcpy(hb.fwd, fwd, sizeof fwd); memcpy(hb.right, right, sizeof right);
+        handuse::OnFrame(hw, hok, arms::GunHand(), arms::Adjusting(), hb);
     }
     if (arms::Enabled()) {
         arms::Frame af; af.st = st; af.refYaw = refYaw; vr::RefPos(af.refPos); af.scale = g_worldScale;

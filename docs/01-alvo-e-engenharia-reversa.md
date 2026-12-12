@@ -220,6 +220,13 @@ XML embutido: `UseReachArm` = 0, `DisableActionNodeDuration` = 0,3, `DefaultAdju
 - `0x546130` (ação do nó de porta): com `+0xd4` ≠ 2 e faixa 1 ou 2, chama o virtual `+0x14`; com `+0xd4` = 2, faixa 2 leva o jogador até o ponto (`0x53e440`) [hipótese] e faixa 1 chama `0x542870`.
 - Abrir (`0x50c9b0` → `0x4ffa20`; args char, ponteiro): copia a rotação atual da raiz para `+0x1a8` e o instante para `+0x1c8`; fechar (`0x50cb50`) também. O char = 0 guarda 1 em `+0x149` e faz o teste do virtual `+0x98`; o ponteiro vai para `+0xe0` (0 = ninguém) [hipótese: NPC que abre]. Com estado 1 ou 2, abrir só toca som; com 7, 9 ou 10, só volta a 2.
 
+**Ciclo da porta (estático, 2026-12-12, lido para a 7e)**:
+- `0x50d900` = Update da porta de girar: base `0x4ff320`, depois `0x50c8e0` (liga/desliga a colisão com o jogador) e `0x50d860`. A base chama, no estado 2, o virtual `+0x48` e, no 3, o `+0x4c` (`0x50d920`/`0x50d930` = passo `0x50d510` com 1/0); se devolver 1, vai para 1 ou 0 e dispara os avisos de fim (virtuais `+0x7c`/`+0x84`). Os estados 9 e 10 não têm caso: a porta fica parada até ser usada de novo.
+- `0x50d510` (thiscall, char sentido, `ret 4`): `+0xbc` = agora; t = (`+0xbc` − `+0x1c8`) / tempo; interpola `+0x1a8` → `+0x1b8` com `0x5365c0` (pontas iguais = copia a primeira) e chama `0x50d420`.
+- `0x4fdee0` (fechar, base): estado 3, ruído e avisos de início. `+0x149` = ação do jogador; com ela, o virtual `+0x98` (`0x50d820`) recusa se houver NPC no caminho (`NpcBlockingDoor.hfs`).
+- **Porta movida pelo jogador** (`+0x149` = 1, posto por abrir/fechar com char 0): `0x4fead0` (virtual `+0x70`, a cada quadro nos estados 2 e 3) puxa o jogador para o ponto `+0x74` ou `+0x78` a 2 × a distância por segundo (`+0x150`: 0/1 = qual ponto, 2 = não puxa); `0x4fec30` marca `+0x156`, zera `+0x194` do controlador de movimento (o analógico deixa de mover, `0x5471e0`) e desliga o corpo físico da porta (`+0x157` → `0x4fe0a0`). `0x4febd0(segundos)`, chamada de dentro do abrir/fechar, trava do mesmo jeito com prazo em `+0xc4`, mas **não** marca `+0x156`; o sinal comum é `+0x157` = 0. Basta um quadro com `+0x149` = 0 para `0x4fead0` pôr `+0x150` em 2 e não puxar mais. `0x4fec70` desfaz. Com `+0x149` = 0 (NPC, script) nada disso ocorre.
+- `0x564170(nó, quat)` grava a rotação local; `0x564c80(nó, 0)` refaz as matrizes dele e dos filhos.
+
 ## Cutscenes (fase 5b; análise estática, 2026-12-12)
 | Endereço | O que é |
 |---|---|
@@ -237,6 +244,21 @@ Vídeos de abertura: `.xmv` listados no XML de configuração (`IntroVideos`); c
 **Medido em execução (fase 7a, 2026-12-12)**: `ArmsMain+0xa0` = ID da arma (índice em `CoCWeapons`: 1 coltrevolver, 2 shotgundouble, 3 crowbar, 4 knife, 5 coltsemi, 6 tommygun, 7 springfieldrifle, 8 lightninggun). Braço da arma = **direito**: nós ID 24 clavícula → 25 ombro → 26 cotovelo (braço 56,2 u) → 27 mão (antebraço 39,7 u); armas são subárvores filhas da mão 27 (cano/alvo: revólver ID 83/84, outra ID 87). Outro braço ID 313→316 com dedos 317–331, estacionado fora da vista. Mirar: `ArmsMain+0x94/+0x96` = 1 ao apertar, `+0x95` = 1 com a arma erguida, estado `ArmsMain+0x4` 2 → 3; sem mudança de FOV. Só a matriz `ArmsMain+0x128` varia (tremor, 1–4°). Tiro: `0x4ea5d0` recua a origem ≈ 55 u ao longo do cano (mesma linha). Base de câmera confiável para medir: `HfeCamera` +0x04/+0x10 logo após o `UpdateView` original (não `*(0x7ab004)` +0/+0xc).
 
 **Releitura dos despejos da 7a (2026-12-12, início da 7b)**: a arma em uso é a filha da mão 27 com flags `0x11` (as outras ficam `0x15`): ID 56 pé de cabra, 69 faca, 51 coltsemi, 48 espingarda; 50 revólver [hipótese]; **252 lightninggun**, 49 tommygun (cano 103/102) (confirmados no 2º teste da 7b), não mão de apoio; **53 rifle Springfield (cano 89/90) é filho da mão ESQUERDA (ID 8)**. A mão 27 **tem dedos** (IDs 28–42; o limite de 220 nós os cortava). Por simetria Biped, o braço esquerdo é **5→6→7→8**, dedos 9–23 (**confirmado** no teste da 7b). A raiz (ID 1) fica escondida mesmo com os braços na tela: a malha com skinning não depende desse bit. Convenção: vetor linha, mundo = local × pai, matriz = R padrão do quaternion (reproduz as distâncias dos 7 despejos; a transposta não). O osso aponta em +X, o cotovelo dobra em Z, o cano aponta em ≈ +X da mão.
+
+## Tiro e clarão (análise estática, 2026-12-12)
+| Endereço | O que é |
+|---|---|
+| `0x553900` | Tiro do jogador: monta o pedido (`+4` posição da câmera, `+0x10` direção do olhar de `0x53e030`, `+0x1c` dados da arma, `+0x24` = usar o cano) e chama `0x4e6db0` |
+| `0x4e6db0` | Despacha para a arma: virtual `+0x18` da classe `CoCWeaponBallistics*` |
+| `0x4e9740` / `0x4e9d60` | Tiro da Thompson / da espingarda (thiscall, pedido; `ret 4`). Só a espingarda (vtable `0x68c8fc`) espalha os chumbos em volta de `pedido+0x10` |
+| `0x4ea2a0` | Construtor base: IDs de início, alvo e boca. Objeto: `+0x1c` nó da boca, `+0x24` clarão, `+0x28` início, `+0x30` alvo, `+0x38` fumaça |
+| `0x4ea800` / `0x4e75b0` | Dispara o clarão na boca / atualiza posição e rotação dele (frente = Z do nó) |
+| `0x5645f0` | Rotação de mundo do nó em quaternion (`0x536970`); só vale com escala 1 e sem reflexão |
+| `0x4e9520` / `0x4e93c0` | Tiro da lightning gun / liga o efeito do nível de carga (1 a 4, em `0x6bbea8`); sem efeito registrado, pula essa parte sem erro |
+| `0x4e91d0` / `0x7a456c` | Registra o efeito de um nível / tabela dos 4 efeitos |
+| `0x525dd0` | `CoCDOBLightningGun`, objeto da fase: acha os efeitos e os registra na tabela |
+
+Marcadores (início, alvo, boca): revólver 83, 84, 93; coltsemi 87, 88, 270; espingarda 85, 86, 94; rifle 89, 90, 100; Thompson 101, 102, 103; lightninggun 371, 372, sem boca. Na espingarda o início (85) fica na culatra, 105 u atrás da boca (94).
 
 ## Desenho de malhas refletidas (modo canhoto; análise estática, 2026-12-12)
 | Endereço | O que é |

@@ -454,7 +454,7 @@ Sonda sem exceções; agora acha a porta dona de cada ponto e acompanha o estado
 **Usuário**: "ficou perfeito". O ajuste com F7 + grip esquerdo funcionou e gravou no ini; valor final da lightninggun `W252=-6.1,0.6,-18.4`, agora padrão no código e no ini. Passou pelas 8 armas, sem exceções do IK.
 **Falta na 7b**: `Hand=L` (a decidir se ainda é desejado). Mãos seguindo a animação na recarga/troca: adiado pelo usuário, registrado em `09-roadmap.md` (pendências).
 
-## 2026-12-12 — Fase 7b: teste do modo canhoto `Hand=L` (compilado e instalado, NÃO testado no headset)
+## 2026-12-12 — Fase 7b: modo canhoto `Hand=L` (testado no headset, funciona)
 Pedido do usuário: teste rápido para medir a dificuldade.
 **Como funciona**: o IK continua resolvendo o modelo destro, com os controles trocados e refletidos no plano do corpo; no fim, o tronco (ID 2) é refletido com **escala negativa** (`MirrorTorso`). Braços, dedos e arma vão juntos, e o jogo também vê o mundo refletido, então o tiro deve sair do cano visível. `SolveTorso` desfaz a reflexão antes de o IK ler matrizes.
 **Desenho**: `H_DIP` troca o culling só nas malhas com determinante negativo (ganchos em `0x4729c0`, skinning, e `0x471750`, rígidas). Se um gancho falhar, fica destro.
@@ -476,7 +476,7 @@ Pedido do usuário: teste rápido para medir a dificuldade.
 **Análise (shaders desmontados)**: as armas não têm relevo; luz por vértice (`Movable_VertexLight_PN`) e reflexo (`Movable_Gloss_PN`) não dependem do sinal da matriz, logo o código **não explica** as armas lisas. Nas mãos, `Skinning_*` calcula a binormal como `n × t`: com a reflexão um eixo do relevo fica invertido (defeito real, sutil, não corrigido).
 **Comparação ao vivo** (só com `Hand=L` no ini): F6 alterna refletido/normal sem reiniciar (os gatilhos não mudam); F9 grava `cocvr_olhoN_*.bmp`. O log conta as malhas da arma nos dois modos (`na escala dos bracos`).
 **2º teste no headset (comparação F6/F9)**: as armas saem lisas **também no modo normal** (fotos 22 e 23, rifle; 24, espingarda; espelhadas: 1 a 21), e o número de desenhos por arma é igual nos dois modos (tommygun 960, espingarda 1200 a cada 2 s). **O espelhamento não é a causa.** [hipótese] As armas vêm do F11 no capítulo 1, que não tem armas, e as texturas delas não estão carregadas nessa fase; conferir numa fase que tenha a arma. Nenhuma arma foi fotografada nos dois modos.
-**Conclusão sobre a dificuldade**: baixa; o espelhamento com escala negativa funciona. Falta: relevo das mãos (um eixo invertido) e conferir as armas com textura.
+**Conclusão sobre a dificuldade**: baixa; o espelhamento com escala negativa funciona. Falta: relevo das mãos (um eixo invertido) e conferir as armas com textura. Os dois itens foram **adiados pelo usuário** (2026-12-12) e estão nas pendências de `09-roadmap.md`.
 **Voltar**: `Hand=R` no ini do jogo (ou `cocvr.asi.antes-canhoto` e `cocvr.ini.antes-canhoto`, na mesma pasta).
 
 ## 2026-12-12 — Fase 7d: interação pela mão implementada e instalada com o `Hand=L` (NÃO testada no jogo)
@@ -495,3 +495,56 @@ Pedido do usuário: teste rápido para medir a dificuldade.
 **Usuário**: "deu certo"; dá a fase como funcional. Não testou (ou não notou) trancadas, gavetas e NPCs.
 **Log** (com `Hand=L`, 3 portas de girar, as duas mãos): 7 grips em porta, 7 "usar" aceitos, 15 a 32 ms depois do grip; nenhum pedido expirado, nenhuma exceção. 5 moveram portas livres (abrir e fechar) e 2 foram numa porta trancada, que não se mexeu e pediu a vibração longa (`-> 0`). 2 grips a ≈ 64 cm: nada disparou. O setor do jogador foi sempre o da lista do alvo: nenhum caso de alvo atrás de parede.
 **Falta confirmar**: som/mensagem e vibração longa da porta trancada (percepção do usuário), item, gaveta, botão, NPC e só a mão livre com arma empunhada.
+
+## 2026-12-12 — Fase 7e: a porta segue a mão, 1ª versão (instalada com `HoldDoors=1`; teste na entrada seguinte)
+Autorizada pelo usuário. `src/cocvr/doorhold.cpp`, `[HandUse] HoldDoors=0` por padrão.
+**Desenho** (troca o plano de chamar `0x50d420` por fora da animação): o grip dispara o "usar" normal, que põe a porta em 2 (abrindo) ou 3 (fechando) com som, script e ruído. O `Update` da porta chama o passo `0x50d510` a cada quadro; com a mão segurando, as duas pontas da interpolação viram o ângulo da mão e o passo devolve "não terminou". Relógio, rotação e colisão continuam sendo os do jogo, dentro da animação dele.
+**Ângulo**: direção raiz → mão no plano horizontal, acumulada desde que agarrou, limitada entre fechada e aberta e a ≈ 6° por quadro. O sentido do giro é medido na hora (porta posta fechada e a meio caminho, lê o marcador, desfaz), como o ensaio `0x50d690` do jogo.
+**Soltar**: lado mais próximo. Mesmo sentido = recomeça a animação do ponto atual; sentido contrário = `0x50c9b0`/`0x50cb50` com (0, 0). Se o jogo recusar (NPC no caminho), segue no sentido original. Toque rápido (< 350 ms sem mexer) abre ou fecha inteira.
+**Bloqueada**: o jogo desfaz o giro e põe estado 9/10; o mod devolve 2/3, a porta para e a mão continua presa até se afastar 25 cm do ponto. Empurrar contra o obstáculo só tenta de novo a cada 300 ms, porque cada bloqueio dispara avisos do jogo (`0x4fdec0`, `0x6189b0`).
+**Verificado offline**: `tools/holdtest` (26 verificações, nos dois sentidos de giro), `handtest`, `armtest`. O passo falso imita o código lido; não prova o jogo.
+**Limites**: a mão visível ainda não gruda na maçaneta (precisa de mudança em `arms.cpp`); voltar no meio dispara também o som e o script do outro sentido; o fim do movimento leva sempre o tempo inteiro da porta (1 s); voltar chama abrir/fechar de dentro do `Update` da porta (se houver exceção ou travamento logo após um `solta`, adiar para `doorhold::Update`); o jogo talvez desligue a colisão da porta com o jogador quando é ele quem a move (`0x50c8e0`) [hipótese].
+**Roteiro**: (1) puxar e empurrar devagar, segurando; (2) espiar e soltar perto de fechada; (3) soltar depois da metade; (4) toque rápido; (5) ficar no caminho da porta; (6) andar segurando; (7) trancada; (8) abrir o menu segurando; (9) botão A.
+**Log**: `Porta segue a mao: LIGADA`, `Porta: ... segurada/solta em N% (motivo) -> abre/fecha`, `bloqueada em`.
+
+## 2026-12-12 — Fase 7e: 1º teste no headset (não aprovada) e correção (instalada, NÃO testada)
+**Usuário**: ao segurar o grip, "está executando a animação que me afasta da porta"; às vezes "a porta parece ir sozinha".
+**Log** (`build/backup/cocvr_7e_teste1.log`): todas as portas seguradas foram soltas por "mao longe", entre 0,2 e 0,8 s depois, nunca pelo grip; nenhum bloqueio, nenhuma exceção. Numa delas a câmera andou ≈ 130 u em 1 s.
+**Causa**: o "usar" do jogador puxa o corpo para um ponto fixo enquanto a porta está em 2 ou 3, e trava o analógico (`docs/01`, "Porta movida pelo jogador"). Segurar prolonga isso. O corpo levava a mão junto: a porta girava por causa do puxão e, passados os 25 cm, soltava e terminava sozinha.
+**Correção** (`doorhold.cpp`, `FreePlayer`): ao segurar, `+0x149` = 0 e `0x4fec70` se a trava já estava ligada (`+0x157` = 0); idem ao voltar no meio. O corpo físico da porta fica ligado, então ela deve parar no jogador em vez de atravessá-lo [hipótese]. O toque rápido devolve `+0x149` = 1, o `+0x150` original e a trava (`0x4febd0`), e mantém a animação da 7d; só conta como toque se o grip foi solto.
+**Risco a observar**: jogador encostado na porta pode bloqueá-la já no início (`bloqueada em 0%`).
+**Log novo**: `Porta: mao a N do ponto segurado: raio, altura, ao longo do giro`.
+**Verificado offline**: `holdtest` (29 verificações, nos dois sentidos), `handtest`, `armtest`.
+
+## 2026-12-12 — Fase 7e: 2º teste (funciona, preterida) e portas ao andar (instalado, NÃO testado)
+**Usuário**: "deu certo, mas não gostei"; pediu grip perto da maçaneta ou andar sobre a porta.
+**Log** (`build/backup/cocvr_7e_teste2.log`): 14 vezes segurada, até 1,7 s; 8 soltas pelo grip e 6 por "mao longe", quase todas com a mão ≈ 27 u mais perto da dobradiça (puxão em linha reta, que o arco da porta não acompanha). Nenhum bloqueio, nenhuma exceção: a porta parando no jogador não foi observada.
+**Decisão**: `HoldDoors=0` (código mantido, desligado). Novo `WalkDoors` em `handuse.cpp`.
+**WalkDoors**: pede o mesmo "usar" do grip quando o analógico passa de 60 % e ≥ 70 % do passo vai contra o painel, por 100 ms, a até `WalkCm` (60) do plano da porta. Só porta de girar, fechada (estado 0) e destrancada; porta falsa não, porque pode trocar de fase. Nunca fecha. Um pedido por empurrão: se o jogo recusar, só repete depois de soltar o analógico. Som e ruído para NPCs são os do jogo.
+**Limite**: se a porta abre para o lado do jogador, a animação do jogo o puxa para o lado e trava o analógico por menos de 1 s, como no botão A.
+**Roteiro**: (1) andar contra a porta, dos dois lados; (2) passar ao lado num corredor: não abre; (3) devagar: não abre; (4) trancada: nada, só pelo grip; (5) grip na maçaneta, rápido e segurando: abre inteira.
+**Log**: `Andar: contra a porta ... a N do painel`, seguido de `Mao: usar no ...`; `Andar: porta ... nao (motivo)` quando está perto e não abre.
+**Verificado offline**: `handtest` (20 verificações novas de andar), `holdtest`, `armtest`.
+
+## 2026-12-12 — Pontos de examinar pelo grip (instalado, NÃO testado); portas ao andar funcionando no log
+**Pedido**: interagir pelo toque com objetos do cenário, como a nota do púlpito no início.
+**Achado** (`build/backup/cocvr_walk_teste1.log`): o ponto em (964,7 2117,3 157,6), dono `0x6907d8`, recebeu o grip 3 vezes, a 17,8-18,7 u, sem efeito (`ExamineNodes=0`), e o botão A 3 s depois, com efeito. Isso corrige a hipótese de que esses pontos não são para tocar. Pela posição e pelo relato, é a nota do púlpito. Ao lado há um ponto desligado de dono `0x69200c` [hipótese: pegar a nota depois de examinar].
+**Mudança**: `ExamineNodes=1` por padrão, com alcance próprio `ExamineCm=30`. Porta ou item ao alcance tem prioridade sobre examinar.
+**WalkDoors no mesmo log**: 6 de 6 pedidos por andar abriram a porta, a 36-50 u do painel; nenhuma exceção. Falta a opinião do usuário.
+**Roteiro**: (1) grip na nota; (2) grip de novo, se ela puder ser pega; (3) outros objetos que respondem ao A (quadros, livros); (4) vibração curta perto deles; (5) portas como antes.
+**Verificado offline**: `handtest` (3 verificações novas), `holdtest`, `armtest`.
+
+## 2026-12-12 — Fase 7b: espingarda atirava para o olhar e clarão torto (corrigido, testado no headset, aprovado)
+**Usuário**: na espingarda (arma 5 para ele, nó 48), direção do tiro e partícula de fogo erradas.
+**Tiro (causa, estática)**: `0x4e9d60` calcula a direção do cano como as outras armas, mas espalha os chumbos em volta da direção do pedido (`+0x10`), que o jogador preenche com o olhar (`0x53e030`). No jogo plano as duas coincidem. Vale para `Hand=R` e `Hand=L`. A sonda não pegou porque registra a direção do cano, não a dos chumbos.
+**Clarão (causa, estática)**: `0x4e75b0` usa `0x5645f0`, que converte a matriz do nó em quaternion supondo escala 1 e sem reflexão. Erro calculado no `armtest` (cano de teste): média de 81° com `Hand=L` e 17° com `Hand=R` em escala 0,75. Afeta **todas** as armas de fogo; por que só a espingarda foi notada é [hipótese] do tamanho do clarão.
+**Correção** (`arms.cpp`): gancho em `0x4e9d60` troca a direção do pedido pela do cano durante a chamada; gancho em `0x5645f0` devolve a rotação normalizada e sem reflexão. Os dois só agem na arma empunhada pelo jogador; NPCs intactos.
+**Verificado offline** (`armtest`): clarão e chumbos a menos de 0,05° do cano nos dois modos; pedido de NPC inalterado.
+**Teste**: (1) mirar a espingarda longe do olhar: os furos caem onde o cano aponta?; (2) o clarão sai pela boca e para a frente?; (3) clarão das outras armas. **Log**: 2 linhas `hook ... -> MH_OK` novas (`WeaponBallisticsShotgun::Fire`, `HfeNode::GetWorldRotation`) e `espingarda, chumbos pelo cano ... diferenca N graus`.
+**Resultado no headset** (02:00, `Hand=L`; log em `build/backup/cocvr_espingarda_teste.log`): usuário: "agora está perfeito". Ganchos `MH_OK`; 2 tiros de espingarda, com cano a 42,4° e 41,6° do olhar.
+**Lightning gun sem efeito visual** (pergunta do usuário; 1 tiro no log): a arma tem efeitos, mas quem os carrega é um objeto da fase (`docs/01`, "Tiro e clarão"). Só `10_AIR_FILLED_TUNNELS_PT1/PT2` contêm o texto `lightninggun`. [Hipótese] a fase do teste não tem o objeto; o log não diz qual fase era. Falta testar a arma nos túneis.
+
+## 2026-12-12 — Portas ao andar e pontos de examinar pelo grip: testados no headset, aprovados
+**Usuário**: "funcionou tudo, já testei" (`WalkDoors` e `ExamineNodes`).
+**Log** (`build/backup/cocvr_examinar_teste1.log`, `Hand=L`): 3 grips da mão esquerda em pontos de examinar (dono `0x6907d8`), a 22,6-29,3 u da mão, todos aceitos 15-16 ms depois (`tipo=-1`, setor do jogador = setor da lista); nenhuma exceção. Portas ao andar já tinham aberto 6 de 6 em `cocvr_walk_teste1.log`.
+**Estado**: `WalkDoors=1`, `ExamineNodes=1`, `ExamineCm=30`, `HoldDoors=0` ficam como padrão. Continuam sem conferência: gaveta, botão, NPC e só a mão livre com arma empunhada.

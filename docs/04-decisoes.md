@@ -73,8 +73,8 @@ Rodada 5 (2026-12-12) — interação pela mão (fases 7d/7e). Complementa "Usar
 
 | Tema | Decisão |
 |---|---|
-| Interação | Aproximar a mão e apertar o grip, em tudo que hoje usa o "usar" (portas, gavetas, itens, botões…). NPCs continuam pelo olhar |
-| Portas de girar | A porta segue a mão enquanto o grip estiver apertado (7e). Os outros tipos de porta só disparam a ação do jogo |
+| Interação | Aproximar a mão e apertar o grip, em tudo que hoje usa o "usar" (portas, gavetas, itens, botões…). NPCs continuam pelo olhar. Inclui os pontos de examinar, como notas (pedido de 2026-12-12), a até 30 cm |
+| Portas de girar (**revista em 2026-12-12, depois do teste**) | Grip perto da maçaneta abre ou fecha inteira (7d), **ou** andar contra a porta fechada a abre. A porta seguindo a mão funcionou, mas o usuário não gostou: fica desligada (`HoldDoors=0`), e as linhas "Soltar no meio" e "Mão visível" só valem para ela. Antes: a porta segue a mão enquanto o grip estiver apertado (7e). Os outros tipos de porta só disparam a ação do jogo |
 | Soltar no meio | O jogo termina o movimento para o lado mais próximo (aberta ou fechada) |
 | Trancada ou emperrada | "Usar" normal do jogo (som, mensagem, chave) + vibração; a porta não se mexe |
 | Qual mão | Com arma, só a livre; sem arma, as duas |

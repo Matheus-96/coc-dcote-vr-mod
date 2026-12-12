@@ -16,14 +16,13 @@ Escrito em 2026-12-12 para retomar sem o histórico do chat. Decisões do usuár
 
 ## Fase 7d — o grip dispara a ação (funcional em 2026-12-12, testada em portas de girar)
 `handuse.cpp`; desenho, roteiro de teste e linhas de log na entrada "Fase 7d" de `07-diario.md`. O A continua pelo olhar.
-Ainda a conferir: com arma, só a mão livre age; itens, gavetas e botões têm um dono diferente de `0x6907d8` (se não, ligar `ExamineNodes`); NPCs não disparam pelo grip.
+Ainda a conferir: com arma, só a mão livre age; itens, gavetas e botões; NPCs não disparam pelo grip.
 
-## Fase 7e — a porta segue a mão
-- Só portas de girar (vtables `0x6908b0`, `0x6910f8`, `0x691210`, `0x693d48`). Eixo vertical na raiz `+0x84`; fechada = `+0x198`, aberta = `+0x188`; medido: 90° em 1,0 s.
-- Ângulo pela mão: direção raiz → mão no plano horizontal, menos o desvio no instante em que agarrou, limitado entre fechada e aberta; aplicar por `0x50d420(quat, sentido)`.
-- Soltar: ir para o lado mais próximo por `0x50c9b0` (abrir) ou `0x50cb50` (fechar); as duas partem da rotação atual [hipótese: funcionam a partir do meio]. As duas partem da rotação atual (lido no código); argumentos em `01`, "Detalhes do usar".
-- **Primeiro passo: teste ativo**, atrás de uma chave desligada no ini: (1) `0x50d420` aceita ser chamada fora da animação? (2) terminar a partir do meio dá som, estado e script certos? Planos B em `04-decisoes.md`, rodada 5.
-- Bloqueada: `0x50d420` desfaz o giro e muda `+0xa4` para 9 ou 10, o que pode fazer a porta voltar sozinha enquanto a mão a segura. Nunca observado em execução.
+## Onde parou (2026-12-12)
+Abrir portas andando (`WalkDoors=1`) e grip em notas e objetos de examinar (`ExamineNodes=1`, `ExamineCm=30`) **testados e aprovados no headset**, com commit. `HoldDoors=0`. Falta conferir: gaveta, botão, NPC e só a mão livre com arma empunhada.
+
+## Fase 7e — a porta segue a mão (testada em 2026-12-12; funciona, mas o usuário preferiu não usar)
+`doorhold.cpp`, desligada com `HoldDoors=0`. No lugar: grip na maçaneta (7d) ou andar contra a porta (`WalkDoors=1`, `handuse.cpp`), aprovado no headset. Ver a entrada "2º teste" em `07-diario.md`.
 
 ## Ainda não medido
 | O quê | Para quê | Como |
