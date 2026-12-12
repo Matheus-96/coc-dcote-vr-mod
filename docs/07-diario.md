@@ -301,3 +301,6 @@ Pedido do usuário. Analógico direito para cima = pular (`RStickUp=b10`), para 
 **Usuário**: toque duplo resolvido; mas nos menus só o cursor funciona (ruim) e **o cursor não aparece no headset**, só no monitor.
 **Causa do cursor**: o jogo desenha o cursor em `0x404f40` (cdecl, arg = wrapper do device), chamado dentro de `Dev_Present` `0x457040` (em `0x457054`), **depois** da nossa captura dos olhos. Fora do estéreo (menu principal) a captura é no Present real e o cursor aparece.
 **Correções**: (1) nas passadas estéreo, com modo menu estável e o byte do cursor ligado, `H_DevPresent` chama `0x404f40` antes de capturar (se `0x6c7ff8` estiver pendente, não chama: ela o consome). (2) Nos menus voltam A = Enter, B = Esc e analógico esquerdo = setas, agora **com trava por toque**: cada botão/direção guarda o modo do momento em que foi apertado até ser solto (é o que evita o toque duplo). Não testado; instalação pendente (jogo aberto).
+
+## 2026-12-11 — Fase 5 concluída
+**Usuário**: cursor aparece no headset; menus com setas/A/B e cursor OK; "usar" sem toque duplo. Fase 5 encerrada (roadmap). Ao fechar, o jogo terminou normalmente desta vez (o travamento na saída segue como pendência intermitente).
