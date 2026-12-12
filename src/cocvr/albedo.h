@@ -16,7 +16,8 @@ void InstallHooks(void** vt, DIP_t dip, DP_t dp);
 // Fase 8e-2: tambem NPCs (vs Skinning + ps Skinning_0/BumpSpec) e moveis (vs Movable sem ps), exceto bracos e arma; [Light] AlbedoObjects.
 void AfterDraw(IDirect3DDevice9* d, unsigned serial, int eye, bool indexed, bool mir, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv, UINT start, UINT pc);
 // Passe de gamma do olho: o que foi gravado nesta passada. Marca o buffer como consumido (a proxima passada limpa de novo).
-struct View { IDirect3DTexture9* color; IDirect3DTexture9* depth; IDirect3DPixelShader9* ps; bool has; float eps; };
+// normal (8e-4): 2o alvo, r = N.L da lanterna, a = 1 nos pixels de NPC com a normal do vertice; nulo sem o recurso (a luz usa a profundidade)
+struct View { IDirect3DTexture9* color; IDirect3DTexture9* depth; IDirect3DPixelShader9* ps; bool has; float eps; IDirect3DTexture9* normal; };
 bool Consume(IDirect3DDevice9* dev, View* out);   // out sempre preenchido (color/depth nulos sem buffer); true = vista de diagnostico ligada e pronta (out->ps valido)
 void PollKeys();                                   // uma vez por quadro
 // Fase 8e-1 (sonda, so log): logo antes de cada passada. pass = 1 ou 2 (ordem no quadro); vista e projecao do jogo (row-vector, como o D3DX).

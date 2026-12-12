@@ -33,10 +33,10 @@ Visão geral do que foi feito e do que vem. Critérios de aceite detalhados de c
 **Cursor dos menus apontado pelo controle.** **Testado no headset em 2026-12-12: funciona (aprovado).** raio da pose `aim` (mão da arma, ou a outra) contra o painel curvo, gancho em `0x4016d0` (ver `docs/01`). `[Controls] PointCursor=1`, `PointSmooth=60`. Teste offline: `tools/pointtest`. Roteiro e log na última entrada de `07-diario.md`.
 
 ## Concluída em 2026-12-12
-**Fase 8e — NPCs e móveis no buffer de cor + sombras da lanterna.** 8e-1, 8e-2 e 8e-3 testadas e aprovadas no headset. Detalhes em `07-diario.md`.
+**Fase 8e — NPCs e móveis no buffer de cor + sombras da lanterna.** 8e-1, 8e-2, 8e-3 e 8e-4 (normal de vértice dos NPCs) testadas e aprovadas no headset. Detalhes em `07-diario.md`.
 
 ## Próxima (aguarda autorização)
-Normal de vértice nos NPCs (personagem facetado sob a lanterna; proposta no diário). Depois, fase 6 (marco do capítulo 1 completo em estéreo).
+Fase 6 (marco do capítulo 1 completo em estéreo).
 
 ## Pendências para resolver depois
 | Pendência | Estado | Pistas |

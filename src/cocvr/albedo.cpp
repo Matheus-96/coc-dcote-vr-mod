@@ -8,6 +8,10 @@
 #include "albedo_base_ps.h"
 #include "albedo_detail_ps.h"
 #include "albedo_view_ps.h"
+#include "albedo_base2_ps.h"
+#include "albedo_detail2_ps.h"
+#include "albedo_npcbump_ps.h"
+#include "albedo_npcflat_ps.h"
 #include <MinHook.h>
 #include <windows.h>
 #include <algorithm>
@@ -31,6 +35,10 @@ DIP_t o_dip = nullptr; DP_t o_dp = nullptr;
 bool g_view = false, g_failed = false;
 IDirect3DTexture9 *g_tex = nullptr, *g_dtex = nullptr; IDirect3DSurface9 *g_surf = nullptr, *g_dsurf = nullptr; UINT g_w = 0, g_h = 0;
 IDirect3DPixelShader9 *g_psBase = nullptr, *g_psDetail = nullptr, *g_psView = nullptr;
+// 8e-4: normal de vertice dos NPCs. g_tex2: 2o alvo (MRT) com N.L; g_mrt = 2o alvo em uso; ps "2" gravam COLOR1 tambem
+int g_npcCfg = 1, g_npcKey = VK_F2; bool g_npcUser = true, g_mrt = false, g_hasN = false; IDirect3DTexture9* g_tex2 = nullptr; IDirect3DSurface9* g_surf2 = nullptr;
+IDirect3DPixelShader9 *g_psBase2 = nullptr, *g_psDetail2 = nullptr, *g_psNpcBump = nullptr, *g_psNpcFlat = nullptr;
+float g_lampW[3]; bool g_lampWOk = false; unsigned g_npcLit = 0;
 unsigned g_serial = 0; int g_eye = 0; bool g_needClear = true, g_has = false; IDirect3DSurface9* g_bb = nullptr;   // g_bb: so para comparar ponteiros
 
 // Nome de cada shader: (8e-1) o arquivo .vso/.pso de Resources\PC\SHADERS com o mesmo bytecode; senao o caminho do .psh/.vsh no bloco de
@@ -40,7 +48,7 @@ unsigned g_serial = 0; int g_eye = 0; bool g_needClear = true, g_has = false; ID
 // ps 1 = Skinning_0 / SkinningBump_0 / SkinningBumpSpec_16 (mesmo codigo: s0 = cor da textura com o uv de oT0).
 enum Fam { fStatic, fSkin, fMovable, fOther, fFixed, fCount };
 const char* const kFamName[fCount] = {"Static", "Skinning", "Movable", "outro vs", "vs fixo"};
-struct ShInfo { std::string name; int kind; int obj = 0; };
+struct ShInfo { std::string name; int kind; int obj = 0; bool lit = false; };   // lit (8e-4): vs Skinning_Nbone(s) com a luz por vertice em oD0 (c86/c87/c89-c94)
 std::unordered_map<void*, ShInfo> g_sh;
 std::unordered_map<unsigned long long, std::string> g_files;
 unsigned long long Key(const void* p, size_t n) { unsigned long long h = 1469598103934665603ull; const BYTE* b = (const BYTE*)p; for (size_t i = 0; i < n; ++i) { h ^= b[i]; h *= 1099511628211ull; } return h ^ ((unsigned long long)n << 44); }
@@ -85,6 +93,7 @@ ShInfo Classify(const void* code, size_t n, bool pixel) {
         const std::string& m = r.name.compare(0, 4, "dbg:") ? r.name : r.name.substr(4);
         r.kind = !m.compare(0, 7, "Static_") ? fStatic : !m.compare(0, 4, "Skin") ? fSkin : !m.compare(0, 8, "Movable_") ? fMovable : fOther;
         r.obj = r.kind == fSkin && m.find("_Shadow") == std::string::npos ? 1 : r.kind == fMovable && m.compare(0, 13, "Movable_Gloss") ? 2 : 0;
+        r.lit = r.obj == 1 && m.size() > 10 && !m.compare(0, 9, "Skinning_") && m[9] >= '1' && m[9] <= '4';   // conferido com fxc /dumpbin; Skinning_0/_Common nao tem a luz
     }
     if (pixel) {
         for (int k = 0; k < 4; ++k) if (r.name == kKindName[k] || r.name == std::string("dbg:") + kKindName[k]) r.kind = k;
@@ -142,6 +151,15 @@ bool Ensure(IDirect3DDevice9* d) {
     }
     g_tex->GetSurfaceLevel(0, &g_surf); g_dtex->GetSurfaceLevel(0, &g_dsurf); g_w = sd.Width; g_h = sd.Height;
     Log("Albedo: buffer de cor %ux%u (A8R8G8B8) + depth INTZ proprio criados", g_w, g_h);
+    g_mrt = false;
+    if (g_npcCfg) {   // 8e-4: 2o alvo com o angulo da luz dos NPCs; se falhar, so a normal pela profundidade (como na 8e-2)
+        if (FAILED(h = d->CreateTexture(sd.Width, sd.Height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &g_tex2, nullptr)) || FAILED(h = g_tex2->GetSurfaceLevel(0, &g_surf2)) ||
+            (!g_psBase2 && FAILED(h = d->CreatePixelShader((const DWORD*)g_albedoBase2PS, &g_psBase2))) || (!g_psDetail2 && FAILED(h = d->CreatePixelShader((const DWORD*)g_albedoDetail2PS, &g_psDetail2))) ||
+            (!g_psNpcBump && FAILED(h = d->CreatePixelShader((const DWORD*)g_albedoNpcBumpPS, &g_psNpcBump))) || (!g_psNpcFlat && FAILED(h = d->CreatePixelShader((const DWORD*)g_albedoNpcFlatPS, &g_psNpcFlat)))) {
+            Log("Albedo: normal dos NPCs: recursos falharam 0x%08lx; fica a normal pela profundidade", h); g_npcCfg = 0;
+            if (g_surf2) { g_surf2->Release(); g_surf2 = nullptr; } if (g_tex2) { g_tex2->Release(); g_tex2 = nullptr; }
+        } else { g_mrt = true; Log("Albedo: normal dos NPCs: 2o alvo %ux%u (A8R8G8B8) criado", g_w, g_h); }
+    }
     return true;
 }
 
@@ -332,13 +350,17 @@ LARGE_INTEGER g_qf; long long g_tick = 0; unsigned g_repEye[2], g_drawEye[2], g_
 // kind: Kind do cenario (0-3) ou kObjNpc/kObjMov (8e-2, ps de base). mir: o desenho do jogo foi feito com o culling trocado (H_DIP, malha refletida).
 enum { kObjNpc = 4, kObjMov = 5 };
 unsigned g_repKind[3];   // cenario, NPCs, moveis (estatistica de 5 s)
-void Repeat(IDirect3DDevice9* d, int kind, bool mir, IDirect3DSurface9* rt, IDirect3DSurface9* ds, IDirect3DPixelShader9* ps, bool indexed, D3DPRIMITIVETYPE t, INT base, UINT mi, UINT nv, UINT start, UINT pc) {
+void Repeat(IDirect3DDevice9* d, int kind, bool mir, bool lit, IDirect3DSurface9* rt, IDirect3DSurface9* ds, IDirect3DPixelShader9* ps, bool indexed, D3DPRIMITIVETYPE t, INT base, UINT mi, UINT nv, UINT start, UINT pc) {
     LARGE_INTEGER t0, t1; QueryPerformanceCounter(&t0);
     D3DVIEWPORT9 vp; d->GetViewport(&vp); RECT sr; d->GetScissorRect(&sr);
     DWORD fog = 0, srgb = 0, cw = 0xf; d->GetRenderState(D3DRS_FOGENABLE, &fog); d->GetRenderState(D3DRS_SRGBWRITEENABLE, &srgb); d->GetRenderState(D3DRS_COLORWRITEENABLE, &cw);
     // depth proprio (so cenario): sempre testa e escreve, mesmo que o jogo desenhe a cor com ZWRITE=0 ou ZFUNC=EQUAL depois de uma pre-passada de Z
     DWORD zen = 1, zw = 1, zf = D3DCMP_LESSEQUAL; d->GetRenderState(D3DRS_ZENABLE, &zen); d->GetRenderState(D3DRS_ZWRITEENABLE, &zw); d->GetRenderState(D3DRS_ZFUNC, &zf);
     d->SetRenderTarget(0, g_surf); d->SetDepthStencilSurface(g_dsurf);
+    IDirect3DSurface9* rt1 = nullptr; bool mrt = g_mrt;   // 8e-4: 2o alvo (angulo da luz); todos os desenhos repetidos gravam nele
+    if (mrt) { if (FAILED(d->GetRenderTarget(1, &rt1))) rt1 = nullptr;
+        const HRESULT h = d->SetRenderTarget(1, g_surf2);
+        if (FAILED(h)) { Log("Albedo: normal dos NPCs: SetRenderTarget(1) falhou 0x%08lx; fica a normal pela profundidade", h); g_mrt = mrt = false; g_npcCfg = 0; } }
     if (g_needClear) {   // primeira gravacao da passada: cor 0 e profundidade 1 (o viewport ja e o alvo inteiro, depois do SetRenderTarget)
         DWORD sc = 0; d->GetRenderState(D3DRS_SCISSORTESTENABLE, &sc); if (sc) d->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
         d->Clear(0, nullptr, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, 0, 1.0f, 0);
@@ -346,7 +368,19 @@ void Repeat(IDirect3DDevice9* d, int kind, bool mir, IDirect3DSurface9* rt, IDir
         g_needClear = false;
     }
     d->SetViewport(&vp); d->SetScissorRect(&sr);
-    d->SetPixelShader(kind == kLmapDetail || kind == kDiffuseDetail ? g_psDetail : g_psBase);
+    const bool det = kind == kLmapDetail || kind == kDiffuseDetail;
+    bool npcN = false; float keep[36];
+    if (mrt && kind == kObjNpc && lit && g_npcUser && shadow::LampWorld(g_lampW)) {
+        // luz do vs do jogo: L = c89*dx + c91*dy + c93*dz + c87, com d = pos - c86 (mundo). c86 = 0, gradientes = -I, c87 = lanterna => L = lanterna - pos
+        if (SUCCEEDED(d->GetVertexShaderConstantF(86, keep, 9))) {
+            const float z4[4] = {0, 0, 0, 0}, lw[4] = {g_lampW[0], g_lampW[1], g_lampW[2], 1}, gx[4] = {-1, 0, 0, 0}, gy[4] = {0, -1, 0, 0}, gz[4] = {0, 0, -1, 0};
+            d->SetVertexShaderConstantF(86, z4, 1); d->SetVertexShaderConstantF(87, lw, 1); d->SetVertexShaderConstantF(89, gx, 1); d->SetVertexShaderConstantF(91, gy, 1); d->SetVertexShaderConstantF(93, gz, 1);
+            IDirect3DBaseTexture9* nt = nullptr; d->GetTexture(1, &nt);
+            d->SetPixelShader(nt ? g_psNpcBump : g_psNpcFlat); if (nt) nt->Release();
+            npcN = true; ++g_npcLit;
+        }
+    }
+    if (!npcN) d->SetPixelShader(mrt ? (det ? g_psDetail2 : g_psBase2) : (det ? g_psDetail : g_psBase));
     if (fog) d->SetRenderState(D3DRS_FOGENABLE, FALSE);          // a neblina fixa tambem vale para ps_2_0
     if (srgb) d->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
     if (cw != 0xf) d->SetRenderState(D3DRS_COLORWRITEENABLE, 0xf);
@@ -357,6 +391,8 @@ void Repeat(IDirect3DDevice9* d, int kind, bool mir, IDirect3DSurface9* rt, IDir
     if (cull != D3DCULL_NONE) d->SetRenderState(D3DRS_CULLMODE, cull == D3DCULL_CW ? D3DCULL_CCW : D3DCULL_CW);   // igual ao desenho do jogo em H_DIP
     if (indexed) o_dip(d, t, base, mi, nv, start, pc); else o_dp(d, t, start, pc);
     if (cull != D3DCULL_NONE) d->SetRenderState(D3DRS_CULLMODE, cull);
+    if (npcN) d->SetVertexShaderConstantF(86, keep, 9);   // o jogo guarda as constantes em cache: voltam exatamente
+    if (mrt) d->SetRenderTarget(1, rt1); if (rt1) rt1->Release();
     if (fog) d->SetRenderState(D3DRS_FOGENABLE, fog);
     if (srgb) d->SetRenderState(D3DRS_SRGBWRITEENABLE, srgb);
     if (cw != 0xf) d->SetRenderState(D3DRS_COLORWRITEENABLE, cw);
@@ -374,6 +410,8 @@ void Init(const char* ini) {
     g_on = GetPrivateProfileIntA("Light", "Albedo", 1, ini);   // so vale depois de InstallHooks (sem ela, g_on fica 0)
     g_mask = GetPrivateProfileIntA("Light", "AlbedoShaders", 15, ini);
     g_objMask = GetPrivateProfileIntA("Light", "AlbedoObjects", 3, ini);
+    g_npcCfg = GetPrivateProfileIntA("Light", "NpcNormal", 1, ini); g_npcKey = GetPrivateProfileIntA("Light", "NpcNormalKey", VK_F2, ini);
+    Log("Albedo: [Light] NpcNormal=%d NpcNormalKey=%d", g_npcCfg, g_npcKey);
     g_viewKey = GetPrivateProfileIntA("Light", "AlbedoViewKey", VK_F5, ini);
     g_probeCfg = GetPrivateProfileIntA("Light", "AlbedoProbe", 1, ini);
     g_eps = GetPrivateProfileIntA("Light", "AlbedoEpsPpm", 1, ini) / 1e6f;
@@ -404,10 +442,10 @@ void AfterDraw(IDirect3DDevice9* d, unsigned serial, int eye, bool indexed, bool
             StartProbe(eye); g_probe = 2;
         }
         if (++g_statPasses >= 600) {    // ~5 s
-            Log("Albedo: por passada: olho esq %.0f repetidos de %.0f desenhos, olho dir %.0f de %.0f (cenario %.0f, NPCs %.0f, moveis %.0f) | CPU das repeticoes %.2f ms por quadro (2 olhos)",
+            Log("Albedo: por passada: olho esq %.0f repetidos de %.0f desenhos, olho dir %.0f de %.0f (cenario %.0f, NPCs %.0f [%.0f com a normal do vertice], moveis %.0f) | CPU das repeticoes %.2f ms por quadro (2 olhos)",
                 g_repEye[0] * 2.0 / g_statPasses, g_drawEye[0] * 2.0 / g_statPasses, g_repEye[1] * 2.0 / g_statPasses, g_drawEye[1] * 2.0 / g_statPasses,
-                g_repKind[0] * 1.0 / g_statPasses, g_repKind[1] * 1.0 / g_statPasses, g_repKind[2] * 1.0 / g_statPasses, g_tick * 1000.0 / g_qf.QuadPart / (g_statPasses / 2.0));
-            g_statPasses = 0; g_tick = 0; g_repEye[0] = g_repEye[1] = g_drawEye[0] = g_drawEye[1] = 0; memset(g_repKind, 0, sizeof g_repKind);
+                g_repKind[0] * 1.0 / g_statPasses, g_repKind[1] * 1.0 / g_statPasses, g_npcLit * 1.0 / g_statPasses, g_repKind[2] * 1.0 / g_statPasses, g_tick * 1000.0 / g_qf.QuadPart / (g_statPasses / 2.0));
+            g_statPasses = 0; g_tick = 0; g_repEye[0] = g_repEye[1] = g_drawEye[0] = g_drawEye[1] = 0; memset(g_repKind, 0, sizeof g_repKind); g_npcLit = 0;
         }
     }
     ++g_drawEye[eye & 1];
@@ -428,11 +466,11 @@ void AfterDraw(IDirect3DDevice9* d, unsigned serial, int eye, bool indexed, bool
     IDirect3DPixelShader9* ps = nullptr; d->GetPixelShader(&ps);
     const ShInfo& pi = Info(ps, true); const int kind = pi.kind, psObj = pi.obj;
     // 8e-2: NPC = vs Skinning de cena + ps Skinning_0/BumpSpec; movel = vs Movable sem ps, textura no estagio 0. Bracos e arma (OwnDraw, so no DIP) ficam de fora
-    int obj = 0;
+    int obj = 0; bool lit = false;
     if (kind < 0 && g_objMask && indexed && (!ps || psObj) && arms::DrawHooks() && !arms::OwnDraw()) {   // sem os ganchos (Hand=R) nao ha como separar os bracos
         IDirect3DVertexShader9* vs = nullptr; d->GetVertexShader(&vs);
-        if (vs) { const int vo = Info(vs, false).obj; vs->Release();
-            if (vo == 1 && ps && (g_objMask & 1)) obj = kObjNpc;
+        if (vs) { const ShInfo& vi = Info(vs, false); const int vo = vi.obj; const bool vl = vi.lit; vs->Release();
+            if (vo == 1 && ps && (g_objMask & 1)) { obj = kObjNpc; lit = vl; }
             else if (vo == 2 && !ps && (g_objMask & 2) && FfUsesTex0(d)) obj = kObjMov; }
     }
     const bool want = (kind >= 0 && (g_mask >> kind & 1)) || obj;
@@ -447,7 +485,7 @@ void AfterDraw(IDirect3DDevice9* d, unsigned serial, int eye, bool indexed, bool
         IDirect3DBaseTexture9* t0 = nullptr; d->GetTexture(0, &t0); ok = !at && ze && zw && t0; if (t0) t0->Release();
     }
     const bool rep = ok && Ensure(d);
-    if (rep) Repeat(d, obj ? obj : kind, mir, rt, ds, ps, indexed, t, base, mi, nv, start, pc);
+    if (rep) Repeat(d, obj ? obj : kind, mir, lit, rt, ds, ps, indexed, t, base, mi, nv, start, pc);
     if (Rec()) Record(d, ps, kind, bb, gd, rep, indexed, pc);
     if (rt) rt->Release(); if (ds) ds->Release(); if (ps) ps->Release();
 }
@@ -456,7 +494,7 @@ bool Consume(IDirect3DDevice9* dev, View* out) {
     const bool has = g_on && g_has && g_tex;
     if (Rec()) { DumpProbe(); g_probe = g_probe == 2 ? 3 : 0; }
     g_has = false; g_needClear = true;
-    out->color = g_tex; out->depth = g_dtex; out->ps = nullptr; out->has = has; out->eps = g_eps;   // fase 8d-2: a luz nova le o buffer com ou sem a vista
+    out->color = g_tex; out->depth = g_dtex; out->ps = nullptr; out->has = has; out->eps = g_eps; out->normal = has && g_mrt ? g_tex2 : nullptr;   // fase 8d-2: a luz nova le o buffer com ou sem a vista
     if (!g_view || !g_tex) return false;
     if (!g_psView && FAILED(dev->CreatePixelShader((const DWORD*)g_albedoViewPS, &g_psView))) { Log("Albedo: shader da vista falhou"); g_view = false; return false; }
     out->ps = g_psView;
@@ -465,19 +503,24 @@ bool Consume(IDirect3DDevice9* dev, View* out) {
 
 void PollKeys() {
     static bool down = false;
-    if (!g_viewKey || !g_on) return;
-    const bool k = (GetAsyncKeyState(g_viewKey) & 0x8000) != 0;
+    if (!g_on) return;
+    const bool k = g_viewKey && (GetAsyncKeyState(g_viewKey) & 0x8000) != 0;
     if (k && !down) {
         g_view = !g_view;
         Log("Albedo: vista do buffer de cor %s%s", g_view ? "LIGADA" : "desligada", g_view && !g_tex ? " (buffer ainda nao criado: nenhum desenho de cenario repetido)" : "");
         if (g_view && g_probeCfg && g_probe == 0) g_probe = 1;
     }
     down = k;
+    static bool nDown = false;   // 8e-4: liga/desliga a normal de vertice dos NPCs (comparar com a normal pela profundidade)
+    const bool nk = g_npcKey && g_npcCfg && (GetAsyncKeyState(g_npcKey) & 0x8000) != 0;
+    if (nk && !nDown) { g_npcUser = !g_npcUser; Log("Albedo: normal de vertice dos NPCs %s (tecla)", g_npcUser ? "LIGADA" : "desligada (normal pela profundidade)"); }
+    nDown = nk;
 }
 
 void Release() {
     if (g_surf) { g_surf->Release(); g_surf = nullptr; } if (g_tex) { g_tex->Release(); g_tex = nullptr; }
     if (g_dsurf) { g_dsurf->Release(); g_dsurf = nullptr; } if (g_dtex) { g_dtex->Release(); g_dtex = nullptr; }
+    if (g_surf2) { g_surf2->Release(); g_surf2 = nullptr; } if (g_tex2) { g_tex2->Release(); g_tex2 = nullptr; } g_mrt = false;
     g_bb = nullptr; g_has = false; g_needClear = true;
 }
 

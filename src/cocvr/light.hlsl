@@ -11,12 +11,14 @@
 // Fase 8e-3 (mapa de sombras da lanterna, s5 = INTZ gravado na 1a passada): c9-c12 = linhas da matriz espaco do olho -> recorte da lanterna;
 // c13: x = 1/tamanho do mapa, y = 1 com sombra, z = raio do PCF (texels), w = vies fixo (unidades); c14: x = _33, y = _43 da projecao da lanterna,
 // z = vies por distancia (unidades por unidade). A visibilidade multiplica a luz nos dois caminhos (buffer e feixe antigo).
+// Fase 8e-4: s6 = 2o alvo do buffer (r = N.L da lanterna com a normal do vertice e o relevo, a = 1 nos NPCs); c8.w = 1 quando existe.
 sampler img : register(s0);
 sampler lut : register(s1);
 sampler dep : register(s2);
 sampler alb : register(s3);
 sampler dalb : register(s4);
 sampler shm : register(s5);
+sampler nrm : register(s6);
 float4 c0 : register(c0);
 float4 c1 : register(c1);
 float4 c2 : register(c2);
@@ -77,6 +79,10 @@ float4 mainPS(float2 vpos : VPOS) : COLOR {
     float3 outc;
     float da = tex2Dlod(dalb, float4(uv, 0, 0)).r;
     if (c8.x > 0.5 && abs(d - da) <= c7.w && d < 0.99999) {
+        float4 nl = tex2Dlod(nrm, float4(uv, 0, 0));
+        float ndl;
+        [branch] if (c8.w > 0.5 && nl.a > 0.5) ndl = nl.r;   // NPC: angulo calculado com a normal do vertice (sem facetas)
+        else {
         // normal pela profundidade do buffer (so cenario): em cada eixo, a diferenca menor (evita a quina/contorno)
         float2 sx = float2(c6.x * c8.y, 0), sy = float2(0, c6.y * c8.y);
         float3 Pc = EyePos(uv, da);
@@ -86,7 +92,8 @@ float4 mainPS(float2 vpos : VPOS) : COLOR {
         float3 dy = abs(yd.z) < abs(yu.z) ? yd : yu;
         float3 N = normalize(cross(dy, dx));
         N = dot(N, -Pc) < 0 ? -N : N;               // virada para o olho
-        float ndl = saturate(dot(N, -V / dist));
+        ndl = saturate(dot(N, -V / dist));
+        }
         float3 a = tex2Dlod(alb, float4(uv, 0, 0)).rgb;
         outc = saturate(dk + a * c7.rgb * (f * ndl));
     } else {

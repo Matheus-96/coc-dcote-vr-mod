@@ -15,6 +15,7 @@ void ReadTuning();                                 // rele suavidade e vies do i
 void SetLight(bool on, const float pos[3], const float dir[3], float cosOut, float invRange, float unit);
 // Logo antes de cada passada (vista e projecao do jogo, row-vector). A 1a passada monta a VP da lanterna e zera o mapa.
 void SetPassCamera(int pass, int eye, const float view[16], const float proj[16]);
+bool LampWorld(float p[3]);                        // 8e-4: posicao da lanterna no mundo neste quadro (calculada na 1a passada); false = apagada
 bool Recording();                                  // 1a passada, lanterna acesa, sombras ligadas: vale a pena classificar o desenho
 // Depois do desenho do jogo (ja classificado como projetor pelo chamador). isStatic: so para a conferencia da matriz no log.
 void Draw(IDirect3DDevice9* d, bool isStatic, bool mir, bool indexed, D3DPRIMITIVETYPE t, INT base, UINT mi, UINT nv, UINT start, UINT pc);

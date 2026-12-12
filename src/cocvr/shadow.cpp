@@ -16,6 +16,7 @@ float g_softPx = 1.0f, g_biasCm = 3.0f, g_slope = 1.5f, g_rasterSlope = 1.0f;
 DIP_t o_dip = nullptr; DP_t o_dp = nullptr;
 IDirect3DTexture9* g_tex = nullptr; IDirect3DSurface9 *g_surf = nullptr, *g_null = nullptr;
 
+bool g_lampWOk = false; double g_lampW[3];
 bool g_lampOn = false; float g_lpos[3], g_ldir[3], g_lcosOut = 0.8f, g_linvRange = 0.001f, g_lunit = 1;   // olho 1
 double g_view[2][16]; bool g_viewOk[2];
 int g_pass = 0; bool g_frameOk = false, g_valid = false, g_needClear = true, g_checked = false, g_frozen = false;   // g_frozen: o olho 1 ja usou o mapa; o resto da 1a passada nao mexe
@@ -108,6 +109,10 @@ void SetPassCamera(int pass, int eye, const float view[16], const float proj[16]
     g_pass = pass;
     if (eye >= 0 && eye < 2) { g_viewOk[eye] = view != nullptr; if (view) for (int i = 0; i < 16; ++i) g_view[eye][i] = view[i]; }
     if (pass != 1) return;
+    g_lampWOk = false;
+    if (g_lampOn && view) { double v1[16], iv[16], q[4]; for (int i = 0; i < 16; ++i) v1[i] = view[i];
+        const double lp[4] = {g_lpos[0], g_lpos[1], g_lpos[2], 1};
+        if (Inv4(v1, iv)) { Xf(lp, iv, q); g_lampW[0] = q[0]; g_lampW[1] = q[1]; g_lampW[2] = q[2]; g_lampWOk = true; } }
     if (g_frameOk) {          // estatistica do quadro anterior
         g_castSum += g_casters;
         if (++g_frames >= 300) {
@@ -119,6 +124,7 @@ void SetPassCamera(int pass, int eye, const float view[16], const float proj[16]
     g_frameOk = g_cfg && g_user && !g_failed && g_lampOn && view && proj && Build(view, proj);
 }
 
+bool LampWorld(float p[3]) { if (!g_lampWOk) return false; p[0] = (float)g_lampW[0]; p[1] = (float)g_lampW[1]; p[2] = (float)g_lampW[2]; return true; }
 bool Recording() { return g_frameOk && g_pass == 1 && !g_frozen; }
 
 void Draw(IDirect3DDevice9* d, bool isStatic, bool mir, bool indexed, D3DPRIMITIVETYPE t, INT base, UINT mi, UINT nv, UINT start, UINT pc) {

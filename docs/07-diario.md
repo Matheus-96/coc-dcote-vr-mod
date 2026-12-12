@@ -759,3 +759,16 @@ Usuário: a sombra aparece só no olho direito. Log `build/backup/cocvr_8e3_test
 ## 2026-12-12 — Fase 8e-3 testada no headset e aprovada
 Usuário: "está perfeito" (sombra nos dois olhos). Log `build/backup/cocvr_8e3_teste2.log`; build aprovada em `build/backup/cocvr_8e3_aprovado.*`. Limpezas do depth do jogo na 1ª passada: 0 zeraram o mapa, 2 por quadro ignoradas. 260–470 projetores por quadro, 0,5–0,9 ms de CPU; gameplay a 58–60 Present/s (os trechos a 20/s são menus e cutscenes no painel). Vieses de partida mantidos (`ShadowBiasMm=30`, `ShadowSlope=150`, `ShadowSoftPx=100`, `ShadowRasterSlope=100`). Fase 8e concluída. Pendente, não autorizado: normal de vértice nos NPCs (personagem facetado sob a lanterna).
 
+
+## 2026-12-12 — Fase 8e-4 (normal de vértice dos NPCs) implementada e instalada (NÃO testada)
+Autorizada ("pode fazer a normal dos NPCs"). Corrige o personagem "low poly" sob a lanterna (normal pela profundidade = uma por triângulo). Backup: `build/backup/cocvr_8e4_antes.*`.
+- Fato (`fxc /dumpbin`): `Skinning_{1..4}bone(s)[_morphed].vso` calculam por vértice a direção de uma luz no espaço do relevo: `L = c89·dx + c91·dy + c93·dz + c87`, com `d = posição no mundo − c86`; sai normalizada em `oD0` (×0,5+0,5). `Skinning_0.vso`/`_Common` não têm essa conta. O ps do jogo (`Skinning_0`/`SkinningBumpSpec_16`) faz `N = t1.rgb + t1.a·c3` ("deswizzle"), em `_bx2`, e `N·L`.
+- `albedo.cpp`: 2º alvo A8R8G8B8 (MRT) junto do buffer de cor; todos os desenhos repetidos gravam nele (ps novos `mainBase2`/`mainDetail2`: 0). Nos NPCs com esse vs, durante a repetição: `c86 = 0`, `c89/c91/c93 = −I`, `c87 = lanterna no mundo` ⇒ `L = lanterna − posição`; ps `mainNpcBump` (com mapa de relevo em s1) ou `mainNpcFlat` (sem: N = (0,0,1)) grava `(N·L, 0, 0, 1)`. Constantes c86–c94 devolvidas depois. Lanterna no mundo: `shadow::LampWorld` (olho 1, inv(vista)), calculada mesmo com as sombras desligadas.
+- `light.hlsl` (363 de 512 instruções): no caminho do buffer, se o 2º alvo marca NPC, usa esse `N·L` em vez da normal pela profundidade. Cone, queda, cor e sombra iguais.
+- Ini `[Light] NpcNormal=1`, `NpcNormalKey=113` (**F2** alterna com a normal pela profundidade). Log: "normal dos NPCs: 2o alvo … criado" e, a cada 5 s, "NPCs N [M com a normal do vertice]". Se o MRT falhar no 9On12, o log diz e fica como na 8e-2.
+- Não verificado: MRT com vs_1_1 do jogo + ps_2_0 no 9On12; se `Clear` limpa o 2º alvo (não deve importar: todo pixel lido foi gravado na passada); se o jogo usa F2; direção da luz interpolada em triângulos grandes com a lanterna muito perto.
+- Roteiro: (1) lanterna num NPC de perto: superfície lisa, com o relevo da roupa/pele, sem facetas; (2) **F2** alterna com o antigo (facetado); o jogo reage ao F2? (3) lado do NPC oposto à lanterna fica escuro, lado de frente claro (se estiver invertido ou estranho, avisar); (4) cenário e móveis iguais a antes; sombras continuam; (5) olhos iguais, 60 fps. Enviar `cocvr.log`. Voltar: `NpcNormal=0` ou backup.
+
+## 2026-12-12 — Fase 8e-4 testada no headset e aprovada
+Usuário: "ficou perfeito". Log `build/backup/cocvr_8e4_teste1.log`. MRT (2º alvo) aceito no 9On12 com o vs_1_1 do jogo. Fase 8e concluída por inteiro.
+

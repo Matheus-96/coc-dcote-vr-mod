@@ -630,7 +630,7 @@ bool GammaPass(IDirect3DDevice9* dev, IDirect3DSurface9* dst, int eye) {
         if (light3) {
             const float c6[4] = {1.0f / g_eyeW, 1.0f / g_eyeH, el.tanH, el.tanV};
             const float c7[4] = {g_beamTint[0] * g_beamLight, g_beamTint[1] * g_beamLight, g_beamTint[2] * g_beamLight, av.eps};
-            const float c8[4] = {1.0f, (float)g_normalPx, g_beamObj, 0};
+            const float c8[4] = {1.0f, (float)g_normalPx, g_beamObj, av.normal ? 1.0f : 0.0f};   // w: 8e-4, angulo dos NPCs em s6
             dev->SetPixelShaderConstantF(6, c6, 1); dev->SetPixelShaderConstantF(7, c7, 1); dev->SetPixelShaderConstantF(8, c8, 1);
             dev->SetVertexShader(g_vs3); dev->SetVertexDeclaration(g_decl3); dev->SetPixelShader(g_ps3);
             dev->SetTexture(3, av.color); dev->SetTexture(4, av.depth);
@@ -640,13 +640,14 @@ bool GammaPass(IDirect3DDevice9* dev, IDirect3DSurface9* dst, int eye) {
             static int logged = 0; if (logged < 2) { ++logged; Log("Luz: luz nova (8d-2) no olho %d", eye); }
         }
     }
-    for (DWORD s = 0; s < 6; ++s) {
+    for (DWORD s = 0; s < 7; ++s) {
         dev->SetSamplerState(s, D3DSAMP_MINFILTER, D3DTEXF_POINT); dev->SetSamplerState(s, D3DSAMP_MAGFILTER, s == 1 && !aview ? D3DTEXF_LINEAR : D3DTEXF_POINT);
         dev->SetSamplerState(s, D3DSAMP_MIPFILTER, D3DTEXF_NONE); dev->SetSamplerState(s, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
         dev->SetSamplerState(s, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP); dev->SetSamplerState(s, D3DSAMP_SRGBTEXTURE, 0);
     }
     const DWORD rs[][2] = {{D3DRS_ZENABLE, 0}, {D3DRS_ZWRITEENABLE, 0}, {D3DRS_ALPHABLENDENABLE, 0}, {D3DRS_ALPHATESTENABLE, 0}, {D3DRS_CULLMODE, D3DCULL_NONE},
                            {D3DRS_STENCILENABLE, 0}, {D3DRS_SCISSORTESTENABLE, 0}, {D3DRS_FOGENABLE, 0}, {D3DRS_SRGBWRITEENABLE, 0},
+            if (av.normal) dev->SetTexture(6, av.normal);
                            {D3DRS_COLORWRITEENABLE, 0xf}, {D3DRS_FILLMODE, D3DFILL_SOLID}, {D3DRS_CLIPPLANEENABLE, 0}};
     for (auto& r : rs) dev->SetRenderState((D3DRENDERSTATETYPE)r[0], r[1]);
     float W = (float)g_eyeW - 0.5f, H = (float)g_eyeH - 0.5f;
@@ -657,7 +658,7 @@ bool GammaPass(IDirect3DDevice9* dev, IDirect3DSurface9* dst, int eye) {
     bool ok = SUCCEEDED(dev->BeginScene());
     if (ok) { ok = SUCCEEDED(light3 ? dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, q3, sizeof q3[0]) : dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, q, sizeof(V))); dev->EndScene(); }
     dev->SetTexture(2, nullptr);                  // o INTZ volta a ser so a profundidade do jogo
-    if (aview || light3) { dev->SetTexture(1, nullptr); dev->SetTexture(3, nullptr); dev->SetTexture(4, nullptr); dev->SetTexture(5, nullptr); }   // o INTZ do buffer (e o mapa de sombras) volta a ser depth na proxima passada
+    if (aview || light3) { dev->SetTexture(1, nullptr); dev->SetTexture(3, nullptr); dev->SetTexture(4, nullptr); dev->SetTexture(5, nullptr); dev->SetTexture(6, nullptr); }   // o INTZ do buffer (e o mapa de sombras, e o 2o alvo) volta a ser depth na proxima passada
     if (ok && el.model && !g_lampInPass[eye]) DrawLampModel(dev, el);
     g_lampInPass[eye] = false;
     dev->SetRenderTarget(0, oldRt); dev->SetDepthStencilSurface(oldDs);
