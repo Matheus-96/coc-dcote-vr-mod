@@ -73,7 +73,7 @@ void ToCam(const float w[3], const float cp[3], const float* f, const float* r, 
 // ---------------------------------------------------------------- estado
 typedef void(__fastcall* Void_t)(void*, void*);
 typedef void(__fastcall* Show_t)(void*, void*, char);
-Void_t o_ArmsUpdate = nullptr, o_Barrel = nullptr; Show_t o_Show = nullptr;
+Show_t o_Show = nullptr;
 
 BYTE g_treeMark[kMaxNodes];        // 1 = no da arvore dos bracos no ultimo despejo
 bool g_treeValid = false;
@@ -136,7 +136,7 @@ void DumpTree(BYTE* root, const char* why) {
     if (ri < 0) return;
     memset(g_treeMark, 0, sizeof g_treeMark); g_treeValid = true;
     struct It { int idx, depth; } st[256]; int sp = 0, n = 0; st[sp++] = {ri, 0};
-    while (sp && n < 220) {
+    while (sp && n < 450) {
         It it = st[--sp]; BYTE* p = NodeAt(it.idx); NodeInfo ni; if (!p || !ReadNode(p, ni)) continue;
         g_treeMark[it.idx] = 1; ++n;
         float c[3] = {0, 0, 0}; if (cam) ToCam(ni.w, cp, f, r, u, c);
@@ -154,7 +154,7 @@ void DumpTree(BYTE* root, const char* why) {
 void PerSecond(BYTE* am, BYTE* root, double t) {
     float dt = (float)(t - g_secStart);
     NodeInfo ri{}; bool rok = root && ReadNode(root, ri);
-    Log("Sonda/s: quadros=%d vis(raiz bit4)=%d +95=%d arma=%p ant=%p vel=%.0f u/s fov=%.1f tiros=%d show=%d | mat rot(graus)/transl: "
+    Log("Sonda/s: quadros=%d escondido(raiz bit4)=%d +95=%d arma=%p ant=%p vel=%.0f u/s fov=%.1f tiros=%d show=%d | mat rot(graus)/transl: "
         "a8 %.1f/%.1f e8 %.1f/%.1f 128 %.1f/%.1f 168 %.1f/%.1f 1a8 %.1f/%.1f",
         g_frames, rok ? (ri.flags & 4 ? 1 : 0) : -1, (int)R<BYTE>(am, 0x95), R<void*>(am, 0xa0), R<void*>(am, 0xa4),
         dt > 0 ? g_dist / dt : 0.f, g_fov, g_shotsSec, g_showsSec,
@@ -191,7 +191,7 @@ void Probe(void* self) {
         g_lastRoot = root;
     }
     if (weapon != g_lastWeapon || vis != g_lastVis) {
-        Log("Sonda: arma %p -> %p, visivel %d -> %d", g_lastWeapon == (void*)-1 ? nullptr : g_lastWeapon, weapon, g_lastVis, vis);
+        Log("Sonda: arma %p -> %p, escondido %d -> %d", g_lastWeapon == (void*)-1 ? nullptr : g_lastWeapon, weapon, g_lastVis, vis);
         bool first = g_lastWeapon == (void*)-1;
         g_lastWeapon = weapon; g_lastVis = vis;
         if (root && g_dumps < g_maxDumps && !first) { ++g_dumps; g_lastDump = t; DumpTree(root, "mudou arma/visibilidade"); }
@@ -202,11 +202,6 @@ void Probe(void* self) {
     static bool f10 = false; bool k = (GetAsyncKeyState(VK_F10) & 0x8000) != 0;
     if (k && !f10) { static int m = 0; Log("Sonda: ===== MARCA %d (F10) =====", ++m); if (root) DumpTree(root, "F10"); }
     f10 = k;
-}
-
-void __fastcall H_ArmsUpdate(void* self, void* edx) {
-    o_ArmsUpdate(self, edx);
-    __try { Probe(self); } __except (EXCEPTION_EXECUTE_HANDLER) { static int e = 0; if (e++ < 5) Log("Sonda: excecao em Probe"); }
 }
 
 void LogShot(void* self, void* ret) {
@@ -230,13 +225,12 @@ void LogShot(void* self, void* ret) {
     Log("Sonda: TIRO cadeia de pais do cano: %s=> %s", chain, g_treeValid ? (hit ? "PRESO A ARVORE DOS BRACOS" : "fora da arvore dos bracos") : "arvore ainda nao despejada");
 }
 
-void __fastcall H_Barrel(void* self, void* edx) {
-    o_Barrel(self, edx);
+void Barrel(void* self, void* ret) {
     ++g_shotsSec;
     static int n = 0; static double last = 0; double t = Now();
     if (n < g_maxShots || t - last >= 5.0) {     // depois do limite, uma por 5 s
         ++n; last = t;
-        __try { LogShot(self, _ReturnAddress()); } __except (EXCEPTION_EXECUTE_HANDLER) {}
+        __try { LogShot(self, ret); } __except (EXCEPTION_EXECUTE_HANDLER) {}
     }
 }
 
@@ -246,8 +240,6 @@ void __fastcall H_Show(void* self, void* edx, char on) {
     o_Show(self, edx, on);
 }
 
-const BYTE kArms[] = {0x56, 0x8b, 0xf1, 0x8b, 0x0e, 0xe8, 0x76, 0x98, 0xff, 0xff, 0x8b, 0x4e, 0x04, 0x5e, 0xe9, 0x3d};
-const BYTE kBarrel[] = {0x83, 0xec, 0x44, 0x57, 0x8b, 0xf9, 0x83, 0x7f, 0x28, 0x00, 0x75, 0x14, 0x6a, 0x5f, 0x68, 0x28};
 const BYTE kShow[] = {0x56, 0x8b, 0xf1, 0x83, 0x7e, 0x10, 0x00, 0x74, 0x22, 0x53, 0x8b, 0x5c, 0x24, 0x0c, 0x84, 0xdb};
 
 bool g_on = false;
@@ -298,8 +290,6 @@ void Init(const char* ini, bool codeOk) {
         g_dumpSec, g_maxDumps, g_maxShots, g_maxDiff);
     if (!codeOk) { Log("Sonda: exe nao confere, desligada"); g_on = false; return; }
     struct { DWORD va; const BYTE* p; size_t n; void* h; void** o; const char* name; } s[] = {
-        {0x542850, kArms, sizeof kArms, (void*)H_ArmsUpdate, (void**)&o_ArmsUpdate, "CoCPlayerArms::Update"},
-        {0x4ea5d0, kBarrel, sizeof kBarrel, (void*)H_Barrel, (void**)&o_Barrel, "WeaponBallistics::BarrelOrigin"},
         {0x544e20, kShow, sizeof kShow, (void*)H_Show, (void**)&o_Show, "ArmsMain::Show"},
     };
     for (auto& x : s) {
@@ -308,6 +298,10 @@ void Init(const char* ini, bool codeOk) {
         Log("Sonda: hook %s @0x%x -> %s", x.name, x.va, r == MH_ERROR_UNSUPPORTED_FUNCTION ? "prologo NAO confere" : MH_StatusToString(r));
     }
 }
+
+bool Enabled() { return g_on; }
+void OnArmsUpdate(void* self) { if (!g_on) return; __try { Probe(self); } __except (EXCEPTION_EXECUTE_HANDLER) { static int e = 0; if (e++ < 5) Log("Sonda: excecao em Probe"); } }
+void OnBarrel(void* self, void* ret) { if (g_on) Barrel(self, ret); }
 
 void OnUpdateView(void* cam) {
     if (!g_on || !R<void*>(cam, 0x120)) return;      // so a camera do jogador (tem no de cena)

@@ -8,6 +8,7 @@
 #include <MinHook.h>
 #include "input.h"
 #include "vr.h"
+#include "arms.h"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -342,9 +343,11 @@ void Init(const char* ini, bool bindTable) {
     static const char* defs[vr::BtnCount] = {"b4", "b17", "b16", "b19", "", "b24", "", "b18", "b14", "", "b12"};
     std::string desc;
     for (int i = 0; i < vr::BtnCount; ++i) {
-        char b[32]; GetPrivateProfileStringA("Controls", keys[i], defs[i], b, sizeof b, ini);
+        char b[64]; GetPrivateProfileStringA("Controls", keys[i], defs[i], b, sizeof b, ini);
         char* sc = strchr(b, ';'); if (sc) *sc = 0;
-        g_map[i] = Parse(b); desc += std::string(keys[i]) + "=" + b + " ";
+        g_map[i] = Parse(b);
+        if (arms::Enabled() && i == vr::BtnRGrip && g_map[i].t == TBind && g_map[i].v == 12) { g_map[i] = {TNone, 0}; strcpy(b, "(mirar: sem uso com os bracos nos controles)"); }
+        desc += std::string(keys[i]) + "=" + b + " ";
     }
     g_dz = (int)GetPrivateProfileIntA("Controls", "Deadzone", 30, ini);
     g_turnMode = (int)GetPrivateProfileIntA("Controls", "TurnMode", 0, ini);

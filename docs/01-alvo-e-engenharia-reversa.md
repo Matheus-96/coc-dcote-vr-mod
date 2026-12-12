@@ -138,7 +138,7 @@ Só análise estática (REA/Ghidra). Nada medido em execução; o que falta medi
 
 | Offset | Campo |
 |---|---|
-| `+0x00` | u16 flags: `0x1000` local sujo; `0x4` ligado/visível [hipótese]; `0x2` herda o mundo do pai sem multiplicar |
+| `+0x00` | u16 flags: `0x1000` local sujo; `0x4` **escondido**; `0x8` escondido por herança (pai com `0x4`/`0x8`); `0x10` ignora o escondido do pai; `0x2` herda o mundo do pai sem multiplicar (conferido em `0x564c80`, 2026-12-12) |
 | `+0x02` / `+0x04` / `+0x06` | u16 pai (`0xFFFF` = nenhum) / primeiro filho / próximo irmão |
 | `+0x08` | u16 ID |
 | `+0x0a` / `+0x1a` / `+0x26` | quaternion local (x,y,z,w) / translação local / escala |
@@ -149,7 +149,7 @@ Só análise estática (REA/Ghidra). Nada medido em execução; o que falta medi
 | `0x564110(float pos[3])` | grava translação local, marca sujo |
 | `0x564170(float quat[4])` | grava quaternion local, marca sujo |
 | `0x564c80(char force)` | recalcula o mundo e propaga aos filhos (`0x564250`). Prólogo `83 ec 40 53 8b d9 66 8b 03 66 0f b6 4c 24 48 25` |
-| `0x5647d0(char on)` | liga/desliga o bit `0x4` |
+| `0x5647d0(char on)` | 1 = esconde (liga o bit `0x4`), 0 = mostra |
 | `0x5641f0()` | devolve o pai |
 
 Matemática: `0x536dd0(out,a,b)` multiplica (cdecl); `0x536cb0` matriz → quaternion; `0x537200` quaternion de eixo+ângulo.
@@ -162,7 +162,7 @@ Matemática: `0x536dd0(out,a,b)` multiplica (cdecl); `0x536cb0` matriz → quate
 | `0x542850` | `CoCPlayerArms::Update` (thiscall, sem args): `ArmIK::Update` (`0x53c0d0`) e tail-jmp para `ArmsMain::Update` (`0x544da0`). Chamado por `CoCPlayer::Update` (`0x53a9d0`) quando `(*(0x4b1b80())+0x630) != 0`. Prólogo `56 8b f1 8b 0e e8 76 98 ff ff 8b 4e 04 5e e9 3d`. **Melhor ponto de gancho** para gravar os ossos depois da animação |
 | `0x544bb0` | ctor `CoCPlayerArmsMain` (0x618 bytes, vtable `0x695b38`; base ctor `0x54a430`, vtable `0x696058`). Campos: `+0x0c` máquina de estados, `+0x10` HfeNode* raiz dos braços, `+0x95` bool [hipótese: ativo/visível], `+0xa0/+0xa4` arma atual/anterior, `+0xa8 +0xe8 +0x128 +0x168 +0x1a8` 5 matrizes de deslocamento [hipótese: balanço/tremor/recuo], `+0x394` flag "posicionar raiz" |
 | `0x544820` | Posiciona a raiz dos braços (thiscall). Posição = câmera `+0xc` + offsets na base da câmera (`0x543410`, balanço `0x549890`/`0x545010`); rotação = A8·E8·128·**Mcam(+0x30)**·168·1A8, suavizada opcionalmente (`0x543760`, global `0x7ab6b0`). Variante sem suavização `0x544730`. Prólogo `81 ec a0 00 00 00 56 8b f1 80 be 94 03 00 00 00` |
-| `0x544e20(char)` | Mostra/esconde os braços (bit `0x4`); chamado por `0x524a10(char)` |
+| `0x544e20(char)` | Argumento 1 = **esconde** a raiz dos braços, 0 = reposiciona e mostra (bit `0x4`); chamado por `0x524a10(char)` |
 | `0x550940` | Getter do animador dos braços (singleton `0x7ac160`: `+4` mixer, `+0x1e8` nó raiz = nó ID 1 do registro `0x7ae810`). Animações em `Development\ArmAnims\<Arma>\*.anm` (inclui **`NoWeapon`**); os `.anm` indexam ossos por número |
 | `0x53bec0` | ctor `CoCPlayerArmIK` (0x11c bytes, vtable `0x6953d8`). Só para as animações de **alcançar objeto** (`CoCActionNodeReach`: `IkPushButton`, `IkTwistKnob`, `IkPickup`, `IkGrabWheel`, `IkPressBig`, `IkSlideBolt`, `IkCling`). Um braço, dois ossos pela lei dos cossenos (`0x53b9d0`), alcance limitado a [0,25·(L1+L2), L1+L2]; nós da cadeia em `+0x18/+0x20/+0x28` [hipótese: ombro/cotovelo/mão] |
 
@@ -171,6 +171,38 @@ Matemática: `0x536dd0(out,a,b)` multiplica (cdecl); `0x536cb0` matriz → quate
 **Tiro** (`CoCWeaponBallistics`): `+0x28` nó `BarrelStart`, `+0x30` nó `BarrelTarget`. `0x4ea870` (thiscall, arg char): direção = normalize(Target − Start), desvio opcional `0x4ea310`. `0x4ea5d0`: origem = posição de BarrelStart, depois projetada num plano do jogador (`0x441d30`). **A direção vem da arma, não da câmera.** Que o tiro do jogador passe por aqui é [hipótese]; também não se sabe se a arma é filha do osso da mão.
 
 Esqueleto Biped (`Bip01 … Clavicle/UpperArm/Forearm/Hand/Finger*`, marcadores `*WEAPONR/*WEAPONL`) visto nos `.xbd` de personagens (`Resources\Xbox`); o modelo dos braços de gameplay e a lista de ossos dele **não** foram isolados.
+
+## Interação e portas (fases 7d/7e; análise estática, 2026-12-12)
+Só análise estática (REA/Ghidra); nada medido em execução. `[hipótese]` = inferido, não confirmado.
+
+**Seleção do alvo do "usar"** (`CoCActionNodeManager`): `+0x04` listas por setor (cada uma `0x108` bytes: até 64 ponteiros e a contagem em `+0x100`), `+0x08` quantidade de listas.
+
+| Endereço | O quê |
+|---|---|
+| `0x53d590` | Registra um nó de ação (thiscall, arg = nó) |
+| `0x53d600` | Atualiza os nós e os move de lista quando mudam de setor |
+| `0x53d700` | **Escolhe o alvo**: thiscall(`float pos[3]`, setor, char modo item, id do item, último arg só repassado a `0x53d090`); devolve o nó de maior pontuação ou 0. Chamado por `0x53dae0`, `0x53db40`, `0x53db60` |
+| `0x53cd90` | Pontua um nó: rejeita se o cosseno entre a direção do olhar e a direção até o nó for menor que o limite (`nó+0xc8`, ou 0,3 conforme `*(0x4b1b80())+0x78`); soma proximidade (zera em 1000 u) e distância ao centro da tela |
+| `0x53dae0` | Executa: escolhe, obtém um objeto pelo virtual `+0x24` do nó e chama o virtual `+0x18` dele [hipótese: a ação]; depois aplica o intervalo de `0x53ca10`. Chamado por `CoCPlayer::Update` (`0x53a9d0`) |
+| `0x53db60` | Só consulta, com a posição do jogador; chamado por `0x4e1880` [hipótese: ícone do HUD] |
+| `0x53db40` | Modo item; chamado por `0x429030` [hipótese: usar item do inventário] |
+
+**`CoCActionNode`**: `+0x04` ligado; `+0x30/+0x34/+0x38` limites de distância e `+0x3c` faixa atual (só 1 e 2 são acionáveis), calculada em `0x53c780`; `+0xa8` itens aceitos (até 4, contagem em `+0xb8`); `+0xc0/+0xc4` setores extras [hipótese]; `+0xc8` cosseno mínimo; `+0xcc` bloqueado até este instante. Virtual `+0x10` = posição no mundo, `+0x30` = setor.
+
+**Portas**: classes `CoCDOBDoorSwing`, `DoorSwingBreakNormal`, `DoorSwingBreakMorph`, `DoorAnimated`, `DoorFake`, `DoorBolt`. `VM_FUNCTION_SETDOOROPENPLAYER` (`0x5f5e00`) chama o virtual `+0x50` (abrir) ou `+0x54` (fechar) [hipótese quanto ao nome].
+
+| `CoCDOBDoorSwing` | O quê |
+|---|---|
+| `+0x84` | HfeNode raiz da porta |
+| `+0xa4` / `+0xa8` | estado pedido [hipótese] / estado atual; 9 e 10 = movimento nos dois sentidos |
+| `+0x164` | ponteiro para o tempo de abertura (float em `+8`); `+0x1c8` = instante inicial [hipótese] |
+| `+0x188` / `+0x198` | quaternions de destino (arg ≠ 0 / = 0 em `0x50d690`) [hipótese: aberta / fechada] |
+| `+0x1a8` / `+0x1b8` | quaternions de início e fim do movimento atual |
+| `0x50d420` | thiscall(`quat*`, char sentido): aplica a rotação, testa com `0x50cc20` [hipótese: colisão] e, se bloqueada, desfaz e pede o estado oposto. **Candidata para a 7e** |
+| `0x50d510` | Passo da animação: interpola pelo tempo e chama `0x50d420` |
+| `0x50d690` | Ensaia o percurso inteiro em passos de 1/64 e restaura a rotação; devolve 1 se algo bloqueia |
+
+XML embutido: `UseReachArm` = 0, `DisableActionNodeDuration` = 0,3, `DefaultAdjustableRange` = 160, `ePlayerMovesDoor` = 600 e `ePlayerMovesDoorIntoNpc` = 300 (ruído para NPCs [hipótese]).
 
 ## Cutscenes (fase 5b; análise estática, 2026-12-12)
 | Endereço | O que é |
@@ -187,3 +219,5 @@ Vídeos de abertura: `.xmv` listados no XML de configuração (`IntroVideos`); c
 **Armas do jogador / inventário** (estático, 2026-12-12): script `VM_FUNCTION_ADDPLAYERWEAPONITEM` = `0x6029b0` → `Inventário::AddWeapon` `0x42aad0` (thiscall, `this` = `0x42add0()` = `0x6e6b48`; args: nome de IA da arma `const char*`, munição `ushort`, flag `char` (0 = marca como possuída e chama `0x42a6b0`); `ret 0xc`). `CoCWeapons` = `0x4e72d0()` = `0x7a4278`: `+4` registros de `0xac` bytes com o nome de IA em `+0x4d`, `+8` quantidade; `0x4e6c40(nome)` = índice (0..0x18; nome inexistente devolve **1**, não −1). Posse em `inv + (0x501 + 3·idx)·4`, munição em `inv + 0x140c + idx·0xc`. Menu de debug do jogo: `<AllowDebugMenu>` no XML de configurações embutido (`0x6425f0`); o script `GiveAllWeapons.hfs` só existe nos pacotes de fases tardias.
 
 **Medido em execução (fase 7a, 2026-12-12)**: `ArmsMain+0xa0` = ID da arma (índice em `CoCWeapons`: 1 coltrevolver, 2 shotgundouble, 3 crowbar, 4 knife, 5 coltsemi, 6 tommygun, 7 springfieldrifle, 8 lightninggun). Braço da arma = **direito**: nós ID 24 clavícula → 25 ombro → 26 cotovelo (braço 56,2 u) → 27 mão (antebraço 39,7 u); armas são subárvores filhas da mão 27 (cano/alvo: revólver ID 83/84, outra ID 87). Outro braço ID 313→316 com dedos 317–331, estacionado fora da vista. Mirar: `ArmsMain+0x94/+0x96` = 1 ao apertar, `+0x95` = 1 com a arma erguida, estado `ArmsMain+0x4` 2 → 3; sem mudança de FOV. Só a matriz `ArmsMain+0x128` varia (tremor, 1–4°). Tiro: `0x4ea5d0` recua a origem ≈ 55 u ao longo do cano (mesma linha). Base de câmera confiável para medir: `HfeCamera` +0x04/+0x10 logo após o `UpdateView` original (não `*(0x7ab004)` +0/+0xc).
+
+**Releitura dos despejos da 7a (2026-12-12, início da 7b)**: a arma em uso é a filha da mão 27 com flags `0x11` (as outras ficam `0x15`): ID 56 pé de cabra, 69 faca, 51 coltsemi, 48 espingarda; 50 revólver [hipótese]; **252 = lightninggun [hipótese]** (8 hastes iguais, escondida em todos os despejos), não mão de apoio. A mão 27 **tem dedos** (IDs 28–42; o limite de 220 nós os cortava). Por simetria Biped, o braço esquerdo é **5→6→7→8**, dedos 9–23 (**confirmado** no teste da 7b). A raiz (ID 1) fica escondida mesmo com os braços na tela: a malha com skinning não depende desse bit. Convenção: vetor linha, mundo = local × pai, matriz = R padrão do quaternion (reproduz as distâncias dos 7 despejos; a transposta não). O osso aponta em +X, o cotovelo dobra em Z, o cano aponta em ≈ +X da mão.

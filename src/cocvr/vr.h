@@ -8,8 +8,10 @@ namespace vr {
 struct HeadPose { float q[4]; float p[3]; bool valid; };   // q = x,y,z,w
 // Pose de um olho (LOCAL) e seu campo de visao (rad: esquerda, direita, cima, baixo; esquerda/baixo negativos).
 struct EyeView { float q[4]; float p[3]; float fov[4]; };
-// Amostra da cabeca e dos dois olhos no mesmo instante (previsto para o proximo display). eye[0] = esquerdo.
-struct Stereo { HeadPose head; EyeView eye[2]; bool eyesValid; };
+// Controle (LOCAL): p = centro da palma (grip), aimQ = direcao apontada (aim: -Z frente, +Y cima).
+struct HandPose { float p[3], aimQ[4]; bool valid; };
+// Amostra da cabeca, olhos e maos no mesmo instante (previsto para o proximo display). eye[0] = esquerdo.
+struct Stereo { HeadPose head; EyeView eye[2]; bool eyesValid; HandPose hand[2]; };   // hand[0] = esquerda
 
 // Informacao do frame que o jogo acabou de desenhar (passada a OnPresent).
 struct FrameInfo {

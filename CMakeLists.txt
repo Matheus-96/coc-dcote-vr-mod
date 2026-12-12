@@ -27,3 +27,4 @@ FetchContent_MakeAvailable(minhook)
 
 add_subdirectory(tools/xrprobe)
 add_subdirectory(src/cocvr)
+add_subdirectory(tools/armtest)

@@ -84,6 +84,7 @@ void PlaceQuad(XrTime t, bool setRef) {
 
 // ---- fase 5: acoes OpenXR (controles Touch)
 XrActionSet g_aset = XR_NULL_HANDLE; XrAction g_aMove = XR_NULL_HANDLE, g_aTurn = XR_NULL_HANDLE, g_aBtn[BtnCount] = {};
+XrAction g_aPose[2][2] = {}; XrSpace g_sPose[2][2] = {};      // [mao][0 = grip, 1 = aim] (fase 7b)
 bool g_actionsOk = false; std::mutex g_padMtx; Pad g_pad{};
 XrPath P(const char* s) { XrPath p = XR_NULL_PATH; xrStringToPath(g_inst, s, &p); return p; }
 bool MakeAction(const char* name, const char* loc, XrActionType t, XrAction* out) {
@@ -102,11 +103,18 @@ bool InitActions() {
     std::vector<XrActionSuggestedBinding> b;
     b.push_back({g_aMove, P("/user/hand/left/input/thumbstick")}); b.push_back({g_aTurn, P("/user/hand/right/input/thumbstick")});
     for (int i = 0; i < BtnCount; ++i) b.push_back({g_aBtn[i], P(paths[i])});
+    static const char* pn[2][2] = {{"grip_left", "aim_left"}, {"grip_right", "aim_right"}};
+    static const char* pp[2][2] = {{"/user/hand/left/input/grip/pose", "/user/hand/left/input/aim/pose"}, {"/user/hand/right/input/grip/pose", "/user/hand/right/input/aim/pose"}};
+    for (int h = 0; h < 2; ++h) for (int k = 0; k < 2; ++k) { if (!MakeAction(pn[h][k], pn[h][k], XR_ACTION_TYPE_POSE_INPUT, &g_aPose[h][k])) return false; b.push_back({g_aPose[h][k], P(pp[h][k])}); }
     XrInteractionProfileSuggestedBinding sb{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
     sb.interactionProfile = P("/interaction_profiles/oculus/touch_controller"); sb.countSuggestedBindings = (uint32_t)b.size(); sb.suggestedBindings = b.data();
     if (!Ok(xrSuggestInteractionProfileBindings(g_inst, &sb), "xrSuggestInteractionProfileBindings (touch)")) return false;
     XrSessionActionSetsAttachInfo ai{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO}; ai.countActionSets = 1; ai.actionSets = &g_aset;
     if (!Ok(xrAttachSessionActionSets(g_sess, &ai), "xrAttachSessionActionSets")) return false;
+    for (int h = 0; h < 2; ++h) for (int k = 0; k < 2; ++k) {
+        XrActionSpaceCreateInfo sc{XR_TYPE_ACTION_SPACE_CREATE_INFO}; sc.action = g_aPose[h][k]; sc.poseInActionSpace.orientation.w = 1;
+        if (!Ok(xrCreateActionSpace(g_sess, &sc, &g_sPose[h][k]), "xrCreateActionSpace")) g_sPose[h][k] = XR_NULL_HANDLE;   // sem pose: so os bracos param
+    }
     Log("VR: acoes dos controles Touch criadas");
     return true;
 }
@@ -133,6 +141,22 @@ void SyncPad() {
     }
     static bool lastFocus = true; if (p.focused != lastFocus) { lastFocus = p.focused; Log("VR: controles %s (xrSyncActions %d)", p.focused ? "com foco" : "SEM foco: entradas soltas", (int)r); }
     std::lock_guard<std::mutex> l(g_padMtx); g_pad = p;
+}
+
+// Poses dos dois controles no instante do display (mesma amostra dos olhos). Chamar depois de SyncPad.
+void LocateHands(XrTime t, Stereo& st) {
+    static int last[2] = {-1, -1}; static int logs = 0;
+    for (int h = 0; h < 2; ++h) {
+        HandPose& o = st.hand[h]; o.valid = false;
+        XrSpaceLocation g{XR_TYPE_SPACE_LOCATION}, a{XR_TYPE_SPACE_LOCATION};
+        const XrSpaceLocationFlags need = XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
+        if (g_actionsOk && g_sPose[h][0] && g_sPose[h][1] && XR_SUCCEEDED(xrLocateSpace(g_sPose[h][0], g_local, t, &g)) && XR_SUCCEEDED(xrLocateSpace(g_sPose[h][1], g_local, t, &a)) &&
+            (g.locationFlags & need) == need && (a.locationFlags & need) == need) {
+            o.p[0] = g.pose.position.x; o.p[1] = g.pose.position.y; o.p[2] = g.pose.position.z;
+            o.aimQ[0] = a.pose.orientation.x; o.aimQ[1] = a.pose.orientation.y; o.aimQ[2] = a.pose.orientation.z; o.aimQ[3] = a.pose.orientation.w; o.valid = true;
+        }
+        if ((int)o.valid != last[h]) { last[h] = o.valid; if (logs++ < 60) Log("VR: pose do controle %s %s", h ? "direito" : "esquerdo", o.valid ? "VALIDA" : "invalida"); }
+    }
 }
 
 // ---- vinheta de conforto: quad preso a cabeca (espaco VIEW), preto com alfa radial; abrir/fechar = mudar o tamanho do quad
@@ -239,6 +263,7 @@ void XrLoop() {
                         st.eye[1].fov[0] * 57.2958f, st.eye[1].fov[1] * 57.2958f, st.eye[1].fov[2] * 57.2958f, st.eye[1].fov[3] * 57.2958f);
                 }
             }
+            LocateHands(fs.predictedDisplayTime, st);
             std::lock_guard<std::mutex> pl(g_poseMtx); g_cur = st;
             if (st.eyesValid) {
                 float th = 0, tv = 0;

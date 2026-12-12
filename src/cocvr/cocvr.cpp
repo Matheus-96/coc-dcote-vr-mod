@@ -8,6 +8,7 @@
 #include "vr.h"
 #include "input.h"
 #include "armprobe.h"
+#include "arms.h"
 #include <cstdio>
 #include <cstdarg>
 #include <cstring>
@@ -82,6 +83,7 @@ static float g_playerTanH = 1, g_playerTanV = 1, g_usedTanH = 1, g_usedTanV = 1;
 // Referencial do corpo do ultimo ApplyHead: base (direita/frente/cima do jogo), posicao do no, yaw e posicao de referencia do OpenXR, olhos.
 struct BodyFrame { void* cam; float right[3], fwd[3], up[3], pos[3], refYaw, refPos[3]; vr::Stereo st; float tanH, tanV; bool valid; };
 static BodyFrame g_frame{};
+static void* g_armsCam = nullptr;      // fase 7b: camera cujo proximo desenho precisa dos bracos no lugar
 static int g_pass = 0, g_passEye = 0; static bool g_eyeOk[2]; static vr::EyeView g_passEyes[2]; static float g_passTanH = 1, g_passTanV = 1;
 static bool g_uvThisFrame = false, g_tracing = false; static unsigned g_gameFrames = 0, g_traceDone = 0, g_draws = 0;
 static char g_trace[3000]; static int g_traceLen = 0;
@@ -265,7 +267,7 @@ static void ApplyHead(void* cam, unsigned totalUpdates) {
     void* node = nullptr; if (!ReadFloats(cam, 0x120, (float*)&node, 1) || !node) return;
     vr::Stereo st; if (!vr::GetStereo(&st)) return;
     g_camSeen = true;
-    if (g_panelFrame) return;                                       // painel: camera do jogo intacta (cutscene/menu)
+    if (g_panelFrame) { arms::Release(); return; }                  // painel: camera do jogo intacta (cutscene/menu)
     const vr::HeadPose& h = st.head;
     float pos[3], f0[3], v;
     float u0[3]; if (!ReadFloats(cam, 0x04, pos, 3) || !ReadFloats(cam, 0x10, f0, 3) || !ReadFloats(cam, 0x28, u0, 3)) return;
@@ -311,11 +313,18 @@ static void ApplyHead(void* cam, unsigned totalUpdates) {
     ((Frustum_t)0x434c30)(cam, nullptr);
     if (g_headNode) PatchNode(node, f0, u0, nf, nu);
     g_usedPose = h; g_usedTanH = g_playerTanH; g_usedTanV = g_playerTanV;
+    // fase 7b: bracos nos controles, no mesmo referencial (e altura filtrada) com que os olhos sao desenhados
+    float eyePos[3]; memcpy(eyePos, pos, sizeof pos);
+    BobFilter(eyePos);
+    if (arms::Enabled()) {
+        arms::Frame af; af.st = st; af.refYaw = refYaw; vr::RefPos(af.refPos); af.scale = g_worldScale;
+        memcpy(af.right, right, sizeof right); memcpy(af.fwd, fwd, sizeof fwd); memcpy(af.up, up, sizeof up); memcpy(af.pos, eyePos, sizeof eyePos);
+        arms::OnFrame(af); g_armsCam = cam;
+    }
     // estereo: guarda o referencial deste frame para desenhar cada olho em H_Scene
     if (g_stereoOn && g_stereoHooks && projStereo && st.eyesValid) {
         BodyFrame& b = g_frame; b.cam = cam; b.st = st; b.refYaw = refYaw; vr::RefPos(b.refPos); b.tanH = g_projTanH; b.tanV = g_projTanV;
-        memcpy(b.right, right, sizeof right); memcpy(b.fwd, fwd, sizeof fwd); memcpy(b.up, up, sizeof up); memcpy(b.pos, pos, sizeof pos);
-        BobFilter(b.pos);
+        memcpy(b.right, right, sizeof right); memcpy(b.fwd, fwd, sizeof fwd); memcpy(b.up, up, sizeof up); memcpy(b.pos, eyePos, sizeof eyePos);
         b.valid = true;
     }
     static unsigned n = 0;
@@ -424,6 +433,7 @@ static bool SetEye(void* cam, void* pView, int e) {
 
 static void __fastcall H_SceneRender(void* scene, void* edx, void* dev) {
     void* cam = nullptr; ReadFloats(scene, 0x10, (float*)&cam, 1);
+    if (!g_pass && cam && cam == g_armsCam) { g_armsCam = nullptr; arms::BeforeRender(); }
     if (g_pass || !g_frame.valid || !cam || cam != g_frame.cam) { o_SceneRender(scene, edx, dev); return; }
     g_frame.valid = false;                   // uma passada estereo por frame
     void* pView = nullptr; CamSave save;
@@ -723,8 +733,10 @@ static void Init(HMODULE self) {
         g_stereoHooks = okN == 3;
         if (!g_stereoHooks) { Log("Estereo desligado: hooks de render incompletos"); for (int i = 0; i < 3; ++i) MH_DisableHook((void*)st[i].va); }
     }
-    if (g_vr) input::Init(ini.c_str(), codeOk);
     armprobe::Init(ini.c_str(), codeOk);           // fase 7a: [ArmProbe] Enable=1
+    arms::Init(ini.c_str(), codeOk, g_vr && g_headTrack);   // fase 7b: depois da sonda (dono dos hooks que as duas usam)
+    if (arms::Enabled()) g_headNode = 0;           // os bracos seguem os controles, nao a cabeca
+    if (g_vr) input::Init(ini.c_str(), codeOk);    // depois dos bracos: o botao de mirar sai do grip
     void* orig = nullptr;
     bool ok = PatchIat("d3d9.dll", "Direct3DCreate9", (void*)H_Create9, &orig);
     o_Create9 = (Create9_t)orig;

@@ -40,7 +40,7 @@ Rodada 4 (2026-12-11) — braços nos controles (nível D). Revê a Q1. Fatos de
 | Tema | Decisão |
 |---|---|
 | Escopo | Braços do próprio jogo seguem os controles; cotovelo por IK. Mira sai da arma na mão; chave no ini para voltar à mira pela cabeça |
-| Quando | **7a**: sonda só de log (desligada por padrão), pode rodar numa sessão de teste qualquer, antes do marco (a fase 5 já foi concluída). **7b**: implementação só depois do marco da fase 6 |
+| Quando | **7a**: sonda só de log (desligada por padrão), pode rodar numa sessão de teste qualquer, antes do marco (a fase 5 já foi concluída). **7b**: ~~só depois do marco da fase 6~~ **antes da fase 6, com braços IK sempre visíveis (usuário, 2026-12-12)** |
 | IK | Próprio do mod, dois ossos por braço, gravando pelas funções de nó do jogo (`0x564170`/`0x564c80`) depois de `CoCPlayerArms::Update` (`0x542850`). O `CoCPlayerArmIK` do jogo (só alcance de interação) serve de modelo, não é reaproveitado |
 | Mão × controle | A mão nunca se separa do controle: o braço estica até ~15%; além disso o ombro acompanha |
 | Ombros | Posição a partir do headset (offsets no ini); giro pelo yaw do corpo (`BodyYaw`) |
@@ -49,7 +49,7 @@ Rodada 4 (2026-12-11) — braços nos controles (nível D). Revê a Q1. Fatos de
 | Usar / interagir | Continua pelo olhar da cabeça |
 | Mãos visíveis | **Sempre**, com ou sem arma: conjunto `NoWeapon` + bit de visibilidade. Sem asset externo; se não der, mãos sem arma ficam para depois |
 | Mão da arma | **Esquerda** por padrão, `Hand=L/R` no ini. Canhoto por espelhamento do conjunto braços+arma (reflexão na raiz + culling invertido no desenho deles); se quebrar, arma presa ao osso da mão esquerda |
-| Armas de duas mãos | Direção só da mão da arma; a outra mão segue o próprio controle. **Refinado na Q25 (2026-12-12)**: a mão de apoio vem embutida no modelo da arma (subárvore filha da mão direita, [hipótese] ID 252); ela é escondida e o braço livre do esqueleto (IDs 313→316, com dedos) vai para o controle da outra mão com o mesmo IK. Encaixe da mão na arma por proximidade: depois (roadmap) |
+| Armas de duas mãos | Direção só da mão da arma; a outra mão segue o próprio controle. **Refinado na Q25 (2026-12-12)**: a mão de apoio vem embutida no modelo da arma (subárvore filha da mão direita, [hipótese] ID 252); ela é escondida e o braço livre do esqueleto (IDs 313→316, com dedos) vai para o controle da outra mão com o mesmo IK. Encaixe da mão na arma por proximidade: depois (roadmap). **Premissa corrigida (2026-12-12, 7b)**: a ID 252 é outra arma, sempre escondida; nada a esconder. O braço esquerdo é ID 5→8 (confirmado no headset), simétrico ao direito 24→27; o 313→316 fica de fora |
 | Corpo a corpo | Pelo botão (animação do jogo) |
 | Camadas de movimento | Balanço de caminhada e atraso da arma descartados; tremor de sanidade e recuo mantidos, suavizados, fator no ini |
 | Origem do tiro | Posição real do cano (sem a projeção no plano do jogador), se a sonda confirmar que esse é o caminho do tiro |
@@ -68,6 +68,29 @@ Rodada 4 (fase 5, 2026-12-11, durante os testes):
 | Menus | A = Enter, B = Esc, analógico esq. = setas, analógico dir. = cursor, gatilho dir. = clique. O destino de cada botão fica **travado do aperto até soltar** (evita toque duplo quando a detecção de menu pisca) |
 | Conforto | Vinheta e filtro de balanço existem, **desligados** por padrão (balanço medido 1–2 cm; tremores/insanidade não incomodaram) |
 | Pendências aceitas para depois | Inventário esticado (com a 5b), HUD/legendas, processo preso ao fechar |
+
+Rodada 5 (2026-12-12) — interação pela mão (fases 7d/7e). Complementa "Usar / interagir: continua pelo olhar" da rodada 4. Fatos de RE em `01-alvo-e-engenharia-reversa.md` (seção "Interação e portas"):
+
+| Tema | Decisão |
+|---|---|
+| Interação | Aproximar a mão e apertar o grip, em tudo que hoje usa o "usar" (portas, gavetas, itens, botões…). NPCs continuam pelo olhar |
+| Portas de girar | A porta segue a mão enquanto o grip estiver apertado (7e). Os outros tipos de porta só disparam a ação do jogo |
+| Soltar no meio | O jogo termina o movimento para o lado mais próximo (aberta ou fechada) |
+| Trancada ou emperrada | "Usar" normal do jogo (som, mensagem, chave) + vibração; a porta não se mexe |
+| Qual mão | Com arma, só a livre; sem arma, as duas |
+| Mão visível | Gruda no ponto segurado e solta se o controle se afastar mais de 25 cm. **Exceção** à regra "a mão nunca se separa do controle", só enquanto segura algo. Porta bloqueada: para, e a mão continua presa até esse limite |
+| Aviso de alcance | Vibração curta ao entrar no alcance (15 cm, ajustável no ini); sem destaque visual |
+| Ruído para NPCs | O fixo do jogo, uma vez por abertura |
+| Botão A | Continua pelo olhar, como alternativa; chave no ini desliga a interação pela mão |
+| Ordem | Sonda só de log (qualquer sessão de teste) → 7b → 7d → 7e |
+
+Regras para o que a sonda medir:
+
+| Questão | Se a resposta for ruim |
+|---|---|
+| O ponto de interação fica na maçaneta? | Aumentar o alcance ou deslocar por tipo de porta; casos ruins ficam com o botão A |
+| `0x50d420` aceita ser chamada a cada quadro, fora da animação? | Gravar a rotação direto e chamar só o teste de colisão do jogo; se falhar também, a porta fica como na 7d |
+| Terminar o movimento a partir do meio funciona (som, scripts)? | A porta volta para a posição de onde saiu |
 
 Ambiente: Smart App Control desligado (`VerifiedAndReputablePolicyState` = 0); Defender ativo (pode exigir exclusão de pasta para a DLL do mod).
 

@@ -1,0 +1,65 @@
+// Teste offline do IK dos bracos: ossos do braco direito copiados do log da sonda 7a; o esquerdo e um espelho suposto.
+#include "arms.cpp"
+#include <cstdarg>
+#include <cstdio>
+void Log(const char* f, ...) { va_list a; va_start(a, f); vprintf(f, a); va_end(a); puts(""); }
+static vr::Stereo g_s;
+namespace vr { bool GetStereo(Stereo* o) { *o = g_s; return true; } }
+namespace armprobe { bool Enabled() { return false; } void OnArmsUpdate(void*) {} void OnBarrel(void*, void*) {} }
+using namespace arms;
+static M3 FromQ(Q4 q) { return {{{1 - 2 * (q.y * q.y + q.z * q.z), 2 * (q.x * q.y - q.z * q.w), 2 * (q.x * q.z + q.y * q.w)}, {2 * (q.x * q.y + q.z * q.w), 1 - 2 * (q.x * q.x + q.z * q.z), 2 * (q.y * q.z - q.x * q.w)},
+    {2 * (q.x * q.z - q.y * q.w), 2 * (q.y * q.z + q.x * q.w), 1 - 2 * (q.x * q.x + q.y * q.y)}}}; }
+static void __fastcall Prop(Node* n, void*, int f) {          // 0x564c80: mundo = local x pai, recursivo
+    Node* p = At(n->parent); M3 r = FromQ(n->l.q); float s = n->l.s; V3 t = n->l.t;
+    for (auto& v : r.r) v = v * s;
+    if (p) { M3 pm{{{p->w[0], p->w[1], p->w[2]}, {p->w[4], p->w[5], p->w[6]}, {p->w[8], p->w[9], p->w[10]}}}; r = Mul(r, pm); t = Mul(t, pm) + Pos(p); }
+    for (int i = 0; i < 3; ++i) { n->w[i * 4] = r.r[i].x; n->w[i * 4 + 1] = r.r[i].y; n->w[i * 4 + 2] = r.r[i].z; n->w[i * 4 + 3] = 0; }
+    n->w[12] = t.x; n->w[13] = t.y; n->w[14] = t.z; n->w[15] = 1; n->flags &= ~0x1000;
+    for (unsigned c = n->child; c != 0xFFFF; c = At(c)->sibling) Prop(At(c), nullptr, f);
+}
+static int g_n = 0;
+static BYTE g_area[0x500000];
+static int Add(int par, int id, Q4 q, V3 t, WORD fl = 9) {
+    Node* n = At(g_n); memset(n, 0, sizeof *n); n->flags = fl; n->id = (WORD)id; n->parent = par < 0 ? 0xFFFF : (WORD)par; n->child = n->sibling = 0xFFFF;
+    float k = 1 / std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w); n->l = {{q.x * k, q.y * k, q.z * k, q.w * k}, t, 1};
+    if (par >= 0) { n->sibling = At(par)->child; At(par)->child = (WORD)g_n; } return g_n++;
+}
+int main() {
+    // o exe fica em 0x400000 e g_area cobre 0x564c80 e 0x8a6768
+    if ((DWORD)g_area > 0x560000 || (DWORD)g_area + sizeof g_area < 0x8b0000) { printf("area em %p nao cobre os enderecos\n", g_area); return 2; }
+    DWORD old; if (!VirtualProtect((void*)0x564000, 0x1000, PAGE_EXECUTE_READWRITE, &old)) { puts("VirtualProtect"); return 2; }
+    static BYTE reg[4 + 200 * 0x6d]; *(BYTE**)0x8a6768 = reg; BYTE* j = (BYTE*)0x564c80; j[0] = 0xe9; *(int*)(j + 1) = (int)((BYTE*)Prop - (j + 5));
+    int root = Add(-1, 1, {0.006f, -0.048f, 0.737f, 0.675f}, {1000, 2000, 140}, 5), n2 = Add(root, 2, {.5f, .5f, .5f, .5f}, {0, 0, 0}), n4 = Add(Add(n2, 3, {0, 0, 0, 1}, {8.8f, 0, 0}), 4, {0, 0, 0, 1}, {3.9f, 0, 0});
+    int c1 = Add(n4, 24, {.462f, 0, -.887f, 0}, {0, 0, -2.4f}), u1 = Add(c1, 25, {-.147f, .428f, .262f, .852f}, {30.7f, 0, 0}), f1 = Add(u1, 26, {0, 0, .432f, .902f}, {56.2f, 0, 0}), h1 = Add(f1, 27, {-.637f, .058f, -.225f, .735f}, {39.7f, 0, 0});
+    Add(h1, 40, {0, 0, 0, 1}, {13.7f, .4f, -5.7f}); Add(h1, 31, {0, 0, 0, 1}, {15.2f, -1.4f, 5});
+    int w = Add(h1, 50, {-.769f, -.025f, -.018f, .639f}, {21.7f, 3.8f, 7.8f}, 0x11), bs = Add(w, 83, {0, -.707f, 0, .707f}, {10.2f, 9.9f, 1.1f}), bt = Add(w, 84, {0, -.707f, 0, .707f}, {2111.2f, 23.2f, -3.4f});
+    int c0 = Add(n4, 5, {-.462f, 0, -.887f, 0}, {0, 0, 2.4f}), u0 = Add(c0, 6, {.147f, -.428f, .262f, .852f}, {30.7f, 0, 0}), f0 = Add(u0, 7, {0, 0, .432f, .902f}, {56.2f, 0, 0}), h0 = Add(f0, 8, {.637f, -.058f, -.225f, .735f}, {39.7f, 0, 0});
+    Add(h0, 21, {0, 0, 0, 1}, {13.7f, .4f, 5.7f}); Add(h0, 12, {0, 0, 0, 1}, {15.2f, -1.4f, -5});
+    int pk = Add(root, 313, {.945f, -.031f, .095f, .312f}, {-28.6f, -3.6f, .1f}), pe = Add(pk, 314, {.443f, .05f, -.04f, .894f}, {-12.6f, 0, 0}); pe = Add(Add(pe, 315, {0, 0, .143f, .99f}, {-54.2f, 0, 0}), 316, {.587f, .011f, -.008f, .809f}, {-55, 0, 0});
+    Prop(At(root), nullptr, 1); static Node before[200]; memcpy(before, At(0), g_n * sizeof(Node)); int moved = 0;
+    g_on = true; g_root = At(root); int bad = 0; float worstP = 0, worstA = 0, worstS = 0; srand(1);
+    auto rnd = [](float a, float b) { return a + (b - a) * rand() / RAND_MAX; };
+    for (int it = 0; it < 20000; ++it) {
+        g_scale = it % 3 == 0 ? 0.65f : 1; Frame f{}; float y = rnd(-3, 3); f.fwd[0] = cosf(y); f.fwd[1] = sinf(y); f.right[0] = sinf(y); f.right[1] = -cosf(y); f.up[2] = 1; f.pos[0] = 1000; f.pos[1] = 2000; f.pos[2] = 175; f.scale = 100; f.refYaw = rnd(-3, 3);
+        f.st.head = {{0, 0, 0, 1}, {0, 0, 0}, true};
+        // maos a ate 70 cm da cabeca, no lado certo e a frente; controles com rotacao qualquer moderada
+        for (int h = 0; h < 2; ++h) { auto& p = f.st.hand[h]; p.p[0] = rnd(-.6f, .6f); p.p[1] = rnd(-.7f, .3f); p.p[2] = rnd(-.8f, .3f); Q4 q{rnd(-.6f, .6f), rnd(-.6f, .6f), rnd(-.6f, .6f), 1}; float k = 1 / std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + 1); p.aimQ[0] = q.x * k; p.aimQ[1] = q.y * k; p.aimQ[2] = q.z * k; p.aimQ[3] = k; p.valid = true; }
+        g_hookT = GetTickCount64(); OnFrame(f);
+        V3 neck = XrPos(f, f.st.head.p) - V3{0, 0, g_down} - g_bf * g_back; if (Len(Pos(At(n4)) - neck) > .05f || Len(Pos(At(pe)) - Pos(At(pk))) > 1) ++bad;
+        for (int h = 0; h < 2; ++h) {
+            Arm& a = g_arm[h]; if (!a.applied) { ++bad; continue; }
+            V3 ax = Xr(f, QRot(f.st.hand[h].aimQ, {0, 0, -1})), uu = Xr(f, QRot(f.st.hand[h].aimQ, {0, 1, 0}));
+            V3 palm = Pos(a.n[H]) + Mul(a.fwd * (g_palm * g_scale), Rot(a.n[H])); worstP = fmaxf(worstP, Len(palm - XrPos(f, f.st.hand[h].p)));
+            V3 dir = h ? Unit(Pos(At(bt)) - Pos(At(bs)), {}) : Mul(a.fwd, Rot(a.n[H])); worstA = fmaxf(worstA, acosf(fminf(1, Dot(dir, ax))) * 57.3f);
+            if (Dot(Mul(a.up, Rot(a.n[H])), uu) < 0.9f) ++bad;
+            float l1 = Len(Pos(a.n[F]) - Pos(a.n[U])) / g_scale; worstS = fmaxf(worstS, l1 / 56.2f);
+            V3 fa = Mul(Unit(Pos(a.n[H]) - Pos(a.n[F]), {}), T(Rot(a.n[U]))); if (fa.y > 0.01f || fabsf(fa.z) > 0.01f) ++bad;   // dobra so em Z, no sentido do jogo
+            V3 cl = Unit(Pos(a.n[U]) - Pos(a.n[C]), {}); if (fabsf(cl.z) > .01f || Dot(cl, Cross(g_bf, {0, 0, 1})) * a.side < .99f) ++bad;
+            if (memcmp(&a.n[C]->l.t, &before[h ? c1 : c0].l.t, sizeof(V3))) ++moved;       // so quando a mao passa do alcance
+        }
+    }
+    printf("posicao max %.3f u | cano/frente max %.3f graus | estica max %.3f | casos ruins %d | ombro deslocado em %d de 40000\n", worstP, worstA, worstS, bad, moved);
+    Release(); float dl = 0; for (int i = 0; i < g_n; ++i) for (int k = 0; k < 16; ++k) dl = fmaxf(dl, fabsf(At(i)->w[k] - before[i].w[k]));
+    printf("Release: diferenca max do mundo original %.4f\n", dl);
+    bool ok = !bad && worstP < 0.1f && worstA < 0.1f && worstS < 1.153f && dl < 0.01f; puts(ok ? "PASSOU" : "FALHOU"); return !ok;
+}

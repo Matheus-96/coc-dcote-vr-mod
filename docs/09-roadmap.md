@@ -26,6 +26,9 @@ Visão geral do que foi feito e do que vem. Critérios de aceite detalhados de c
 ## Concluída em 2026-12-12
 **Fase 5b — painel curvo.** Cutscenes que tomam a câmera (contador `0x7aadf4`) e menus com cursor (pausa/inventário) vão para a tela de cinema curva (cilindro OpenXR), com projeção original do jogo; abrir o painel não muda a frente do jogo. Testada pelo usuário ("deu certo") e confirmada no log.
 
+## Em andamento (autorizada em 2026-12-12, antes da fase 6)
+**Fase 7b — braços nos controles com IK.** 1ª parte **testada no headset em 2026-12-12 ("funcionou perfeitamente", só o tamanho foi ajustado)**: os dois braços, mira pelo controle direito. Faltam: `Hand=L` (padrão decidido, canhoto), dedos pelo grip/gatilho, chave para soltar a mão nas animações. Detalhes em `07-diario.md`.
+
 ## Próxima (aguarda autorização)
 Candidata: **cursor dos menus apontado pelo controle** (raio da pose `aim` contra o painel; precisa das globais de posição do cursor). Depois: fase 6 (marco do capítulo 1).
 
@@ -48,6 +51,9 @@ Candidata: **cursor dos menus apontado pelo controle** (raio da pose `aim` contr
 | 7a ✔ | **Sonda dos braços** — concluída em 2026-12-12 (3 execuções; resultados em `07-diario.md`) (`armprobe.cpp`, `[ArmProbe]`) (só log, desligada por padrão; pode rodar em qualquer sessão de teste antes do marco): ossos ombro/cotovelo/mão/dedos a partir de `ArmsMain+0x10`; arma filha da mão?; tiro do jogador por `0x4ea870`/`0x4ea5d0` e efeito da projeção da origem; visibilidade com `NoWeapon`; qual matriz de `ArmsMain+0xa8…0x1a8` é balanço/tremor/recuo; o que o estado de mirar altera; ordem `0x542850` × `UpdateView` | Relatório no diário com cada item respondido |
 | 7b | **Braços nos controles com IK** (decisões em `04-decisoes.md`, rodada 4): IK próprio após `0x542850`, mira pela arma, mão da arma esquerda por padrão (espelhamento), mãos sempre visíveis | Arma e mãos seguem os controles; tiro acerta onde o cano aponta; sem enjoo |
 | 7c (depois da 7b, opcional) | **Encaixe por proximidade da mão de apoio** (pedido do usuário, 2026-12-12): com arma de duas mãos, aproximar a mão livre da empunhadura/guarda-mão a prende ali (pose de segurar), e afastar solta; [ideia] com as duas mãos presas, a direção da arma pode vir da linha entre elas (mira de duas mãos, Q7) | Mão encaixa e solta sem salto visível; arma não treme por causa do encaixe |
+| Sonda de interação (antes da 7d; código aguarda autorização) | Só log, desligada por padrão: posição dos pontos de interação em relação à maçaneta e à mão; tipo, estado e giros das portas; perguntas da rodada 5 em `04-decisoes.md` | As três perguntas respondidas no diário |
+| 7d (depois da 7b) | **Interação pela mão**: aproximar a mão e apertar o grip dispara a ação do jogo em tudo que usa o "usar", inclusive portas (decisões em `04-decisoes.md`, rodada 5) | Portas, itens e botões do capítulo 1 respondem à mão; nada dispara sem o grip; botão A continua funcionando |
+| 7e (depois da 7d) | **Portas de girar seguem a mão** enquanto o grip estiver apertado; ao soltar, o jogo termina o movimento | Abrir, espiar e fechar com a mão; porta não atravessa jogador/NPC; trancada não se mexe; scripts e sons corretos |
 
 ## Riscos que podem mudar o plano
 1. Passada de cena não reentrante → fallback: duplicar draw calls num proxy D3D9.

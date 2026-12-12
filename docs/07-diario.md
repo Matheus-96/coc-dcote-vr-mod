@@ -372,3 +372,28 @@ Base da câmera corrigida (HfeCamera logo após o `UpdateView`; "dir" = direita)
 **Em aberto para o início da 7b**: onde fica a mão esquerda nas armas de duas mãos (dump limitado a 220 nós; ver subárvore ID 252) e se a malha dos braços aparece quando a mão sem arma é trazida para a frente.
 
 **Usuário (3ª execução)**: sem arma não viu mão (coerente: mão ≈ 1 m abaixo do olho); com a espingarda a mão esquerda segurava a arma — mas o braço livre do esqueleto (313–316) ficou estacionado, logo **a mão de apoio vem embutida no modelo da arma**. Decisão Q25 (`04-decisoes.md`): esconder essa mão embutida e levar o braço livre ao controle da outra mão; encaixe por proximidade registrado como fase 7c no roadmap.
+
+## 2026-12-12 — Fase 7b, 1ª parte: braços nos controles com IK (NÃO testada com headset)
+Pedido do usuário: 7b antes da 6, braços IK sempre visíveis. A releitura dos despejos corrigiu a 7a e a Q25 (ver `01`, fim da seção dos braços): bit `0x4` = escondido, ID 252 não é mão de apoio, braço esquerdo provável 5→8.
+**Implementado** (`arms.cpp`, `[Arms]`):
+- `vr.cpp`: poses `grip` (posição) e `aim` (direção) dos dois controles, na mesma amostra dos olhos.
+- Tronco (ID 2) preso abaixo da cabeça e virado para o yaw dela; IK de dois ossos por braço; escala padrão 60% (em 100% o braço tem ≈ 1,6× o real); estica até 15% e depois o ombro acompanha; metade da torção do punho vai ao antebraço. Roda depois de `0x542850` (lógica/tiro), no fim do `UpdateView` e antes do desenho.
+- O cano (`BarrelStart→BarrelTarget`) é alinhado ao `aim`, medido uma vez por arma. A origem do tiro passa a ser o cano (`RealMuzzle`), só para a arma do jogador.
+- Braço esquerdo: tenta 5→8; se não existir, usa 313→316 (Q25) e o log diz qual. O 313 sem uso é encolhido a um ponto (Ik* ignoradas no visual).
+- `HeadNode` desligado e grip direito sem "mirar" neste modo. Em painel/cutscene ou sem pose, os ossos voltam à animação do jogo.
+- Os hooks de `0x542850`/`0x4ea5d0` agora são do `arms.cpp`, que chama a sonda.
+**Verificado offline** (`tools/armtest`, ossos direitos do log, esquerdo espelhado por suposição, 20 mil poses): mão no controle e cano na direção do `aim` (erro < 0,1 u / 0,1°), restauração exata. Isso não prova malha, visibilidade nem IDs do esquerdo.
+**Ainda não feito**: `Hand=L` (a decisão é esquerda por padrão; por ora direita), dedos pelo grip/gatilho, chave para soltar a mão nas animações, recuo.
+**Teste no headset**: (1) sem arma, as duas mãos aparecem? a esquerda é mesmo mão esquerda? (2) F11 dá armas: a mira segue o controle? o tiro acerta? (3) tamanho (`ScalePct`), posição (`PalmOffset`), inclinação (`HandPitch`); (4) andar/girar: as mãos tremem?; (5) espingarda e recarga; (6) abrir/fechar o inventário; (7) olhar para a direita, para trás e para baixo: sobra braço solto ou malha esticada?; (8) atirar com a arma atravessando parede/porta: com `RealMuzzle` o tiro pode começar do outro lado.
+**Log**: `Bracos: esquerdo ok`/`direito ok` (ou `NAO encontrada`), `erro` ≈ 0, `arma no ID`, `pose do controle ... VALIDA`.
+
+## 2026-12-12 — Planejamento da interação pela mão (grill, fases 7d/7e)
+Pedido do usuário: levar a mão até a porta para executar a ação. Decisões na rodada 5 de `04-decisoes.md`, fases em `09-roadmap.md`. Nenhum código alterado.
+**RE estático** (detalhes em `01`, seção "Interação e portas"): o "usar" passa por uma lista central de nós de ação; `0x53d700` escolhe o alvo por olhar, distância e centro da tela, e pode ser desviada para escolher pela mão. A porta de girar tem função própria (`0x50d420`) que aplica a rotação, testa bloqueio e desfaz.
+**Dificuldade estimada**: média-baixa para disparar a ação com a mão (7d); alta para a porta seguir a mão (7e). Nada medido em execução.
+**Próximo**: concluir a 7b (em andamento). A sonda de interação pode vir antes, mas o código dela aguarda autorização do usuário.
+
+## 2026-12-12 — Fase 7b, 1ª parte: teste no headset
+**Usuário**: braços pequenos, "frágeis e delicados"; "o resto funcionou perfeitamente". **Log** (~3 min): braço esquerdo = IDs 5–8 (a reserva 313–316 não foi usada), torção natural ±90/101°, erro da mão 0,00 u e até 0,04° nas amostras conferidas; faca (69), coltsemi (51) e espingarda (48) reconhecidas; 35 registros de origem do tiro, todos com origem − cano = 0; sem exceções.
+**Mudança**: `ScalePct` 60 → **75** (padrão e ini do jogo), a confirmar no headset.
+**Falta na 7b**: `Hand=L`, dedos pelo grip/gatilho, chave para soltar a mão nas animações.
