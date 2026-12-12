@@ -119,6 +119,7 @@ Dois `IDirectInput8` próprios, um por device: teclado `HfDX8DeviceKeyboard` (`0
 | `0x79f0f0` | Tabela viva. Entrada: `+0` id (int), `+4` device (1 = teclado / 0 = mouse), `+5` código (DIK, ou mouse: 6 = botão esq. [hipótese], 7 = dir.), `+9` flags (0x1000 apertou, 0x3000 segurando, 0x4000 soltou), `+0xd` mensagem (short) |
 | `0x4c3b50` | Troca as teclas de duas ações (menu de controles) |
 | `0x4c3f50` | Busca por id → device + código |
+| `0x6c7ffc` (byte) | Cursor do jogo visível (menu ativo); gravado por `0x4016b0` a partir de `0x417e90` (gerenciador de mouse, `Win32_MouseManager.cpp`; hit-test dos itens em `0x417cf0`) |
 | `0x6ba3e4…` | Nomes `GIMSG_*` em registros de 72 bytes (flags, id, nome[64]); ids de `0x190` (FORWARDS) a `0x1b6` e `0x253` (LOOKSTRAFE) |
 
 Padrões (id: tecla → mensagem): 0 W → FORWARDS; 1 X → BACKWARDS; 2 A / 3 D → STRAFE; 4 S → ACTION (usar); 7 Z → `0x25d`; 9 C → TOGGLECROUCH; 10 Espaço → JUMP; 12/13 mouse 7 aperta/solta → AIMWEAPON/`0x19c`; 14/15 mouse 6 segura/solta → FIREWEAPON/FIRERELEASE; 16 R → RELOAD; 17 I → `0x24a`; 18 H → `0x249`; 19 Backspace → `0x236`; 20 Shift apertou → `0x20e`; 21/22 Q/E → LEANLEFT/RIGHT; 23 F → LOOKSTRAFE; 24 Shift segurando → `0x254`; 25–32 teclas 1–8 → `0x255…0x25c`. Mensagens acima de `0x1b6` sem nome: função **[hipótese]** até ver a tela de controles. Esc não está na tabela (fixo).

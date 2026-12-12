@@ -66,6 +66,15 @@ void LogTable() {
 
 // ---- estado compartilhado (thread do jogo)
 volatile bool g_gameplay = false;
+// Cursor do jogo visivel (byte em 0x6c7ffc, gravado por 0x4016b0 a partir do gerenciador de mouse 0x417e90 quando ha menu ativo).
+// Pausa/opcoes rodam com a camera do jogador ainda atualizando: sem isto o modo continuaria "gameplay".
+bool CursorVisible() {
+    if (!g_table) return false;
+    bool v = false; __try { v = *(volatile BYTE*)0x6c7ffc != 0; } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    static bool last = false; static int logs = 0; if (v != last && logs < 60) { ++logs; Log("Controles: cursor do jogo %s", v ? "VISIVEL (modo menu)" : "oculto"); } last = v;
+    return v;
+}
+bool Gameplay() { return g_gameplay && !CursorVisible(); }
 LARGE_INTEGER g_qpf;
 double Now() { LARGE_INTEGER t; QueryPerformanceCounter(&t); return (double)t.QuadPart / g_qpf.QuadPart; }
 
@@ -79,13 +88,13 @@ float g_turnRate = 0;                               // graus/s do giro suave nes
 
 const char* kBtnName[vr::BtnCount] = {"A", "B", "X", "Y", "Menu", "LStick", "RStick", "LTrig", "RTrig", "LGrip", "RGrip"};
 void Tick(const vr::Pad& p) {
-    double t = Now();
+    double t = Now(); const bool gp = Gameplay();
     { static bool prev[vr::BtnCount]; static int logs = 0;
       for (int i = 0; i < vr::BtnCount; ++i) if (p.btn[i] != prev[i]) {
           prev[i] = p.btn[i];
           if (logs < 80) { ++logs; Bind b; const Target& tg = g_map[i]; char d[48] = "";
               if (tg.t == TBind && LookupBind(tg.v, &b)) snprintf(d, sizeof d, " (acao %d = %s %02x)", tg.v, b.dev ? "tecla" : "mouse", b.code & 0xff);
-              Log("Controles: %s %s%s [%s]", kBtnName[i], p.btn[i] ? "apertou" : "soltou", d, g_gameplay ? "gameplay" : "menu"); }
+              Log("Controles: %s %s%s [%s]", kBtnName[i], p.btn[i] ? "apertou" : "soltou", d, gp ? "gameplay" : "menu"); }
       } }
     bool m = p.btn[vr::BtnMenu];
     if (m && !g_menuDown) { g_menuDown = true; g_menuT0 = t; g_menuFired = false; }
@@ -96,7 +105,7 @@ void Tick(const vr::Pad& p) {
     // giro
     float dz = g_dz / 100.0f; g_turnRate = 0;
     bool vertical = std::fabs(p.ry) > std::fabs(p.rx);   // analogico mais na vertical: nao gira
-    if (g_gameplay && p.focused) {
+    if (gp && p.focused) {
         if (std::fabs(p.ry) < dz && std::fabs(p.rx) < dz) g_vertArmed = true;
         else if (g_vertArmed && vertical && std::fabs(p.ry) > 0.7f) {
             g_vertArmed = false; if (p.ry > 0) ++g_upCount; else ++g_downCount;
@@ -111,7 +120,7 @@ void Tick(const vr::Pad& p) {
         }
     }
     float vig = 0;
-    if (g_vignette > 0 && g_gameplay) {
+    if (g_vignette > 0 && gp) {
         if (g_turnRate != 0) vig = std::fmin(1.0f, std::fabs(g_turnRate) / g_turnSpeed + 0.4f);
         if (g_vigMove && (std::fabs(p.lx) > dz || std::fabs(p.ly) > dz)) vig = std::fmax(vig, 0.6f);
         vig *= g_vignette / 100.0f;
@@ -131,7 +140,7 @@ void Apply(Want& w, const Target& tg, bool mouseDev) {
     if (t.t == TMouse && mouseDev && t.v >= 0 && t.v < 4) w.mbtn[t.v] = true;
 }
 void Compute(Path& ps, bool mouseDev, bool turnHere, Want& w) {
-    memset(&w, 0, sizeof w);
+    memset(&w, 0, sizeof w); const bool gp = Gameplay();
     double t = Now(); float dt = ps.lastT > 0 ? (float)std::fmin(0.1, t - ps.lastT) : 0; ps.lastT = t;
     vr::Pad p; if (!vr::Active() || !vr::GetPad(&p)) return;
     Tick(p);
@@ -141,8 +150,8 @@ void Compute(Path& ps, bool mouseDev, bool turnHere, Want& w) {
     const unsigned upPrev = ps.up, downPrev = ps.down; ps.up = g_upCount; ps.down = g_downCount;
     if (!p.focused) return;
     float dz = g_dz / 100.0f;
-    if (esc && !mouseDev) { w.keys[DIK_ESCAPE] = 0x80; static int l = 0; if (l++ < 30) Log("Controles: Esc injetado [%s]", g_gameplay ? "gameplay" : "menu"); }
-    if (g_gameplay) {
+    if (esc && !mouseDev) { w.keys[DIK_ESCAPE] = 0x80; static int l = 0; if (l++ < 30) Log("Controles: Esc injetado [%s]", gp ? "gameplay" : "menu"); }
+    if (gp) {
         if (p.ly > dz) Apply(w, {TBind, 0}, mouseDev);
         if (p.ly < -dz) Apply(w, {TBind, 1}, mouseDev);
         if (p.lx < -dz) Apply(w, {TBind, 2}, mouseDev);
