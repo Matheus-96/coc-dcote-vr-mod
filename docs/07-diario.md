@@ -241,3 +241,7 @@ Implementa o desenho da entrada anterior (`cocvr.cpp`, `vr.cpp`, `gamma_ps.hlsl`
 5. `rampa de gamma do jogo capturada` (sem ela os olhos saem acinzentados).
 6. Dump `proj`: `[0]≈1/tanH`, `[5]≈1/tanV` (se `[0]` continuar 0,733, algo como o Widescreen Fix reescreve o aspecto).
 Teste humano: profundidade e escala, água, velocidade de partículas/animações, cintilação entre olhos, HUD, F8.
+
+## 2026-12-11 — Fase 4: primeiro teste ("ambas as imagens pareceram iguais") e diagnóstico
+**Medido**: todos os frames de gameplay saem pela camada estéreo; 2 passadas de ~570 draws. Na hora de cada captura, a view da engine difere exatamente 6,3 unidades no eixo X da câmera entre os olhos (IPD 63 mm × `WorldScale` 100). Imagens gravadas (`cocvr_olhoN_{esq,dir}.bmp`, F9 ou 300º frame estéreo): 16–24% dos canais diferem > 8/255; disparidade medida por blocos de **−10 a −73 px** (olho direito deslocado para a esquerda = sinal correto), coerente com objetos a ~0,8–2 m. **Conclusão: o estéreo chega correto às texturas e ao swapchain (olho 0 = view 0 = esquerdo).** A percepção de "iguais" fica a explicar: disparidade real pequena para cena escura/de baixo contraste, ou escala do mundo ≠ 1 u/cm.
+**Teste seguinte**: `WorldScale=250` no ini do jogo (exagera a separação 2,5×; o mundo deve parecer pequeno). Se a diferença ficar evidente, o caminho está confirmado no headset e a escala certa é ajustada depois.

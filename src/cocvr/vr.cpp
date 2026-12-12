@@ -308,6 +308,25 @@ bool GammaPass(IDirect3DDevice9* dev, IDirect3DSurface9* dst) {
     g_sb->Apply();
     return ok;
 }
+// Diagnostico: grava a textura de um olho em BMP (24 bits) e devolve os pixels para comparar os olhos.
+bool DumpEye(IDirect3DDevice9* dev, int e, const char* path, std::vector<unsigned char>& px) {
+    IDirect3DSurface9* sys = nullptr; D3DSURFACE_DESC sd; g_eyeSurf[e]->GetDesc(&sd);
+    if (FAILED(dev->CreateOffscreenPlainSurface(sd.Width, sd.Height, sd.Format, D3DPOOL_SYSTEMMEM, &sys, nullptr))) return false;
+    bool ok = false; D3DLOCKED_RECT lr;
+    if (SUCCEEDED(dev->GetRenderTargetData(g_eyeSurf[e], sys)) && SUCCEEDED(sys->LockRect(&lr, nullptr, D3DLOCK_READONLY))) {
+        UINT w = sd.Width, h = sd.Height, row = (w * 3 + 3) & ~3u; px.assign((size_t)row * h, 0);
+        for (UINT y = 0; y < h; ++y) { const BYTE* s = (const BYTE*)lr.pBits + (size_t)(h - 1 - y) * lr.Pitch; BYTE* d = &px[(size_t)y * row]; for (UINT x = 0; x < w; ++x) { d[x * 3] = s[x * 4]; d[x * 3 + 1] = s[x * 4 + 1]; d[x * 3 + 2] = s[x * 4 + 2]; } }
+        sys->UnlockRect();
+        FILE* f = fopen(path, "wb");
+        if (f) {
+            BITMAPFILEHEADER fh{}; BITMAPINFOHEADER ih{}; fh.bfType = 0x4d42; fh.bfOffBits = sizeof fh + sizeof ih; fh.bfSize = fh.bfOffBits + (DWORD)px.size();
+            ih.biSize = sizeof ih; ih.biWidth = w; ih.biHeight = h; ih.biPlanes = 1; ih.biBitCount = 24;
+            fwrite(&fh, sizeof fh, 1, f); fwrite(&ih, sizeof ih, 1, f); fwrite(px.data(), 1, px.size(), f); fclose(f); ok = true;
+        }
+    }
+    sys->Release(); return ok;
+}
+std::string g_dumpDir;
 }  // namespace
 
 bool Active() { return g_active; }
@@ -346,6 +365,7 @@ bool Init(const char* ini) {
     g_stageState = (int)GetPrivateProfileIntA("VR", "StageState", 0, ini);
     g_refresh = (int)GetPrivateProfileIntA("VR", "RefreshRate", 0, ini);
     g_gammaOn = (int)GetPrivateProfileIntA("VR", "EyeGamma", 1, ini);
+    g_dumpDir = ini; g_dumpDir = g_dumpDir.substr(0, g_dumpDir.find_last_of("\\/") + 1);
 
     uint32_t ne = 0; if (XR_FAILED(xrEnumerateInstanceExtensionProperties(nullptr, 0, &ne, nullptr))) { Log("VR: sem runtime OpenXR 32-bit; jogo segue plano"); return false; }
     std::vector<XrExtensionProperties> ex(ne, {XR_TYPE_EXTENSION_PROPERTIES}); xrEnumerateInstanceExtensionProperties(nullptr, ne, &ne, ex.data());
@@ -395,6 +415,15 @@ void OnPresent(IDirect3DDevice9* dev, const FrameInfo& fi) {
 
     bool good = false; HRESULT h;
     if (fi.stereo && g_eyeTex[0] && g_eyeTex[1]) {
+        // diagnostico: no 300o frame estereo e a cada F9, grava os dois olhos e mede a diferenca entre eles
+        if (stFrames == 300 || (GetAsyncKeyState(VK_F9) & 1)) {
+            static int n = 0; std::vector<unsigned char> a, b; char p0[300], p1[300];
+            snprintf(p0, sizeof p0, "%scocvr_olho%d_esq.bmp", g_dumpDir.c_str(), n); snprintf(p1, sizeof p1, "%scocvr_olho%d_dir.bmp", g_dumpDir.c_str(), n); ++n;
+            if (DumpEye(dev, 0, p0, a) && DumpEye(dev, 1, p1, b) && a.size() == b.size()) {
+                double sum = 0; size_t diff = 0; for (size_t i = 0; i < a.size(); ++i) { int d = abs((int)a[i] - (int)b[i]); sum += d; if (d > 8) ++diff; }
+                Log("VR: olhos gravados (%s): diferenca media %.2f/255, %.1f%% dos canais diferem > 8", p0, sum / a.size(), 100.0 * diff / a.size());
+            } else Log("VR: falha gravando os olhos");
+        }
         // estereo: as duas texturas dos olhos (ja com gamma) vao lado a lado no swapchain estereo
         ComPtr<ID3D12Resource> res[2];
         for (int e = 0; e < 2; ++e) {

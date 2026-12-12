@@ -312,6 +312,8 @@ static HRESULT __fastcall H_DevPresent(void* self, void* edx, void* a, void* b, 
     if (g_pass) {
         IDirect3DDevice9* dev = nullptr; ReadFloats(self, 0x68, (float*)&dev, 1);
         g_eyeOk[g_passEye] = dev && vr::CaptureEye(dev, g_passEye);
+        { static int k = 0; float vm[16]; void* pv = nullptr;
+          if (k < 6 && ReadFloats(g_frame.cam, 0x114, (float*)&pv, 1) && pv && ReadFloats(pv, 0, vm, 16)) { ++k; Log("Present na passada %d (olho %d): view linha3 = %.2f %.2f %.2f | col0 = %.3f %.3f %.3f", g_pass, g_passEye, vm[12], vm[13], vm[14], vm[0], vm[4], vm[8]); } }
         if (g_pass == 1) {                    // 1o olho: so captura; o Present (e o gamma/limitador do patch HD) fica para o 2o
             if (dev) {                        // o 2o olho comeca de cor/profundidade limpas mesmo se a lista da cena nao limpar
                 IDirect3DSurface9 *rt = nullptr, *ds = nullptr; DWORD f = D3DCLEAR_TARGET; D3DVIEWPORT9 vp0, vp;
