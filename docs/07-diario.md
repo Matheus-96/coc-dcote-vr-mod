@@ -452,4 +452,4 @@ Sonda sem exceções; agora acha a porta dona de cada ponto e acompanha o estado
 
 ## 2026-12-12 — Fase 7b: 4º teste no headset, posição das armas aprovada
 **Usuário**: "ficou perfeito". O ajuste com F7 + grip esquerdo funcionou e gravou no ini; valor final da lightninggun `W252=-6.1,0.6,-18.4`, agora padrão no código e no ini. Passou pelas 8 armas, sem exceções do IK.
-**Falta na 7b**: `Hand=L` (a decidir se ainda é desejado) e chave para soltar a mão durante recarga/troca.
+**Falta na 7b**: `Hand=L` (a decidir se ainda é desejado). Mãos seguindo a animação na recarga/troca: adiado pelo usuário, registrado em `09-roadmap.md` (pendências).
