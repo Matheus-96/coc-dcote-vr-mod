@@ -170,7 +170,8 @@ void XrLoop() {
                 layers[0] = (XrCompositionLayerBaseHeader*)&proj; nl = 1;
             } else if (fs.shouldRender && g_imageReady && !g_imgStereo && g_imgGameplay && g_imgPose.valid && head.valid) {
                 // modo janela: a imagem foi desenhada olhando na direcao da pose g_imgPose; o quad fica nessa direcao, seguindo so a posicao da cabeca
-                float d = g_quadDist, th = std::tan(g_imgFov * 0.5f * 3.14159265f / 180.0f), h = 2 * d * th, w = h * g_mono.w / g_mono.h_, f[3];
+                // tamanho pela projecao com que o frame foi desenhado (nao pelo aspecto do backbuffer)
+                float d = g_quadDist, h = 2 * d * g_imgTanV, w = 2 * d * g_imgTanH, f[3];
                 Rotate(g_imgPose.q, 0, 0, -d, f);
                 quad.layerFlags = 0; quad.space = g_local; quad.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
                 quad.subImage.swapchain = g_mono.h; quad.subImage.imageRect = {{0, 0}, {(int)g_mono.w, (int)g_mono.h_}};
@@ -433,6 +434,7 @@ void OnPresent(IDirect3DDevice9* dev, const FrameInfo& fi) {
             ID3D12Resource* src[1] = {res.Get()}; UINT x[1] = {0};
             if (EnsureSwapchain(g_mono, rd, (uint32_t)rd.Width, rd.Height, "mono") && CopyToSwapchain(g_mono, src, x, 1, true)) {
                 g_imageReady = true; good = true; g_imgStereo = false; g_imgGameplay = fi.gameplay; g_imgPose = fi.pose; g_imgFov = fi.fovV;
+                g_imgTanH = fi.tanH > 0 ? fi.tanH : 1.7778f * std::tan(fi.fovV * 0.5f / 57.29578f); g_imgTanV = fi.tanV > 0 ? fi.tanV : std::tan(fi.fovV * 0.5f / 57.29578f);
             }
         }
         ID3D12Fence* fences[1] = {g_fence.Get()}; UINT64 vals[1] = {g_fv};

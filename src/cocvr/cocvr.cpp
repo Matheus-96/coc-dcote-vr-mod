@@ -75,7 +75,8 @@ typedef void(__fastcall* Frustum_t)(void* self, void* edx);        // 0x434c30: 
 static int g_stereoOn = 1;             // [VR] Stereo
 static float g_worldScale = 100.0f;    // [VR] WorldScale: unidades do jogo por metro (translacao da cabeca/olhos)
 static bool g_stereoHooks = false;     // hooks de cena/Present/texturas instalados
-static bool g_projStereo = false; static float g_projTanH = 1, g_projTanV = 1;   // projecao simetrica aplicada neste frame (H_SetProj)
+static bool g_projStereo = false; static float g_projTanH = 1, g_projTanV = 1;
+static float g_playerTanH = 1, g_playerTanV = 1, g_usedTanH = 1, g_usedTanV = 1;   // projecao da camera do jogador (SetProjection) e a do ultimo ApplyHead   // projecao simetrica aplicada neste frame (H_SetProj)
 // Referencial do corpo do ultimo ApplyHead: base (direita/frente/cima do jogo), posicao do no, yaw e posicao de referencia do OpenXR, olhos.
 struct BodyFrame { void* cam; float right[3], fwd[3], up[3], pos[3], refYaw, refPos[3]; vr::Stereo st; float tanH, tanV; bool valid; };
 static BodyFrame g_frame{};
@@ -101,6 +102,7 @@ static void __fastcall H_SetProj(void* self, void* edx, float fov, float aspect)
                 // estereo: projecao simetrica identica nos dois olhos, cobrindo o FOV dos dois (o compositor recorta)
                 fov = 2.0f * std::atan(tv) * 57.29578f; aspect = th / tv; g_projTanH = th; g_projTanV = tv; g_projStereo = true;
             } else fov = g_vrFov;
+            g_playerTanV = std::tan(fov * 0.5f / 57.29578f); g_playerTanH = g_playerTanV * aspect;   // projecao real da camera do jogador
         }
     }
     g_lastFov = fov;
@@ -265,7 +267,7 @@ static void ApplyHead(void* cam, unsigned totalUpdates) {
     if (g_headAim) { WriteFloats(cam, 0x10, nf, 3); WriteFloats(cam, 0x28, nu, 3); }
     ((Frustum_t)0x434c30)(cam, nullptr);
     if (g_headNode) PatchNode(node, f0, u0, nf, nu);
-    g_usedPose = h;
+    g_usedPose = h; g_usedTanH = g_playerTanH; g_usedTanV = g_playerTanV;
     // estereo: guarda o referencial deste frame para desenhar cada olho em H_Scene
     if (g_stereoOn && g_stereoHooks && projStereo && st.eyesValid) {
         BodyFrame& b = g_frame; b.cam = cam; b.st = st; b.refYaw = refYaw; vr::RefPos(b.refPos); b.tanH = g_projTanH; b.tanV = g_projTanV;
@@ -436,6 +438,7 @@ static HRESULT STDMETHODCALLTYPE H_Present(IDirect3DDevice9* dev, const RECT* a,
     if (vr::Active()) {
         vr::FrameInfo fi{}; fi.gameplay = gameplay; fi.pose = g_usedPose; fi.fovV = g_lastFov;
         fi.stereo = g_pass == 2 && g_eyeOk[0] && g_eyeOk[1];   // Present real dentro da 2a passada, com os dois olhos capturados
+        fi.tanH = g_usedTanH; fi.tanV = g_usedTanV;
         if (fi.stereo) { memcpy(fi.eyes, g_passEyes, sizeof fi.eyes); fi.tanH = g_passTanH; fi.tanV = g_passTanV; }
         vr::OnPresent(dev, fi);
     }

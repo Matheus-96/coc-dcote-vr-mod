@@ -94,3 +94,18 @@ Consequência para o plano: head tracking = pós-processar a view depois do `Upd
 | `0x401410` | `Dev_BeginScene` | wrapper com lock |
 | `0x457040` | `Dev_Present` | wrapper com mutex/lost-device |
 | `0x4b7450` | `LoadingScreen_Render` | só loading |
+
+## Estéreo (fase 4; disassembly, ver `07-diario.md`)
+| Endereço | Convenção | Uso no mod |
+|---|---|---|
+| `0x45b1e0` `HfeScene::Render` | thiscall(cena, dev engine), `ret 4`; câmera em `cena+0x10` | desenhado 2×, uma por olho |
+| `0x457040` `Dev_Present` | thiscall, 4 args, `ret 10h`; device D3D9 em `this+0x68`; zera caches de estado depois do Present | captura por olho; pulado na 1ª passada |
+| `0x49b070` `Characters_UpdateDynTextures` | thiscall, 2 args, `ret 8`; retorno ignorado | pulado na 2ª passada |
+| `0x4be240` | cdecl(`D3DGAMMARAMP*`): converte bytes→16 bits no próprio buffer; chamado antes das 4 chamadas de `SetGammaRamp` (`0x4be480/510/5f0/920`) | captura a rampa |
+| `0x8b2d78` (byte) | água `0x5d8600` alterna 1 = texturas de reflexo / 0 = superfície a cada chamada | restaurado antes do 2º olho |
+| `0x434c30` | planos do frustum em espaço de mundo → `cam+0xb0..0xef` (de `cam+0x50..` e da inversa da view) | chamado por olho |
+| `cam+0x11c` | setor atual, recalculado no render a partir de `cam+4` | — |
+| `0x45dc20` | objeto de cena `Clear` (vtable `+0xAC`) | — |
+| `0x5d4da0` / `0x5d4d10` / `0x5d4ca0` | objetos de cena BeginScene / EndScene / Present (vtables `0x6a5c10`/`0x6a5c04`/`0x6a5bf8`) | — |
+| `0x5d48a0` → `0x5dcda0` → `0x477fa0` | render do mundo (usa os getters de view/proj; copia planos via `0x59c8a0`) | — |
+| `0x5d7e80…0x5d80fc` | câmera espelhada da água: `SetProjection(fov−1,5, 1,3256)` | — |

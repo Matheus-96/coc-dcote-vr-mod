@@ -192,7 +192,7 @@ A versão anterior do `BodyYaw` nunca rodou (o último `cocvr.log` é de 16:52, 
 **Teste (usuário)**: "tudo funcionando perfeito". **Log** (22:05, sessão curta, ~40 s): `Calibracao do corpo` medido=0.0 na primeira tentativa; câmera e corpo coerentes com a cabeça entre −31° e +89°; 60 fps; ponte 0,95–2,2 ms/frame; nenhum erro de hook. `BodySign=1` é o sentido certo.
 **Não confirmado item a item**: salto ao passar por porta/evento de script e salvar/carregar com a cabeça virada; observar em sessões mais longas.
 
-## 2026-12-11 — Fase 4 iniciada (autorizada pelo usuário): análise e desenho prontos, NENHUM código escrito
+## 2026-12-11 — Fase 4 iniciada (autorizada pelo usuário): análise e desenho (o código veio na entrada seguinte)
 Tudo abaixo vem de leitura do disassembly (`dumpbin /disasm`), sem execução.
 
 **Correção do mapa de render (`08-discovery.md` §5)**: não existe um "objeto do mundo" em `0x5d4cb7`. A lista da cena tem três objetos separados: `BeginScene` (vtable `0x6a5c10`, render `0x5d4da0`), `EndScene` (`0x6a5c04`, `0x5d4d10`) e `Present` (`0x6a5bf8`, `0x5d4ca0` → `0x457040`). O mundo e os efeitos são outros objetos da mesma lista (mundo: `0x5d48a0` → `0x5dcda0` → `0x477fa0`).
@@ -218,3 +218,26 @@ Tudo abaixo vem de leitura do disassembly (`dumpbin /disasm`), sem execução.
 **Prólogos (16 bytes)**: `0x457040` 53 56 57 8b f1 8b 1e 68 2c 01 00 00 53 ff 15 e0 | `0x45b1e0` 51 53 8b d9 8d 43 04 50 8d 4c 24 08 e8 5f 8d 0f | `0x49b070` 83 ec 24 53 55 56 8b 74 24 34 57 8b f9 33 ed 8d | `0x4be240` 8b 44 24 04 05 00 04 00 00 b9 00 01 00 00 8b ff
 
 **A observar no teste**: partículas/água em velocidade dobrada, queries de oclusão (`CreateQuery` em `0x4567e4`/`0x456f9e`, uso não analisado), custo de CPU, nitidez (backbuffer 1920x1080 por olho; `Resolution` em `CoCHD.ini`).
+
+## 2026-12-11 — Fase 4: estéreo implementado e instalado, NÃO testado com headset
+Implementa o desenho da entrada anterior (`cocvr.cpp`, `vr.cpp`, `gamma_ps.hlsl` → `gamma_ps.h` pré-compilado com `fxc /T ps_2_0`).
+- `H_SetProj`: a câmera do jogador recebe projeção **simétrica** que cobre os dois olhos (`tanH`/`tanV` = maiores tangentes de `xrLocateViews`); aspecto ≈ 0,97 no Quest 2.
+- `ApplyHead` guarda o referencial do frame (base do corpo, posição do nó, yaw/posição de referência, olhos). `H_SceneRender` (`0x45b1e0`) desenha a cena 2×: direito, depois esquerdo (o monitor fica com o esquerdo). Por olho, grava pos (`+4`), fwd/up, view e os planos de mundo (`0x434c30`); restaura tudo no fim. Posição do olho = nó + (olho − posição do recentrar) × `WorldScale`. A flag da água `0x8b2d78` volta ao valor inicial antes do 2º olho.
+- `H_DevPresent` (`0x457040`): em cada passada captura o backbuffer para a textura do olho (`vr::CaptureEye`: resolve MSAA → passe de gamma D3D9 com a rampa do jogo → textura). Na 1ª passada limpa cor/Z/stencil e **não** chama o Present; na 2ª chama, e o `Present` real recebe `FrameInfo.stereo`.
+- `H_DynTex` (`0x49b070`) não roda na 2ª passada. `H_Ramp` (`0x4be240`) captura a rampa de gamma.
+- `vr.cpp`: thread XR chama `xrLocateViews`; swapchain estéreo 2W×H (olhos lado a lado, `CopyTextureRegion`); **camada de projeção** com as poses dos olhos usadas no desenho e o fov simétrico. Menus/loading seguem na tela de cinema; frames mono de gameplay seguem na janela, agora dimensionada pelas tangentes reais da projeção.
+- Hooks de estéreo opcionais: prólogo não confere ou falha → log e jogo segue mono.
+- Novas chaves `[VR]`: `Stereo` (1; 0 desliga), `WorldScale` (100 unidades/m), `EyeGamma` (1). Acrescentadas ao `cocvr.ini` do jogo.
+
+**Checagem estática**: `0x4645f0` (chamada no topo de `0x45b1e0`) só zera a global `0x78bc78`. O fecho de chamadas do render tem ~7500 funções; incrementos de globais encontrados ali não foram analisados: velocidade dobrada de animações/partículas fica para o teste.
+
+**Esperado e não é defeito**: backbuffer 16:9 num FOV ~1:1 por olho → HUD/legendas espremidos na horizontal (~55%) e ~11 px/grau na vertical (mais macio que a tela de cinema). A melhora é uma `Resolution` mais alta/quadrada no `CoCHD.ini`.
+
+**Checklist do teste (log `cocvr.log`)**:
+1. `Hook HfeScene::Render / Dev_Present / Characters_UpdateDynTextures / GammaRamp -> OK`.
+2. `VR: olhos: IPD≈63 mm` e o fov de cada olho.
+3. `Olho 1/0: ... desloc(...)`: deslocamentos laterais ≈ ±3 unidades, sinais opostos.
+4. `frame estereo ... copiado=1` e `estereo no total` subindo ~60/s; 60 Present/s; custo da ponte.
+5. `rampa de gamma do jogo capturada` (sem ela os olhos saem acinzentados).
+6. Dump `proj`: `[0]≈1/tanH`, `[5]≈1/tanV` (se `[0]` continuar 0,733, algo como o Widescreen Fix reescreve o aspecto).
+Teste humano: profundidade e escala, água, velocidade de partículas/animações, cintilação entre olhos, HUD, F8.

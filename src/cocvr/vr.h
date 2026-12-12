@@ -18,7 +18,7 @@ struct FrameInfo {
     float fovV;         // FOV vertical (graus) com que o frame foi desenhado
     bool stereo;        // true = os dois olhos foram capturados neste frame (CaptureEye 0 e 1)
     EyeView eyes[2];    // poses dos olhos usadas para desenhar (estereo)
-    float tanH, tanV;   // meia-abertura (tangente) da projecao simetrica usada nos dois olhos
+    float tanH, tanV;   // meia-abertura (tangente) da projecao com que o frame foi desenhado (estereo: a simetrica dos dois olhos)
 };
 
 // Cria instancia/sessao OpenXR e o device+fila D3D12 (adaptador exigido pelo runtime).
