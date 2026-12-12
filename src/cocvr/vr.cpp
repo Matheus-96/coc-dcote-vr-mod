@@ -1,8 +1,11 @@
 #include "vr.h"
 #include "panelray.h"
 #include "gamma_ps.h"
+#include "light_vs.h"
+#include "light_ps.h"
 #include "lightmath.h"
 #include "lightprobe.h"
+#include "albedo.h"
 #include <d3d12.h>
 #include <dxgi1_4.h>
 #include <wrl/client.h>
@@ -52,6 +55,9 @@ IDirect3DTexture9* g_lut = nullptr; IDirect3DPixelShader9* g_ps = nullptr; IDire
 int g_darkOn = 1, g_darkKey = VK_F12; float g_darkExp = 1.0f, g_darkKnee = 0.6f; bool g_darkRt = true, g_depthProbe = false, g_probed = false;
 // fase 8b: profundidade do jogo como textura INTZ (o jogo desenha nela) e feixe da lanterna por olho
 IDirect3DTexture9* g_gameDepth = nullptr; IDirect3DSurface9* g_gameDepthSurf = nullptr; bool g_depthView = false; int g_depthViewKey = VK_F11;
+// fase 8d-2: luz nova sobre a cor da textura (ps_3_0 + vs_3_0); BeamModel 0 = feixe aprovado da 8b/8c (gamma_ps), 1 = luz nova onde ha cenario gravado
+int g_beamModel = 1, g_beamModelKey = VK_F4, g_normalPx = 1; float g_beamLight = 0.40f, g_beamObj = 0.5f; std::string g_lightIni; bool g_light3Failed = false;
+IDirect3DVertexShader9* g_vs3 = nullptr; IDirect3DPixelShader9* g_ps3 = nullptr; IDirect3DVertexDeclaration9* g_decl3 = nullptr;
 EyeLight g_eyeLight[2] = {}; float g_beamTint[3] = {1.0f, 0.93f, 0.75f}, g_beamGain = 2.0f, g_beamFloor = 0.08f, g_beamLift = 0.0f, g_beamSat = 1.0f;
 D3DGAMMARAMP g_ramp; bool g_haveRamp = false, g_rampDirty = false, g_captureFailed = false; UINT g_eyeW = 0, g_eyeH = 0;
 
@@ -564,6 +570,25 @@ void DrawLampModel(IDirect3DDevice9* dev, const EyeLight& el, bool inPass = fals
     }
 }
 
+// Valores da luz nova; relidos do ini a cada F4 (ajuste sem reiniciar o jogo)
+void ReadLight3(const char* ini) {
+    g_beamLight = GetPrivateProfileIntA("Light", "BeamLight", 40, ini) / 100.0f; g_beamObj = GetPrivateProfileIntA("Light", "BeamObj", 50, ini) / 100.0f;
+    g_normalPx = (int)GetPrivateProfileIntA("Light", "NormalPx", 1, ini); if (g_normalPx < 1) g_normalPx = 1;
+}
+bool EnsureLight3(IDirect3DDevice9* dev) {
+    if (g_ps3) return true;
+    if (g_light3Failed) return false;
+    const D3DVERTEXELEMENT9 el[] = {{0, 0, D3DDECLTYPE_FLOAT4, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0}, D3DDECL_END()};
+    HRESULT h;
+    if (FAILED(h = dev->CreateVertexDeclaration(el, &g_decl3)) || FAILED(h = dev->CreateVertexShader((const DWORD*)g_lightVS, &g_vs3)) || FAILED(h = dev->CreatePixelShader((const DWORD*)g_lightPS, &g_ps3))) {
+        Log("Luz: shaders da luz nova (vs_3_0/ps_3_0) falharam 0x%08lx; fica o feixe aprovado", h); g_light3Failed = true;
+        if (g_ps3) { g_ps3->Release(); g_ps3 = nullptr; } if (g_vs3) { g_vs3->Release(); g_vs3 = nullptr; } if (g_decl3) { g_decl3->Release(); g_decl3 = nullptr; }
+        return false;
+    }
+    Log("Luz: shaders da luz nova criados (BeamModel=%d, BeamLight=%.2f, BeamObj=%.2f, NormalPx=%d)", g_beamModel, g_beamLight, g_beamObj, g_normalPx);
+    return true;
+}
+
 bool GammaPass(IDirect3DDevice9* dev, IDirect3DSurface9* dst, int eye) {
     if (g_rampDirty) {
         D3DLOCKED_RECT lr;
@@ -582,6 +607,13 @@ bool GammaPass(IDirect3DDevice9* dev, IDirect3DSurface9* dst, int eye) {
     dev->SetTexture(0, g_resolve); dev->SetTexture(1, g_lut);
     const EyeLight& el = g_eyeLight[eye]; const bool depthOk = g_gameDepth && (g_depthView || el.on);
     if (depthOk) dev->SetTexture(2, g_gameDepth);
+    albedo::View av{}; const bool aview = albedo::Consume(dev, &av) && g_gameDepth && av.ps;   // fase 8d-1: vista do buffer de cor da textura (diagnostico)
+    // fase 8d-2: luz nova so com a lanterna acesa e o buffer gravado nesta passada; senao, o shader aprovado (gamma_ps) sem mudanca
+    const bool light3 = !aview && g_beamModel && el.on && depthOk && !g_depthView && av.has && av.color && av.depth && EnsureLight3(dev);
+    if (aview) {
+        dev->SetPixelShader(av.ps); dev->SetTexture(1, av.color); dev->SetTexture(2, g_gameDepth); dev->SetTexture(3, av.depth);
+        const float a0[4] = {av.eps, av.has ? 1.0f : 0.0f, 0, 0}; dev->SetPixelShaderConstantF(0, a0, 1);
+    } else
     {
         const float zd = depthOk ? 1.0f : 0.0f;
         const float p22 = el.p22, p32 = el.p32;
@@ -593,9 +625,18 @@ bool GammaPass(IDirect3DDevice9* dev, IDirect3DSurface9* dst, int eye) {
         const float c5[4] = {g_beamGain, g_beamLift, g_beamSat, zd};
         dev->SetPixelShaderConstantF(0, c0, 1); dev->SetPixelShaderConstantF(1, c1, 1); dev->SetPixelShaderConstantF(2, c2, 1);
         dev->SetPixelShaderConstantF(3, c3, 1); dev->SetPixelShaderConstantF(4, c4, 1); dev->SetPixelShaderConstantF(5, c5, 1);
+        if (light3) {
+            const float c6[4] = {1.0f / g_eyeW, 1.0f / g_eyeH, el.tanH, el.tanV};
+            const float c7[4] = {g_beamTint[0] * g_beamLight, g_beamTint[1] * g_beamLight, g_beamTint[2] * g_beamLight, av.eps};
+            const float c8[4] = {1.0f, (float)g_normalPx, g_beamObj, 0};
+            dev->SetPixelShaderConstantF(6, c6, 1); dev->SetPixelShaderConstantF(7, c7, 1); dev->SetPixelShaderConstantF(8, c8, 1);
+            dev->SetVertexShader(g_vs3); dev->SetVertexDeclaration(g_decl3); dev->SetPixelShader(g_ps3);
+            dev->SetTexture(3, av.color); dev->SetTexture(4, av.depth);
+            static int logged = 0; if (logged < 2) { ++logged; Log("Luz: luz nova (8d-2) no olho %d", eye); }
+        }
     }
-    for (DWORD s = 0; s < 3; ++s) {
-        dev->SetSamplerState(s, D3DSAMP_MINFILTER, D3DTEXF_POINT); dev->SetSamplerState(s, D3DSAMP_MAGFILTER, s == 1 ? D3DTEXF_LINEAR : D3DTEXF_POINT);
+    for (DWORD s = 0; s < 5; ++s) {
+        dev->SetSamplerState(s, D3DSAMP_MINFILTER, D3DTEXF_POINT); dev->SetSamplerState(s, D3DSAMP_MAGFILTER, s == 1 && !aview ? D3DTEXF_LINEAR : D3DTEXF_POINT);
         dev->SetSamplerState(s, D3DSAMP_MIPFILTER, D3DTEXF_NONE); dev->SetSamplerState(s, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
         dev->SetSamplerState(s, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP); dev->SetSamplerState(s, D3DSAMP_SRGBTEXTURE, 0);
     }
@@ -607,9 +648,11 @@ bool GammaPass(IDirect3DDevice9* dev, IDirect3DSurface9* dst, int eye) {
     // texcoord 1 = raio da vista do canto (x,y em unidades por metro de profundidade; z = -1 implicito no shader); projecao simetrica do frame
     const float tx = el.tanH, ty = el.tanV;
     struct V { float x, y, z, w, u, v, rx, ry; } q[4] = {{-0.5f, -0.5f, 0, 1, 0, 0, -tx, ty}, {W, -0.5f, 0, 1, 1, 0, tx, ty}, {-0.5f, H, 0, 1, 0, 1, -tx, -ty}, {W, H, 0, 1, 1, 1, tx, -ty}};
+    const float q3[4][4] = {{-1, 1, 0, 1}, {1, 1, 0, 1}, {-1, -1, 0, 1}, {1, -1, 0, 1}};   // luz nova: espaco de recorte; o shader acha o uv pelo VPOS
     bool ok = SUCCEEDED(dev->BeginScene());
-    if (ok) { ok = SUCCEEDED(dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, q, sizeof(V))); dev->EndScene(); }
+    if (ok) { ok = SUCCEEDED(light3 ? dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, q3, sizeof q3[0]) : dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, q, sizeof(V))); dev->EndScene(); }
     dev->SetTexture(2, nullptr);                  // o INTZ volta a ser so a profundidade do jogo
+    if (aview || light3) { dev->SetTexture(1, nullptr); dev->SetTexture(3, nullptr); dev->SetTexture(4, nullptr); }   // o INTZ do buffer volta a ser depth na proxima passada
     if (ok && el.model && !g_lampInPass[eye]) DrawLampModel(dev, el);
     g_lampInPass[eye] = false;
     dev->SetRenderTarget(0, oldRt); dev->SetDepthStencilSurface(oldDs);
@@ -710,6 +753,7 @@ void DrawLampInPass(IDirect3DDevice9* dev, int eye) {
 }
 void SetEyeLight(int eye, const EyeLight* l) { if (eye < 0 || eye > 1) return; if (l) g_eyeLight[eye] = *l; else g_eyeLight[eye].on = false; }
 bool GameDepthReady() { return g_gameDepth != nullptr; }
+IDirect3DSurface9* GameDepthSurface() { return g_gameDepthSurf; }
 // Troca o depth do jogo por uma textura INTZ do tamanho do backbuffer (sem MSAA). O jogo passa a ler/desenhar nela via GetDepthStencilSurface.
 bool CreateGameDepth(IDirect3DDevice9* dev) {
     if (g_gameDepth) return true;
@@ -769,6 +813,8 @@ bool Init(const char* ini) {
     g_lampDepth = (int)GetPrivateProfileIntA("Light", "LampDepth", 1, ini);
     g_depthViewKey = (int)GetPrivateProfileIntA("Light", "DepthViewKey", VK_F11, ini);
     g_beamTint[0] = GetPrivateProfileIntA("Light", "BeamR", 100, ini) / 100.0f; g_beamTint[1] = GetPrivateProfileIntA("Light", "BeamG", 93, ini) / 100.0f; g_beamTint[2] = GetPrivateProfileIntA("Light", "BeamB", 52, ini) / 100.0f;
+    g_beamModel = (int)GetPrivateProfileIntA("Light", "BeamModel", 1, ini); g_beamModelKey = (int)GetPrivateProfileIntA("Light", "BeamModelKey", VK_F4, ini);
+    g_lightIni = ini; ReadLight3(ini);
     g_beamGain = GetPrivateProfileIntA("Light", "BeamGain", 75, ini) / 100.0f; g_beamFloor = GetPrivateProfileIntA("Light", "BeamFloor", 1, ini) / 100.0f; g_beamLift = GetPrivateProfileIntA("Light", "BeamLift", 25, ini) / 100.0f; g_beamSat = GetPrivateProfileIntA("Light", "BeamSat", 140, ini) / 100.0f;
     g_dumpDir = ini; g_dumpDir = g_dumpDir.substr(0, g_dumpDir.find_last_of("\\/") + 1);
 
@@ -828,6 +874,9 @@ void OnPresent(IDirect3DDevice9* dev, const FrameInfo& fi) {
     static bool darkDown = false;      // F12: liga/desliga o escurecimento (uma leitura por frame, nao por olho)
     if (g_darkKey) { const bool k = (GetAsyncKeyState(g_darkKey) & 0x8000) != 0; if (k && !darkDown) { g_darkRt = !g_darkRt; Log("Luz: escurecimento %s (F12)", g_darkRt ? "LIGADO" : "desligado"); } darkDown = k; }
 
+    albedo::PollKeys();               // fase 8d-1: vista do buffer de cor da textura
+    static bool bmDown = false;       // fase 8d-2: feixe aprovado <-> luz nova
+    if (g_beamModelKey) { const bool k = (GetAsyncKeyState(g_beamModelKey) & 0x8000) != 0; if (k && !bmDown) { g_beamModel = !g_beamModel; ReadLight3(g_lightIni.c_str()); Log("Luz: BeamModel=%d (%s) | relido do ini: BeamLight=%.2f BeamObj=%.2f NormalPx=%d", g_beamModel, g_beamModel ? "luz nova sobre a cor da textura" : "feixe aprovado da 8c", g_beamLight, g_beamObj, g_normalPx); } bmDown = k; }
     static bool dvDown = false;       // F11: mostra a profundidade lida em cinza (diagnostico da 8b)
     if (g_depthViewKey) { const bool k = (GetAsyncKeyState(g_depthViewKey) & 0x8000) != 0; if (k && !dvDown) { g_depthView = !g_depthView; Log("Luz: vista de profundidade %s", g_depthView ? (g_gameDepth ? "LIGADA" : "LIGADA (mas o jogo nao tem depth INTZ)") : "desligada"); } dvDown = k; }
 

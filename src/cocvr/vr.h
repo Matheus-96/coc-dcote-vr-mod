@@ -54,6 +54,7 @@ void DrawLampInPass(IDirect3DDevice9* dev, int eye);   // fase 8c: desenha a lan
 bool CreateGameDepth(IDirect3DDevice9* dev);
 bool ReleaseGameDepth(IDirect3DDevice9* dev);
 bool GameDepthReady();
+IDirect3DSurface9* GameDepthSurface();   // fase 8d-1: superficie do INTZ do jogo (nullptr sem INTZ), para comparar com o depth ligado
 // Copia o backbuffer atual (olho 'eye', 0 = esquerdo) para a textura do olho, aplicando a rampa de gamma do jogo. false = falhou.
 bool CaptureEye(IDirect3DDevice9* dev, int eye);
 // Rampa de gamma que o jogo passou a SetGammaRamp (o patch HD a aplica no Present dele; nos a aplicamos por olho).

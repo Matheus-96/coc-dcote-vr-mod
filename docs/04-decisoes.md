@@ -105,6 +105,21 @@ Rodada 6 (2026-12-12) — lanterna e escurecimento (fase 8). Fatos do jogo em `0
 | Modelo | Primeiro sem modelo (mão fechada, feixe saindo dela). Depois procurar a malha de `NPC_TORCH`; reserva: cilindro simples desenhado pelo mod |
 | Ordem | 8a sonda da profundidade + curva de escurecimento → 8b feixe → 8c modelo. Nenhuma começa sem autorização |
 
+Rodada 7 (2026-12-12): melhoria da luz da lanterna (fase 8d). O feixe da 8b/8c foi aprovado, mas clareia a imagem final (textura × luz fixa do jogo), sem normal e sem sombra. Incômodos apontados pelo usuário: luz chapada, sem volume (a), e falta de sombra (b). Fato: o adaptador aceita ps_3_0 (`PixelShaderVersion=0xffff0300`, sonda da 8a). Limite do D3D9: ps_3_0 só funciona com vs_3_0, então não dá para usar o vs 1.1 do jogo com um ps 3.0 nosso.
+
+| Tema | Decisão |
+|---|---|
+| Técnica | **Shader próprio, variante G1 (buffer de cor da textura, híbrido)**: cada desenho do cenário estático (shaders de lightmap) é repetido com o **vs do próprio jogo** e um ps nosso simples que grava só a cor da textura, sem a luz fixa, numa textura à parte. O passe de gamma (que passa a ps_3_0) lê esse buffer e a profundidade INTZ e ilumina a cor da textura em vez da imagem final. Objetivo: preservar as texturas. Variantes descartadas nesta iteração: G2 (passe aditivo com vs/ps nossos 3.0, exige achar as matrizes nas constantes dos shaders do jogo) e G3 (substituir os 20 ps 1.1 e os vs do jogo) |
+| Alcance | Só o cenário estático recebe o buffer. Personagens, móveis, braços, água e partículas continuam com o feixe atual (pixel sem cor de textura gravada → caminho antigo) |
+| Composição | Luz **somada** à imagem escurecida: `escurecido + cor da textura × cone × queda × N·L × cor da luz`. `BeamGain`/`BeamLift`/`BeamSat` passam a valer só para o feixe antigo |
+| Volume | Normal reconstruída da profundidade (diferença entre pixels vizinhos, ps_3_0). Se ficar facetada ou serrilhada: G2 (normal de vértice) |
+| Feixe | Cone 20°/35°, 10 m, queda e cor 100/93/52 iguais ao aprovado, para comparar só a técnica. Brilho de partida calibrado para o centro ficar parecido com o do feixe aprovado; ajuste por um valor novo (`BeamLight`) |
+| Comparação | `[Light] BeamModel=0/1` (0 = feixe aprovado da 8b/8c, mantido como reserva); **F8** alterna (`BeamModelKey=119`); **F6** mostra o buffer de cor da textura nos olhos (`AlbedoViewKey=117`, diagnóstico). Trocar no ini se o jogo usar F6/F8. **Corrigido na 8d-1**: F6 e F8 já são do mod (F6 alterna o espelhamento dos braços com `Hand=L`, F8 recentra), então a vista usa **F5** (`AlbedoViewKey=116`); a tecla do `BeamModel` da 8d-2 também tem de ser outra: **F4** (`BeamModelKey=115`, 8d-2) |
+| Fora | Sombras em tela, facho no ar e especular. Padrão do spot e luz rebatida ficam para uma rodada própria |
+| Sombras | Depois, pelo caminho do shader próprio (mapa de sombras), não em tela |
+| Etapas | **8d-1**: sonda (shaders, estágios de textura, formatos de vértice e contagem dos desenhos do cenário por olho) + gravação do buffer + vista F6, sem luz nova. Sucesso: texturas reconhecíveis sem a luz fixa, 60 fps, os dois olhos iguais e sem atraso de um quadro. **8d-2**: luz nova com normal + F8. Nenhuma começa sem autorização |
+| Desempenho | Se a 8d-1 derrubar os 60 fps (os desenhos do cenário dobram): primeiro gravar o buffer em meia resolução; se ainda cair, G1 é descartada e G2 volta à mesa |
+
 Ambiente: Smart App Control desligado (`VerifiedAndReputablePolicyState` = 0); Defender ativo (pode exigir exclusão de pasta para a DLL do mod).
 
 Em aberto (dependem de fatos, não de preferência), com a regra de decisão já combinada:

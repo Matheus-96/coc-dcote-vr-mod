@@ -662,3 +662,43 @@ Tinta 100/78/48 (âmbar) + saturação 180 empurravam para o vermelho. Agora 100
 
 ## 2026-12-12 — Altura dos olhos ajustável (PgUp/PgDn)
 Pedido do usuário. `AdjustHeight` em `cocvr.cpp`: PgUp/PgDn somam/subtraem 1 cm à altura dos olhos (e de mãos/braços, que partem do mesmo `eyePos`), limite ±60 cm; segurando, repete a 10 cm/s depois de 300 ms; ao soltar grava `[VR] EyeOffsetCm` no ini. Não zera ao recentrar. Compilado; teste no headset por conta do usuário.
+
+## 2026-12-12 — Fase 8d planejada: luz da lanterna sobre a cor da textura (sem código)
+Conversa de planejamento com o usuário (o feixe aprovado é "aceitável, mas pode melhorar bastante"). Incômodos: luz chapada, sem volume, e falta de sombra. Mapa das opções: (A) normal da profundidade, (B) padrão do spot, (C) luz rebatida, (D) sombras em tela, (E) facho no ar, (F) especular, (G) luz pela cor da textura com shader próprio, (H) mapa de sombras. Escolha: **G, variante G1** (repetir os desenhos do cenário com o vs do jogo e um ps nosso que grava a cor da textura; o passe de gamma ilumina essa cor), para preservar as texturas; normal da profundidade; luz somada à imagem escurecida; cone/alcance/cor iguais ao aprovado. Fora: D, E, F (sombras depois, por mapa de sombras); B e C ficam para outra rodada. Fato conferido: o adaptador aceita ps_3_0 (`PixelShaderVersion=0xffff0300` no log da sonda da 8a). Decisões completas em `04-decisoes.md`, rodada 7; etapas 8d-1 (sonda + buffer + F6) e 8d-2 (luz + F8) no roadmap. Nenhuma das duas autorizada ainda.
+
+## 2026-12-12 — Fase 8d-1 implementada e instalada (NÃO testada)
+Autorizada ("pode iniciar 8d-1"). Backup: `build/backup/cocvr_8d1_antes.*`.
+- `albedo.cpp`: em cada passada de olho, desenho com ps `BackgroundDiffuse*` (nome do `.psh` no bytecode), alvo = backbuffer, depth = INTZ, sem mistura → repetido com o vs do jogo + ps nosso ps_2_0 (`albedo_ps.hlsl`: base ou base×detalhe×2, alfa t0.a·v0.a) numa A8R8G8B8 e num **INTZ próprio** (Z forçado: liga, escreve, `LESSEQUAL`). Estado devolvido por Get/Set. Limpa no 1º desenho da passada e quando o jogo limpa o depth (hook `Clear`).
+- Oclusão: pixel com cenário visível = depth do buffer igual ao final do jogo (`AlbedoEpsPpm`); resto = caminho antigo.
+- Vista **F5** (F6 = espelhamento dos braços, F8 = recentrar): ps à parte (`albedo_view_ps.hlsl`); textura onde vale, azul escuro no resto.
+- Sonda (log `Albedo/sonda`): ~10 s após entrar e a cada F5; grupos vs/ps/estado, texturas, vértices, stencil, limpezas. `Albedo: por passada` a cada 5 s (só CPU; fps pelas linhas `--- 1s`).
+- Ini `[Light]`: `Albedo`, `AlbedoShaders=15`, `AlbedoViewKey=116`, `AlbedoProbe`, `AlbedoEpsPpm=1`.
+- Não verificado: reflexo da água no backbuffer; depth bit a bit igual; custo na GPU; se o jogo usa F5. Tudo azul → ver `alvo/depth/zw/zf` dos grupos `BackgroundDiffuse*` na sonda antes de mexer no eps. Decalques com viés devem sair azuis.
+- Roteiro: (1) 15 s parado: imagem igual, 60 fps? (2) F5: paredes/chão com textura sem luz fixa, personagens/móveis/braços azuis? jogo reage ao F5? (3) virar a cabeça: olhos iguais, sem atraso; (4) contorno de porta/NPC acompanha; (5) F5 desliga. Enviar `cocvr.log`. Voltar: `Albedo=0` ou backup.
+
+## 2026-12-12 — Fase 8d-1 testada no headset e aprovada
+Usuário: "funcionou tudo certinho" (roteiro inteiro). Log: `build/backup/cocvr_8d1_teste1.log`.
+- Os 4 `BackgroundDiffuse*` reconhecidos pelo nome; buffer 1920x1080 criado. Por passada: ~640 desenhos, ~190 repetidos; CPU das repetições ≈ 0,4 ms/quadro. Gameplay a 59–61 Present/s (quedas só em carregamento).
+- Sonda: cenário todo no backbuffer + INTZ, `zf=4` (LESSEQUAL), cull 2, neblina ligada; stencil nunca usado; nenhuma limpeza do depth no meio da passada; ~290 outros desenhos escrevem Z. Cutouts em duas passadas: `atest=1 zw=0` (repetidos, Z forçado) e depois `blend=1 zw=1` (não repetidos). Vs: `Static_Lightmapped` (com detalhe) e `_2tc`.
+- 8d-2 continua sem autorização.
+
+## 2026-12-12 — Fase 8d-2 implementada e instalada (NÃO testada)
+Autorizada ("pode começar 8d-2"). Backup: `build/backup/cocvr_8d2_antes.*` (asi, ini, log).
+- `light.hlsl` → `light_vs.h` (vs_3_0 de passagem) + `light_ps.h` (ps_3_0, 174 instruções: 22 textura, 152 aritméticas). Usado só com a lanterna acesa, `BeamModel=1` e o buffer da 8d-1 gravado na passada; nos outros casos (lanterna apagada, `BeamModel=0`, vista F5/F11, falha ao criar os shaders) o passe continua com `gamma_ps` sem mudança.
+- Pixel de cenário visível (mesma regra da vista F5): `escurecido + cor da textura × cone × queda² × N·L × BeamR/G/B × BeamLight`. Normal pela profundidade do **buffer** (só cenário, sem contorno de personagem): vizinhos a `NormalPx` pixels, em cada eixo a diferença menor, virada para o olho. Demais pixels: fórmula do feixe aprovado, copiada. uv por `floor(VPOS) + 0,5` (independe do meio-pixel do quad e da convenção do VPOS no 9On12).
+- `albedo::Consume` passa a entregar cor/depth/`has` sempre, não só com a vista F5.
+- Ini `[Light]` (acrescentado também ao ini instalado): `BeamModel=1`, `BeamModelKey=115` (**F4**; F8 é o recentrar), `BeamLight=25`, `NormalPx=1`. Log: "Luz: shaders da luz nova criados", "Luz: luz nova (8d-2) no olho", "Luz: BeamModel=".
+- Calibração de `BeamLight` (centro do feixe, N·L = 1, mesma queda; escurecimento 150/40; textura ≈ 0,45; canal vermelho): o termo novo não depende da cena, 0,45 × 0,25 = 0,11. Cena `o`=0,30: escurecido 0,195 + 0,11 ≈ 0,31 (feixe antigo 0,314). Cena `o`=0,05: 0,002 + 0,11 ≈ 0,11 (antigo 0,089). Igual nos meios-tons, um pouco mais forte nas sombras. A rampa de gamma não é aplicada à cor da textura; `BeamLight` absorve a diferença.
+- Conferido offline (simulação descartável em Python, depth de 24 bits, near/far escolhidos por mim, não os do jogo): parede de frente, chão e parede lateral dão a normal certa (0,0,1), (0,1,0), (−1,0,0). Prova o sinal e a orientação, não a precisão na faixa real do jogo.
+- Não verificado: aceitação de vs_3_0/ps_3_0 pelo 9On12; normal serrilhada/facetada em distância; custo na GPU; se o jogo usa F4.
+- Roteiro: (1) acender a lanterna: log "luz nova (8d-2) no olho" 2×; 60 fps? (2) parede em ângulo raso e quina: a luz varia com o ângulo, textura nítida? (3) **F4** alterna antigo ↔ novo (log `BeamModel=`); o jogo reage ao F4? (4) personagem/móvel/braço dentro do feixe: continuam com o feixe antigo (sem buraco nem borda estranha)? (5) os dois olhos iguais; (6) F5 continua funcionando; (7) alternar F4 ou acender/apagar não desloca nem faz tremer a imagem fora do feixe; (8) esperado: decalques/cartazes com mistura (fora do buffer) perdem força dentro do feixe, porque a luz usa a cor da parede embaixo. Brilho: `BeamLight` (mais = mais forte). Normal ruim: `NormalPx=2`. Voltar: `BeamModel=0` ou backup.
+
+## 2026-12-12 — Fase 8d-2, teste 1: luz "maravilhosa", fraca; objetos fora do buffer fortes demais
+Log `build/backup/cocvr_8d2_teste1.log`: shaders vs_3_0/ps_3_0 aceitos ("luz nova criados", nos dois olhos), F4 alterna, 60 Present/s. Usuário: a iluminação "está maravilhosa", "podia ser mais forte"; os itens que ficam azuis na vista F5 (personagens, móveis, portas, braços: caminho do feixe antigo) ficam muito mais intensos; confirmado que os decalques perdem força no feixe. Causa provável: no cenário a luz é multiplicada por N·L (piso e paredes de lado ≈ 0,3–0,5) e por uma textura mais escura que a suposta; o feixe antigo não tem nenhum dos dois.
+- `BeamLight` 25 → 40. Novo `[Light] BeamObj=50`: força do feixe antigo nos pixels fora do buffer, só com `BeamModel=1` (`gamma_ps` e `BeamModel=0` não mudam).
+- **F4 relê** `BeamLight`, `BeamObj` e `NormalPx` do ini (log "relido do ini"): editar o ini e apertar F4 duas vezes, sem reiniciar.
+- Correção completa (não autorizada, muda a rodada 7 "só o cenário estático"): pôr personagens/móveis no buffer com a mesma luz e normal; exige identificar os shaders deles (a sonda da 8d-1 já lista os ~290 outros desenhos que escrevem Z).
+- Instalado, não testado.
+
+## 2026-12-12 — Fase 8d-2 testada no headset e aprovada
+Usuário: "ficou perfeito". Log `build/backup/cocvr_8d2_teste2.log`: valores relidos pelo F4 `BeamLight=40`, `BeamObj=50`, `NormalPx=1` (os padrões); 59–61 Present/s no gameplay. Fase 8d concluída. Pendente, não autorizado: pôr personagens/móveis no buffer com a mesma luz; sombras por mapa de sombras (rodada 7).

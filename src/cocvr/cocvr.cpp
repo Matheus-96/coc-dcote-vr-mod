@@ -12,6 +12,7 @@
 #include "handuse.h"
 #include "arms.h"
 #include "lightmath.h"
+#include "albedo.h"
 #include <cstdio>
 #include <cstdarg>
 #include <cstring>
@@ -591,9 +592,14 @@ static HRESULT STDMETHODCALLTYPE H_DIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, 
     }
     // fase 8c: a lanterna entra na passada da cena logo depois do primeiro desenho dos bracos (mesmo depth e camera da mao); uma vez por passada
     if (g_pass && g_lampOn && g_lampPassDrawn != g_passSerial && arms::OwnDraw()) { g_lampPassDrawn = g_passSerial; vr::DrawLampInPass(d, g_passEye); }
+    if (g_pass) albedo::AfterDraw(d, g_passSerial, g_passEye, true, t, b, mi, nv, si, pc);   // fase 8d-1: cenario estatico repetido no buffer de cor da textura
     return hr;
 }
-static HRESULT STDMETHODCALLTYPE H_DP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT sv, UINT pc) { ++g_draws; return o_DP(d, t, sv, pc); }
+static HRESULT STDMETHODCALLTYPE H_DP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT sv, UINT pc) {
+    ++g_draws; const HRESULT hr = o_DP(d, t, sv, pc);
+    if (g_pass) albedo::AfterDraw(d, g_passSerial, g_passEye, false, t, 0, 0, 0, sv, pc);
+    return hr;
+}
 
 static unsigned g_frames = 0; static DWORD g_lastReport = 0; static unsigned g_reports = 0; static bool g_sharedTested = false; static unsigned g_totalFrames = 0;
 
@@ -676,6 +682,7 @@ typedef HRESULT(STDMETHODCALLTYPE* Reset_t)(IDirect3DDevice9*, D3DPRESENT_PARAME
 // Reset do device: o INTZ (fase 8b) tem de ser solto antes e refeito depois, senao o D3D9 volta ao depth automatico.
 static HRESULT STDMETHODCALLTYPE H_Reset(IDirect3DDevice9* dev, D3DPRESENT_PARAMETERS* pp) {
     Log("Reset do device chamado (%ux%u)", pp ? pp->BackBufferWidth : 0, pp ? pp->BackBufferHeight : 0);
+    albedo::Release();
     const bool had = vr::ReleaseGameDepth(dev);
     if (pp && vr::Active() && GetPrivateProfileIntA("Light", "ForceNoMSAA", 0, g_ini.c_str())) { pp->MultiSampleType = D3DMULTISAMPLE_NONE; pp->MultiSampleQuality = 0; }
     HRESULT hr = o_Reset(dev, pp);
@@ -693,7 +700,8 @@ static HRESULT STDMETHODCALLTYPE H_CreateDevice(IDirect3D9* d3d, UINT ad, D3DDEV
     if (pp) Log("CreateDevice: AutoDepthStencil=%d fmt %d multisample=%d backbuffer fmt %d", (int)pp->EnableAutoDepthStencil, (int)pp->AutoDepthStencilFormat, (int)pp->MultiSampleType, (int)pp->BackBufferFormat);
     if (SUCCEEDED(hr) && out && *out) {
         void** vt = *(void***)(*out);
-        if (vr::Active() && !o_BeginScene) { if (MH_CreateHook(vt[41], (void*)H_BeginScene, (void**)&o_BeginScene) == MH_OK) MH_EnableHook(vt[41]); Log("Hook BeginScene (device do jogo) %p", vt[41]); if (MH_CreateHook(vt[42], (void*)H_EndScene, (void**)&o_EndScene) == MH_OK) MH_EnableHook(vt[42]); if (MH_CreateHook(vt[82], (void*)H_DIP, (void**)&o_DIP) == MH_OK) MH_EnableHook(vt[82]); if (MH_CreateHook(vt[81], (void*)H_DP, (void**)&o_DP) == MH_OK) MH_EnableHook(vt[81]); }
+        if (vr::Active() && !o_BeginScene) { if (MH_CreateHook(vt[41], (void*)H_BeginScene, (void**)&o_BeginScene) == MH_OK) MH_EnableHook(vt[41]); Log("Hook BeginScene (device do jogo) %p", vt[41]); if (MH_CreateHook(vt[42], (void*)H_EndScene, (void**)&o_EndScene) == MH_OK) MH_EnableHook(vt[42]); if (MH_CreateHook(vt[82], (void*)H_DIP, (void**)&o_DIP) == MH_OK) MH_EnableHook(vt[82]); if (MH_CreateHook(vt[81], (void*)H_DP, (void**)&o_DP) == MH_OK) MH_EnableHook(vt[81]);
+            if (GetPrivateProfileIntA("Light", "DepthINTZ", 0, g_ini.c_str())) { albedo::Init(g_ini.c_str()); albedo::InstallHooks(vt, o_DIP, o_DP); } }
         if (vr::Active() && GetPrivateProfileIntA("Light", "DepthINTZ", 0, g_ini.c_str())) vr::CreateGameDepth(*out);
         if (!g_presentHooked && MH_CreateHook(vt[17], (void*)H_Present, (void**)&o_Present) == MH_OK && MH_EnableHook(vt[17]) == MH_OK) { g_presentHooked = true; Log("Hook Present ok"); }
     }
