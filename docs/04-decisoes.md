@@ -49,7 +49,7 @@ Rodada 4 (2026-12-11) — braços nos controles (nível D). Revê a Q1. Fatos de
 | Usar / interagir | Continua pelo olhar da cabeça |
 | Mãos visíveis | **Sempre**, com ou sem arma: conjunto `NoWeapon` + bit de visibilidade. Sem asset externo; se não der, mãos sem arma ficam para depois |
 | Mão da arma | **Esquerda** por padrão, `Hand=L/R` no ini. Canhoto por espelhamento do conjunto braços+arma (reflexão na raiz + culling invertido no desenho deles); se quebrar, arma presa ao osso da mão esquerda |
-| Armas de duas mãos | Direção só da mão da arma; a outra mão segue o próprio controle |
+| Armas de duas mãos | Direção só da mão da arma; a outra mão segue o próprio controle. **Refinado na Q25 (2026-12-12)**: a mão de apoio vem embutida no modelo da arma (subárvore filha da mão direita, [hipótese] ID 252); ela é escondida e o braço livre do esqueleto (IDs 313→316, com dedos) vai para o controle da outra mão com o mesmo IK. Encaixe da mão na arma por proximidade: depois (roadmap) |
 | Corpo a corpo | Pelo botão (animação do jogo) |
 | Camadas de movimento | Balanço de caminhada e atraso da arma descartados; tremor de sanidade e recuo mantidos, suavizados, fator no ini |
 | Origem do tiro | Posição real do cano (sem a projeção no plano do jogador), se a sonda confirmar que esse é o caminho do tiro |
