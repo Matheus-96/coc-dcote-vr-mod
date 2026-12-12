@@ -23,8 +23,8 @@ Visão geral do que foi feito e do que vem. Critérios de aceite detalhados de c
 ## Concluída em 2026-12-11
 **Fase 5 — controles Touch + conforto.** Testada no headset pelo usuário: andar, giro suave (≈22,7 contagens/grau) e em degraus, pular/agachar no analógico direito, usar sem toque duplo, inventário (B = I), menus com setas/Enter/Esc e cursor (visível no headset), recentrar no Menu segurado. Balanço ao andar pequeno (1–2 cm); tremores/insanidade não incomodaram (sem tratamento). Detalhes em `07-diario.md`.
 
-## Próxima (aguarda autorização)
-**Fase 5b** — menus/inventário/diário/loading/vídeos em painel curvo; cutscenes que movem a câmera → tela virtual. Deve resolver também o inventário esticado e talvez as legendas.
+## Em andamento (autorizada em 2026-12-12)
+**Fase 5b** — menus/inventário/diário/loading/vídeos em painel curvo; cutscenes que movem a câmera → tela virtual. Deve resolver também o inventário esticado e talvez as legendas. **Implementada, não testada no headset** (ver `07-diario.md`).
 
 ## Pendências para resolver depois
 | Pendência | Estado | Pistas |

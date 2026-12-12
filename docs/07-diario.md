@@ -309,3 +309,19 @@ Pedido do usuário. Analógico direito para cima = pular (`RStickUp=b10`), para 
 Sessão de grill com o usuário: a Q1 ("D sem IK") foi revertida. Decisões na rodada 4 de `04-decisoes.md`, fases 7a/7b em `09-roadmap.md`.
 **RE estático** (detalhes em `01`, seção "Braços do jogador"): os braços são um esqueleto de HfeNode (árvore com quaternion/translação locais e mundo = local × pai), skinning na GPU. O jogo já grava ossos pela API de nó (`0x564170`/`0x564c80`); gancho candidato depois de `CoCPlayerArms::Update` (`0x542850`). O `CoCPlayerArmIK` do jogo só serve às animações de alcançar objetos (um braço, lei dos cossenos). A direção do tiro vem dos marcadores `BarrelStart`/`BarrelTarget` da arma, não da câmera, mas a origem é projetada num plano do jogador. Há animações `NoWeapon`. Nada disso foi medido em execução.
 Próximo passo (com autorização): sonda 7a só de log, numa sessão de teste qualquer (a fase 5 já está concluída).
+
+## 2026-12-12 — Fase 5b: painel para cutscenes e menus (NÃO testado com headset)
+Autorizada pelo usuário. **RE** (detalhes em `01`, seção "Cutscenes"): cutscene que toma a câmera = contador global `0x7aadf4` > 0 (`0x51d750` incrementa e troca a câmera ativa pela da cutscene; `0x51d950` decrementa e devolve a câmera salva em `0x7aadf8`). `VM_FUNCTION_PLAYCAMERAANIMATION` é stub no PC.
+**Implementado** ("modo painel"):
+- `cocvr.cpp`: painel = (`PanelCutscenes` e contador > 0) ou (`PanelMenus` e `input::MenuActive()`, o mesmo modo menu estável de 0,15 s da fase 5 = cursor do jogo ligado: pausa/inventário/diário). Decidido no `SetProjection`/`UpdateView` da câmera do jogador. No painel: projeção **original do jogo** (16:9), sem cabeça na câmera, sem estéreo, corpo sem o yaw da cabeça; o frame vai para a tela de cinema. Cada câmera guarda o último pedido de projeção do jogo; se o modo mudar e a câmera não chamar `SetProjection` de novo (ex.: câmera da cutscene criada antes), o `UpdateView` reaplica a projeção certa (log `Painel: projecao da camera ... refeita`).
+- Controles: o modo jogo/menu agora depende de "câmera do jogador vista" (não da pose usada), senão o painel prenderia o modo menu; em cutscene os controles ficam no modo menu (cursor/Enter/Esc).
+- `vr.cpp`: painel **curvo** (`XR_KHR_composition_layer_cylinder`, ativada se o runtime oferece; `PanelCurved=0` volta ao quad plano). Cilindro com eixo na posição da cabeça do recentrar, raio = `ScreenDistCm`, arco com o mesmo ângulo da tela aprovada (2·atan(largura/2·dist) ≈ 77°).
+- Entrar no painel com a câmera do jogador viva (pausa/inventário/cutscene) **só move o painel** para a frente da cabeça; a referência de yaw/posição do jogo não muda (senão o mundo giraria ao fechar o inventário). Menu principal/loading, F8 e Menu segurado continuam recentrando tudo.
+- Novas chaves `[VR]`: `PanelCutscenes`, `PanelMenus`, `PanelCurved` (padrão 1). Acrescentadas aos dois ini.
+
+**Checklist do teste (log `cocvr.log`)**:
+1. `VR: inicializado (... painel CURVO)`.
+2. Inventário (B), diário, pausa: `Painel: LIGADO (cutscene=0 menu=1)` e `tela virtual posicionada ... (so o painel)`; imagem 16:9 sem esticar. Se o inventário **não** ligar o painel, o cursor não acende nele e a pendência do inventário esticado continua.
+3. Cutscene: `Painel: LIGADO (cutscene=1 ...)`, `projecao da camera ... refeita` se for câmera própria; volta a `desligado` no fim e depois de carregar um save.
+4. Ao fechar o painel, o mundo não gira (mesma frente de antes).
+**Teste humano**: o cilindro aparece de frente (se aparecer atrás/de lado, a convenção da pose está errada); conforto nas cutscenes; legendas legíveis nas cutscenes (bônus esperado); vídeos de abertura e loading no painel; algum trecho ainda arrasta a câmera?

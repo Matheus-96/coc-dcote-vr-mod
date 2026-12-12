@@ -36,7 +36,7 @@ void Log(const char* fmt, ...) {
 
 // ---------------------------------------------------------------- camera (HfeCamera)
 // Offsets: docs/01-alvo-e-engenharia-reversa.md
-struct CamStat { void* self; unsigned updates, projCalls, totalUpdates, projSec; };
+struct CamStat { void* self; unsigned updates, projCalls, totalUpdates, projSec; float fov0, asp0; bool gameProj; };   // fov0/asp0: ultimo pedido do jogo; gameProj: projecao aplicada = a do jogo
 static CamStat g_cams[64];
 static int g_camCount = 0;
 static bool g_sawUpdateView = false;
@@ -44,7 +44,7 @@ static bool g_sawUpdateView = false;
 static CamStat* Stat(void* self) {
     for (int i = 0; i < g_camCount; ++i) if (g_cams[i].self == self) return &g_cams[i];
     if (g_camCount >= 64) return nullptr;
-    g_cams[g_camCount] = { self, 0, 0, 0, 0 };
+    g_cams[g_camCount] = { self, 0, 0, 0, 0, 0, 0, false };
     return &g_cams[g_camCount++];
 }
 static bool ReadFloats(const void* base, int off, float* out, int n) {
@@ -88,16 +88,37 @@ static void Tr(const char* fmt, ...) {
     if (!g_tracing || g_traceLen > 2800) return;
     va_list ap; va_start(ap, fmt); g_traceLen += vsnprintf(g_trace + g_traceLen, sizeof g_trace - g_traceLen, fmt, ap); va_end(ap);
 }
+// Fase 5b: modo painel. Cutscene com a camera (contador 0x7aadf4, ver 01) ou menu com cursor (pausa/inventario/diario):
+// a cabeca deixa a camera do jogo em paz, sem estereo, projecao original do jogo; o frame vai para o painel (tela de cinema).
+static int g_panelCut = 1, g_panelMenu = 1;      // [VR] PanelCutscenes / PanelMenus
+static bool g_panelFrame = false;                // decidido no SetProjection da camera do jogador, vale para o frame
+static bool g_camSeen = false;                   // ApplyHead achou a camera do jogador neste frame (independe do painel)
+static bool CutsceneActive() {
+    int n = 0; __try { n = *(volatile int*)0x7aadf4; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+    return n > 0 && n < 64;
+}
+static bool PanelNow() {
+    bool cut = g_panelCut && CutsceneActive(), menu = g_panelMenu && input::MenuActive();
+    bool on = cut || menu;
+    static bool last = false; static int logs = 0;
+    if (on != last && logs < 200) { ++logs; Log("Painel: %s (cutscene=%d menu=%d)", on ? "LIGADO" : "desligado", (int)CutsceneActive(), (int)input::MenuActive()); }
+    last = on; return on;
+}
 static void __fastcall H_SetProj(void* self, void* edx, float fov, float aspect) {
     EnterCriticalSection(&g_lock);
     CamStat* s = Stat(self);
+    if (s) { s->fov0 = fov; s->asp0 = aspect; s->gameProj = true; }
     if (s) { ++s->projCalls; ++s->projSec; if (s->projCalls <= 3) Log("SetProjection cam=%p fov=%.2f aspect=%.4f%s", self, fov, aspect, g_fovOverride > 0 ? " (override ativo)" : ""); }
     LeaveCriticalSection(&g_lock);
     Tr("SP(%p,%.0f) ", self, fov);
     if (g_fovOverride > 0) fov = (float)g_fovOverride;
     else if (g_headTrack && vr::Active()) {
         void* node = nullptr; ReadFloats(self, 0x120, (float*)&node, 1);
-        if (node) {                                                     // so a camera do jogador (tem no de cena)
+        if (node) g_panelFrame = PanelNow();
+        if (node && g_panelFrame) {                                     // painel: projecao original do jogo (imagem plana 16:9)
+            g_playerTanV = std::tan(fov * 0.5f / 57.29578f); g_playerTanH = g_playerTanV * aspect;
+        } else if (node) {
+            EnterCriticalSection(&g_lock); if (CamStat* c = Stat(self)) c->gameProj = false; LeaveCriticalSection(&g_lock);                                              // so a camera do jogador (tem no de cena)
             float th, tv;
             if (g_stereoOn && g_stereoHooks && vr::StereoTan(&th, &tv)) {
                 // estereo: projecao simetrica identica nos dois olhos, cobrindo o FOV dos dois (o compositor recorta)
@@ -150,6 +171,7 @@ static void __fastcall H_RotUpd(void* self, void* edx) {
     g_bodyHeading = std::atan2(2 * (q[0] * q[1] - q[2] * q[3]), 1 - 2 * (q[1] * q[1] + q[2] * q[2])); g_bodyOk = true;
     input::OnHeading(g_bodyHeading);
     memcpy(g_bodyQ0, q, sizeof q);
+    if (g_panelFrame) return;                              // painel: o corpo nao segue a cabeca
     if (!g_calib) return;                                  // calibracao feita no ApplyHead com a camera ainda nao alterada
     float d; if (!HeadRelYaw(&d)) return; d *= (float)g_bodySign;
     float zs = -std::sin(d * 0.5f), zc = std::cos(d * 0.5f);          // qz(-D) = (0,0,zs,zc)
@@ -240,6 +262,8 @@ static void ApplyHead(void* cam, unsigned totalUpdates) {
     if (totalUpdates < 5) return;                                   // ignora cameras que quase nao atualizam (menu 3D)
     void* node = nullptr; if (!ReadFloats(cam, 0x120, (float*)&node, 1) || !node) return;
     vr::Stereo st; if (!vr::GetStereo(&st)) return;
+    g_camSeen = true;
+    if (g_panelFrame) return;                                       // painel: camera do jogo intacta (cutscene/menu)
     const vr::HeadPose& h = st.head;
     float pos[3], f0[3], v;
     float u0[3]; if (!ReadFloats(cam, 0x04, pos, 3) || !ReadFloats(cam, 0x10, f0, 3) || !ReadFloats(cam, 0x28, u0, 3)) return;
@@ -302,7 +326,22 @@ static void ApplyHead(void* cam, unsigned totalUpdates) {
 
 static void __fastcall H_UpdView(void* self, void* edx) {
     if (g_headNode) RestoreNode();
+    // Fase 5b: a camera pode so chamar SetProjection uma vez (ex.: camera de cutscene criada antes de tomar a tela).
+    // Se o modo (painel = projecao do jogo; fora = a nossa) nao bate com a projecao aplicada, refaz com o ultimo pedido do jogo.
+    bool reproj = false;
+    if (g_headTrack && vr::Active() && !g_fovOverride) {
+        void* node = nullptr; ReadFloats(self, 0x120, (float*)&node, 1);
+        if (node) {
+            bool panel = g_panelFrame = PanelNow(); float f0 = 0, a0 = 0; bool gp = false;
+            EnterCriticalSection(&g_lock); if (CamStat* c = Stat(self)) { f0 = c->fov0; a0 = c->asp0; gp = c->gameProj; } LeaveCriticalSection(&g_lock);
+            if (f0 > 0 && panel != gp) {
+                static int l = 0; if (l++ < 40) Log("Painel: projecao da camera %p refeita (%s, fov do jogo %.1f aspecto %.3f)", self, panel ? "do jogo" : "VR", f0, a0);
+                H_SetProj(self, edx, f0, a0); reproj = true;
+            }
+        }
+    }
     o_UpdView(self, edx);
+    if (reproj && g_panelFrame) ((Frustum_t)0x434c30)(self, nullptr);
     EnterCriticalSection(&g_lock);
     CamStat* s = Stat(self);
     unsigned tot = 0;
@@ -454,13 +493,16 @@ static void SharedTextureTest(IDirect3DDevice9* dev);
 static HRESULT STDMETHODCALLTYPE H_Present(IDirect3DDevice9* dev, const RECT* a, const RECT* b, HWND w, const RGNDATA* c) {
     if (g_tracing) { Tr("PRESENT"); Log("TRACE frame %u: %s", g_traceDone, g_trace); ++g_traceDone; g_tracing = false; }
     bool gameplay = g_uvThisFrame && g_usedPose.valid;
-    input::SetGameplay(gameplay);
+    const bool camLive = g_uvThisFrame && g_camSeen;    // capturado antes de zerar os dois
+    // controles: camera do jogador vista (mesmo com painel de menu, senao o modo menu se prenderia) e fora de cutscene
+    input::SetGameplay(g_uvThisFrame && g_camSeen && !(g_panelCut && CutsceneActive()));
+    g_camSeen = false;
     if (g_uvThisFrame) { ++g_gameFrames; g_uvThisFrame = false; } 
     g_traceLen = 0; g_trace[0] = 0; g_bsInFrame = 0;
     if (g_gameFrames >= 600 && g_traceDone < 3) g_tracing = true;
     ++g_frames; ++g_totalFrames;
     if (vr::Active()) {
-        vr::FrameInfo fi{}; fi.gameplay = gameplay; fi.pose = g_usedPose; fi.fovV = g_lastFov;
+        vr::FrameInfo fi{}; fi.gameplay = gameplay; fi.panelHold = camLive && g_panelFrame; fi.pose = g_usedPose; fi.fovV = g_lastFov;
         fi.stereo = g_pass == 2 && g_eyeOk[0] && g_eyeOk[1];   // Present real dentro da 2a passada, com os dois olhos capturados
         fi.tanH = g_usedTanH; fi.tanV = g_usedTanV;
         if (fi.stereo) { memcpy(fi.eyes, g_passEyes, sizeof fi.eyes); fi.tanH = g_passTanH; fi.tanV = g_passTanV; }
@@ -638,7 +680,9 @@ static void Init(HMODULE self) {
     g_stereoOn = (int)GetPrivateProfileIntA("VR", "Stereo", 1, ini.c_str());
     g_worldScale = (float)GetPrivateProfileIntA("VR", "WorldScale", 100, ini.c_str());
     g_bobMs = (int)GetPrivateProfileIntA("VR", "BobFilterMs", 0, ini.c_str());
-    Log("cocvr fase 5 | FovOverride=%d ExProbe=%d", g_fovOverride, g_exProbe);
+    g_panelCut = (int)GetPrivateProfileIntA("VR", "PanelCutscenes", 1, ini.c_str());
+    g_panelMenu = (int)GetPrivateProfileIntA("VR", "PanelMenus", 1, ini.c_str());
+    Log("cocvr fase 5b | PanelCutscenes=%d PanelMenus=%d |", g_panelCut, g_panelMenu); Log("cocvr | FovOverride=%d ExProbe=%d", g_fovOverride, g_exProbe);
     Log("VR=%d HeadTrack=%d FovV=%.0f BasePitch=%d HeadAim=%d HeadNode=%d BodyYaw=%d BodySign=%d Stereo=%d WorldScale=%.0f BobFilterMs=%d", g_vr, g_headTrack, g_vrFov, g_basePitch, g_headAim, g_headNode, g_bodyYaw, g_bodySign, g_stereoOn, g_worldScale, g_bobMs);
 
     // so mexe no codigo se for o exe esperado (prologos conferidos)

@@ -18,6 +18,7 @@ struct FrameInfo {
     float fovV;         // FOV vertical (graus) com que o frame foi desenhado
     bool stereo;        // true = os dois olhos foram capturados neste frame (CaptureEye 0 e 1)
     EyeView eyes[2];    // poses dos olhos usadas para desenhar (estereo)
+    bool panelHold;     // fase 5b: frame de painel com a camera do jogador viva (pausa/inventario/cutscene): mover o painel nao muda a referencia
     float tanH, tanV;   // meia-abertura (tangente) da projecao com que o frame foi desenhado (estereo: a simetrica dos dois olhos)
 };
 

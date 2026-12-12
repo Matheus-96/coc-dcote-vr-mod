@@ -33,11 +33,13 @@ std::atomic<bool> g_run{false}, g_sessRunning{false}, g_active{false};
 bool g_imageReady = false, g_stereoReady = false;
 XrPosef g_quadPose{{0, 0, 0, 1}, {0, 0, -2.0f}}; bool g_placed = false; std::atomic<bool> g_recenter{true};
 float g_quadW = 3.2f, g_quadDist = 2.0f; int g_stageState = 0; int g_refresh = 0; int g_gammaOn = 1;
+// fase 5b: painel curvo (XR_KHR_composition_layer_cylinder) para menus/inventario/cutscenes; centro = cabeca no recentrar
+bool g_cylExt = false; int g_curved = 1; XrPosef g_cylPose{{0, 0, 0, 1}, {0, 0, 0}};
 std::thread g_thread;
 // pose publicada pela thread XR e dados da ultima imagem copiada
 std::mutex g_poseMtx; Stereo g_cur{};
 std::atomic<float> g_refYaw{0.0f}; float g_refPos[3] = {0, 0, 0}; float g_tanH = 0, g_tanV = 0;
-bool g_imgGameplay = false, g_prevGameplay = false, g_imgStereo = false; HeadPose g_imgPose{{0, 0, 0, 1}, {0, 0, 0}, false}; float g_imgFov = 55.0f;
+bool g_imgGameplay = false, g_prevGameplay = false, g_imgStereo = false, g_imgPanelHold = false; std::atomic<bool> g_placePanel{false}; HeadPose g_imgPose{{0, 0, 0, 1}, {0, 0, 0}, false}; float g_imgFov = 55.0f;
 EyeView g_imgEyes[2]; float g_imgTanH = 1, g_imgTanV = 1;
 // captura por olho (D3D9)
 IDirect3DTexture9* g_eyeTex[2] = {}; IDirect3DSurface9* g_eyeSurf[2] = {}; IDirect3DTexture9* g_resolve = nullptr; IDirect3DSurface9* g_resolveSurf = nullptr;
@@ -63,7 +65,8 @@ void WaitFence() {
 }
 
 // pose da cabeca (yaw apenas) -> tela virtual a g_quadDist metros a frente; tambem fixa yaw e posicao de referencia
-void PlaceQuad(XrTime t) {
+// setRef = false: so move a tela/painel para a frente da cabeca (yaw/posicao de referencia do jogo ficam como estavam)
+void PlaceQuad(XrTime t, bool setRef) {
     XrSpaceLocation loc{XR_TYPE_SPACE_LOCATION};
     if (XR_FAILED(xrLocateSpace(g_view, g_local, t, &loc))) return;
     if (!(loc.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) || !(loc.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT)) return;
@@ -73,8 +76,10 @@ void PlaceQuad(XrTime t) {
     float th = std::atan2(-fx, -fz);
     g_quadPose.orientation = {0, std::sin(th / 2), 0, std::cos(th / 2)};
     g_quadPose.position = {loc.pose.position.x + fx * g_quadDist, loc.pose.position.y, loc.pose.position.z + fz * g_quadDist};
-    { std::lock_guard<std::mutex> pl(g_poseMtx); g_refPos[0] = loc.pose.position.x; g_refPos[1] = loc.pose.position.y; g_refPos[2] = loc.pose.position.z; }
-    g_refYaw = th; g_placed = true; Log("VR: tela virtual posicionada (%.2f %.2f %.2f) yaw=%.1f graus", g_quadPose.position.x, g_quadPose.position.y, g_quadPose.position.z, th * 57.2958f);
+    g_cylPose.orientation = g_quadPose.orientation; g_cylPose.position = loc.pose.position;
+    if (setRef) { std::lock_guard<std::mutex> pl(g_poseMtx); g_refPos[0] = loc.pose.position.x; g_refPos[1] = loc.pose.position.y; g_refPos[2] = loc.pose.position.z; }
+    if (setRef) g_refYaw = th;
+    g_placed = true; Log("VR: tela virtual posicionada (%.2f %.2f %.2f) yaw=%.1f graus%s", g_quadPose.position.x, g_quadPose.position.y, g_quadPose.position.z, th * 57.2958f, setRef ? " (recentrado)" : " (so o painel)");
 }
 
 // ---- fase 5: acoes OpenXR (controles Touch)
@@ -250,13 +255,17 @@ void XrLoop() {
         XrCompositionLayerProjection proj{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
         XrCompositionLayerProjectionView pv[2] = {{XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW}, {XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW}};
         XrCompositionLayerQuad vig{XR_TYPE_COMPOSITION_LAYER_QUAD};
+        XrCompositionLayerCylinderKHR cyl{XR_TYPE_COMPOSITION_LAYER_CYLINDER_KHR};
         const XrCompositionLayerBaseHeader* layers[2]; uint32_t nl = 0;
         {
             std::lock_guard<std::mutex> lk(g_mtx);
             if (GetAsyncKeyState(VK_F8) & 1) g_recenter = true;
-            if (g_prevGameplay && !g_imgGameplay) g_recenter = true;      // voltou ao menu/loading: tela de cinema a frente da cabeca
+            // saiu do gameplay: painel a frente da cabeca. Menu principal/loading recentram tudo; pausa/inventario/cutscene
+            // (camera do jogador viva) so movem o painel, senao o mundo giraria ao fechar o painel.
+            if (g_prevGameplay && !g_imgGameplay) { if (g_imgPanelHold) g_placePanel = true; else g_recenter = true; }
             g_prevGameplay = g_imgGameplay;
-            if (g_recenter.exchange(false)) PlaceQuad(fs.predictedDisplayTime);
+            if (g_recenter.exchange(false)) { g_placePanel = false; PlaceQuad(fs.predictedDisplayTime, true); }
+            else if (g_placePanel.exchange(false)) PlaceQuad(fs.predictedDisplayTime, false);
             if (fs.shouldRender && g_stereoReady && g_imgStereo && g_imgGameplay) {
                 // estereo: cada metade do swapchain foi desenhada com a pose do olho em g_imgEyes; o compositor reprojeta
                 float aH = std::atan(g_imgTanH), aV = std::atan(g_imgTanV);
@@ -280,6 +289,12 @@ void XrLoop() {
                 quad.pose.position = {head.p[0] + f[0], head.p[1] + f[1], head.p[2] + f[2]};
                 quad.size = {w, h};
                 layers[0] = (XrCompositionLayerBaseHeader*)&quad; nl = 1;
+            } else if (fs.shouldRender && g_imageReady && !g_imgGameplay && g_placed && g_cylExt && g_curved) {
+                // painel curvo: cilindro com eixo vertical passando pela cabeca do recentrar; arco = largura da tela, raio = distancia
+                cyl.layerFlags = 0; cyl.space = g_local; cyl.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
+                cyl.subImage.swapchain = g_mono.h; cyl.subImage.imageRect = {{0, 0}, {(int)g_mono.w, (int)g_mono.h_}};
+                cyl.pose = g_cylPose; cyl.radius = g_quadDist; cyl.centralAngle = 2 * std::atan(g_quadW / (2 * g_quadDist)); cyl.aspectRatio = (float)g_mono.w / g_mono.h_;
+                layers[0] = (XrCompositionLayerBaseHeader*)&cyl; nl = 1;
             } else if (fs.shouldRender && g_imageReady && !g_imgGameplay && g_placed) {
                 quad.layerFlags = 0; quad.space = g_local; quad.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
                 quad.subImage.swapchain = g_mono.h; quad.subImage.imageRect = {{0, 0}, {(int)g_mono.w, (int)g_mono.h_}};
@@ -482,14 +497,19 @@ bool Init(const char* ini) {
     g_stageState = (int)GetPrivateProfileIntA("VR", "StageState", 0, ini);
     g_refresh = (int)GetPrivateProfileIntA("VR", "RefreshRate", 0, ini);
     g_gammaOn = (int)GetPrivateProfileIntA("VR", "EyeGamma", 1, ini);
+    g_curved = (int)GetPrivateProfileIntA("VR", "PanelCurved", 1, ini);
     g_dumpDir = ini; g_dumpDir = g_dumpDir.substr(0, g_dumpDir.find_last_of("\\/") + 1);
 
     uint32_t ne = 0; if (XR_FAILED(xrEnumerateInstanceExtensionProperties(nullptr, 0, &ne, nullptr))) { Log("VR: sem runtime OpenXR 32-bit; jogo segue plano"); return false; }
     std::vector<XrExtensionProperties> ex(ne, {XR_TYPE_EXTENSION_PROPERTIES}); xrEnumerateInstanceExtensionProperties(nullptr, ne, &ne, ex.data());
     bool d12 = false, rate = false;
-    for (auto& e : ex) { if (!strcmp(e.extensionName, XR_KHR_D3D12_ENABLE_EXTENSION_NAME)) d12 = true; if (!strcmp(e.extensionName, XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME)) rate = true; }
+    for (auto& e : ex) {
+        if (!strcmp(e.extensionName, XR_KHR_D3D12_ENABLE_EXTENSION_NAME)) d12 = true; if (!strcmp(e.extensionName, XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME)) rate = true;
+        if (!strcmp(e.extensionName, XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME)) g_cylExt = true;
+    }
     if (!d12) { Log("VR: runtime sem XR_KHR_D3D12_enable"); return false; }
     std::vector<const char*> en = {XR_KHR_D3D12_ENABLE_EXTENSION_NAME}; if (rate) en.push_back(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
+    if (g_cylExt) en.push_back(XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME);
     XrInstanceCreateInfo ici{XR_TYPE_INSTANCE_CREATE_INFO}; strcpy(ici.applicationInfo.applicationName, "cocvr"); ici.applicationInfo.apiVersion = XR_API_VERSION_1_0;
     ici.enabledExtensionCount = (uint32_t)en.size(); ici.enabledExtensionNames = en.data();
     if (!Ok(xrCreateInstance(&ici, &g_inst), "xrCreateInstance")) return false;
@@ -521,7 +541,8 @@ bool Init(const char* ini) {
     g_actionsOk = InitActions();
     if (!g_actionsOk) Log("VR: sem acoes OpenXR: controles Touch desligados");
     g_run = true; g_active = true; g_thread = std::thread(XrLoop); g_thread.detach();
-    Log("VR: inicializado (tela virtual %.2f m a %.2f m, StageState=%d, RefreshRate=%d, EyeGamma=%d)", g_quadW, g_quadDist, g_stageState, g_refresh, g_gammaOn);
+    Log("VR: inicializado (tela virtual %.2f m a %.2f m, StageState=%d, RefreshRate=%d, EyeGamma=%d, painel %s)", g_quadW, g_quadDist, g_stageState, g_refresh, g_gammaOn,
+        g_cylExt && g_curved ? "CURVO" : g_cylExt ? "plano (PanelCurved=0)" : "plano (runtime sem XR_KHR_composition_layer_cylinder)");
     return true;
 }
 
@@ -554,7 +575,7 @@ void OnPresent(IDirect3DDevice9* dev, const FrameInfo& fi) {
             std::lock_guard<std::mutex> lk(g_mtx);
             ID3D12Resource* src[2] = {res[0].Get(), res[1].Get()}; UINT x[2] = {0, (UINT)rd.Width};
             if (EnsureSwapchain(g_st, rd, (uint32_t)rd.Width * 2, rd.Height, "estereo") && CopyToSwapchain(g_st, src, x, 2, false)) {
-                g_stereoReady = true; good = true; g_imgStereo = true; g_imgGameplay = fi.gameplay; g_imgPose = fi.pose; g_imgFov = fi.fovV;
+                g_stereoReady = true; good = true; g_imgStereo = true; g_imgGameplay = fi.gameplay; g_imgPanelHold = false; g_imgPose = fi.pose; g_imgFov = fi.fovV;
                 memcpy(g_imgEyes, fi.eyes, sizeof g_imgEyes); g_imgTanH = fi.tanH; g_imgTanV = fi.tanV;
             }
         }
@@ -581,7 +602,7 @@ void OnPresent(IDirect3DDevice9* dev, const FrameInfo& fi) {
             std::lock_guard<std::mutex> lk(g_mtx);
             ID3D12Resource* src[1] = {res.Get()}; UINT x[1] = {0};
             if (EnsureSwapchain(g_mono, rd, (uint32_t)rd.Width, rd.Height, "mono") && CopyToSwapchain(g_mono, src, x, 1, true)) {
-                g_imageReady = true; good = true; g_imgStereo = false; g_imgGameplay = fi.gameplay; g_imgPose = fi.pose; g_imgFov = fi.fovV;
+                g_imageReady = true; good = true; g_imgStereo = false; g_imgGameplay = fi.gameplay; g_imgPanelHold = fi.panelHold; g_imgPose = fi.pose; g_imgFov = fi.fovV;
                 g_imgTanH = fi.tanH > 0 ? fi.tanH : 1.7778f * std::tan(fi.fovV * 0.5f / 57.29578f); g_imgTanV = fi.tanV > 0 ? fi.tanV : std::tan(fi.fovV * 0.5f / 57.29578f);
             }
         }

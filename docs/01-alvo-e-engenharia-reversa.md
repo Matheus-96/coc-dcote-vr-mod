@@ -171,3 +171,15 @@ Matemática: `0x536dd0(out,a,b)` multiplica (cdecl); `0x536cb0` matriz → quate
 **Tiro** (`CoCWeaponBallistics`): `+0x28` nó `BarrelStart`, `+0x30` nó `BarrelTarget`. `0x4ea870` (thiscall, arg char): direção = normalize(Target − Start), desvio opcional `0x4ea310`. `0x4ea5d0`: origem = posição de BarrelStart, depois projetada num plano do jogador (`0x441d30`). **A direção vem da arma, não da câmera.** Que o tiro do jogador passe por aqui é [hipótese]; também não se sabe se a arma é filha do osso da mão.
 
 Esqueleto Biped (`Bip01 … Clavicle/UpperArm/Forearm/Hand/Finger*`, marcadores `*WEAPONR/*WEAPONL`) visto nos `.xbd` de personagens (`Resources\Xbox`); o modelo dos braços de gameplay e a lista de ossos dele **não** foram isolados.
+
+## Cutscenes (fase 5b; análise estática, 2026-12-12)
+| Endereço | O que é |
+|---|---|
+| `0x7aadf4` (int) | Contador "cutscene está com a câmera" (> 0 durante cutscene `CoCDOBCutScene` que toma a câmera). Serializado no save (`0x51cfd0`) |
+| `0x7aadf8` (ptr) | Câmera ativa salva quando o contador sai de 0 (`0x435060` [hipótese] = obter câmera ativa); devolvida quando volta a 0 |
+| `0x51d750` | `CoCDOBCutScene` play (thiscall): se `+0xd0` ≠ 0 ou tipo `+0x9c` = 1, incrementa o contador e chama `0x434fe0(+0xd8)` (câmera da cutscene) |
+| `0x51d950` | stop (thiscall, 2 args): decrementa; em 0 chama `0x434fe0(câmera salva)` |
+| `0x434fe0` | [hipótese] define a câmera ativa da cena |
+| `0x5f7c20` | `VM_FUNCTION_PLAYCUTSCENE` → `0x51d750` |
+| `0x5f96a0` | `VM_FUNCTION_PLAYCAMERAANIMATION`: só desempilha os argumentos (stub no PC) |
+Vídeos de abertura: `.xmv` listados no XML de configuração (`IntroVideos`); caminho de reprodução não analisado.
