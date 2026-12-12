@@ -79,10 +79,19 @@ void __fastcall H_MouseMgr(void* ecx, void* edx) {
 bool CursorVisible() {
     if (!o_MouseMgr) return false;
     bool v = g_mmCursor && (double)GetTickCount64() / 1000.0 - g_mmT < 0.15;
-    static bool last = false; static int logs = 0; if (v != last && logs < 60) { ++logs; Log("Controles: cursor do jogo %s", v ? "VISIVEL (modo menu)" : "oculto"); } last = v;
+
     return v;
 }
-bool Gameplay() { return g_gameplay && !CursorVisible(); }
+// Modo do analogico direito: menu (cursor) ou jogo (giro + pular/agachar). O cursor do jogo pisca por 1-2 frames durante o jogo
+// (avisos/telas 2D): o modo so troca depois de 0,15 s estavel.
+double NowS() { LARGE_INTEGER t, f; QueryPerformanceCounter(&t); QueryPerformanceFrequency(&f); return (double)t.QuadPart / f.QuadPart; }
+bool Gameplay() {
+    bool raw = g_gameplay && !CursorVisible();
+    static bool st = false; static double since = 0; double t = NowS();
+    if (raw == st) since = t;
+    else if (t - since >= 0.15) { st = raw; since = t; static int l = 0; if (l++ < 60) Log("Controles: analogico direito em modo %s", st ? "JOGO" : "MENU (cursor)"); }
+    return st;
+}
 LARGE_INTEGER g_qpf;
 double Now() { LARGE_INTEGER t; QueryPerformanceCounter(&t); return (double)t.QuadPart / g_qpf.QuadPart; }
 
@@ -158,13 +167,15 @@ void Compute(Path& ps, bool mouseDev, bool turnHere, Want& w) {
     const unsigned upPrev = ps.up, downPrev = ps.down; ps.up = g_upCount; ps.down = g_downCount;
     if (!p.focused) return;
     float dz = g_dz / 100.0f;
-    if (esc && !mouseDev) { w.keys[DIK_ESCAPE] = 0x80; static int l = 0; if (l++ < 30) Log("Controles: Esc injetado [%s]", gp ? "gameplay" : "menu"); }
+    if (esc && !mouseDev) { w.keys[DIK_ESCAPE] = 0x80; static int l = 0; if (l++ < 30) Log("Controles: Esc injetado [%s]", gp ? "jogo" : "menu"); }
+    // Botoes e analogico esquerdo: o mesmo destino em qualquer modo (trocar o destino no meio de um toque gerava toque duplo).
+    // Nos menus: cursor no analogico direito, gatilho direito = clique (atirar = botao esquerdo do mouse), Menu = Esc.
+    if (p.ly > dz) Apply(w, {TBind, 0}, mouseDev);
+    if (p.ly < -dz) Apply(w, {TBind, 1}, mouseDev);
+    if (p.lx < -dz) Apply(w, {TBind, 2}, mouseDev);
+    if (p.lx > dz) Apply(w, {TBind, 3}, mouseDev);
+    for (int i = 0; i < vr::BtnCount; ++i) if (act[i] && i != vr::BtnMenu) Apply(w, g_map[i], mouseDev);
     if (gp) {
-        if (p.ly > dz) Apply(w, {TBind, 0}, mouseDev);
-        if (p.ly < -dz) Apply(w, {TBind, 1}, mouseDev);
-        if (p.lx < -dz) Apply(w, {TBind, 2}, mouseDev);
-        if (p.lx > dz) Apply(w, {TBind, 3}, mouseDev);
-        for (int i = 0; i < vr::BtnCount; ++i) if (act[i] && i != vr::BtnMenu) Apply(w, g_map[i], mouseDev);
         if (g_upCount != upPrev) Apply(w, g_stickUp, mouseDev);
         if (g_downCount != downPrev) Apply(w, g_stickDown, mouseDev);
         if (mouseDev && turnHere) {
@@ -172,20 +183,10 @@ void Compute(Path& ps, bool mouseDev, bool turnHere, Want& w) {
             if (g_snapPending) { ps.fx += (float)g_snapPending; g_snapPending = 0; }
             w.dx = std::trunc(ps.fx); ps.fx -= w.dx;
         }
-    } else {
-        // menus: analogico esquerdo = setas, A = Enter, B = Esc, gatilho direito = clique, analogico direito = cursor
-        if (!mouseDev) {
-            if (p.ly > 0.5f) w.keys[DIK_UP] = 0x80; if (p.ly < -0.5f) w.keys[DIK_DOWN] = 0x80;
-            if (p.lx < -0.5f) w.keys[DIK_LEFT] = 0x80; if (p.lx > 0.5f) w.keys[DIK_RIGHT] = 0x80;
-            if (act[vr::BtnA]) w.keys[DIK_RETURN] = 0x80; if (act[vr::BtnB]) w.keys[DIK_ESCAPE] = 0x80;
-        } else {
-            if (act[vr::BtnRTrig]) w.mbtn[0] = true;
-            if (turnHere) {
-                auto curve = [&](float v) { float a = std::fabs(v); if (a < dz) return 0.0f; a = (a - dz) / (1 - dz); return (v > 0 ? 1 : -1) * a * a; };
-                ps.fx += curve(p.rx) * g_cursorSpeed * dt; ps.fy -= curve(p.ry) * g_cursorSpeed * dt;
-                w.dx = std::trunc(ps.fx); ps.fx -= w.dx; w.dy = std::trunc(ps.fy); ps.fy -= w.dy;
-            }
-        }
+    } else if (mouseDev && turnHere) {
+        auto curve = [&](float v) { float a = std::fabs(v); if (a < dz) return 0.0f; a = (a - dz) / (1 - dz); return (v > 0 ? 1 : -1) * a * a; };
+        ps.fx += curve(p.rx) * g_cursorSpeed * dt; ps.fy -= curve(p.ry) * g_cursorSpeed * dt;
+        w.dx = std::trunc(ps.fx); ps.fx -= w.dx; w.dy = std::trunc(ps.fy); ps.fy -= w.dy;
     }
 }
 

@@ -292,3 +292,7 @@ Pedido do usuário. Analógico direito para cima = pular (`RStickUp=b10`), para 
 **Usuário**: cursor nos menus OK, mas o botão de ação (A) parecia dar toque duplo.
 **Causa (log)**: o byte do cursor `0x6c7ffc` ficou 1 durante o jogo inteiro (desde 23:36:19 todas as entradas saíam como `[menu]`). Só o gerenciador de mouse dos menus `0x417e90` grava esse byte, e ele não roda no jogo, então o último valor fica. Em modo menu, A virava **Enter** em vez de S (usar).
 **Correção**: hook em `0x417e90` (prólogo conferido; `__fastcall` para preservar ecx). Menu = `0x417e90` rodou há menos de 150 ms **e** ligou o cursor. Medido sem headset no menu principal: 60 chamadas/s, cursor=1. Log a cada 5 s: `menu-mouse N/s cursor= byte=`. **A confirmar no headset**: no jogo deve dar `menu-mouse 0/s`.
+
+## 2026-12-11 — Fase 5: toque duplo, causa real
+**Log**: `0x417e90` roda 60/s **também no jogo**; o cursor liga quando a tela de menu atual não é "BLANK" (`0x40e490`), e isso pisca por 1–2 frames o tempo todo durante o jogo (avisos/telas 2D). Um A apertado em modo jogo (tecla S) virava Enter quando o modo piscava para menu, e depois S de novo = segundo "usar".
+**Correção**: botões e analógico esquerdo têm o **mesmo destino em qualquer modo** (saíram A=Enter, B=Esc e as setas dos menus). Só o analógico direito depende do modo (cursor × giro + pular/agachar), que só troca depois de 0,15 s estável (log `analogico direito em modo JOGO/MENU`). Nos menus: cursor + gatilho direito (clique) + Menu (Esc).
