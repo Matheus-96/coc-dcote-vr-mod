@@ -252,7 +252,7 @@ typedef void*(__cdecl* Getter_t)();
 typedef char(__fastcall* AddWeapon_t)(void* inv, void* edx, const char* name, unsigned ammo, int flag);
 const BYTE kInvGet[] = {0xb8, 0x01, 0x00, 0x00, 0x00, 0x84, 0x05, 0x70, 0x80, 0x6e, 0x00, 0x75};
 const BYTE kAddWeapon[] = {0x8b, 0x44, 0x24, 0x04, 0x55, 0x56, 0x50, 0x8b, 0xf1, 0xe8};
-const char* kPlayerWeapons[] = {"revolver", "colt", "1911", "shotgun", "thompson", "tommy", "springfield", "rifle", "knife", "crowbar", "lightning", "pistol"};
+const char* kPlayerWeapons[] = {"revolver", "colt", "1911", "shotgun", "thompson", "tommy", "springfield", "rifle", "knife", "crowbar", "lightning", "pistol", "torch"};
 
 bool IsPlayerWeapon(const char* n) {
     char low[64]; int i = 0; for (; n[i] && i < 63; ++i) low[i] = (char)tolower((unsigned char)n[i]); low[i] = 0;
@@ -273,6 +273,11 @@ void GiveWeapons() {
         char r = 0;
         if (give) { __try { r = ((AddWeapon_t)0x42aad0)(inv, nullptr, (const char*)(recs + i * 0xac + 0x4d), (unsigned)g_giveAmmo, 0); } __except (EXCEPTION_EXECUTE_HANDLER) { Log("Armas: excecao ao dar %s", name); } }
         Log("Armas: #%u '%s'%s", i, name, give ? (r ? " -> DADA" : " -> AddWeapon devolveu 0") : "");
+        if (!_stricmp(name, "torch") || !_stricmp(name, "fists") || !_stricmp(name, "knife")) {   // fase 8c: registro cru da lanterna (e de duas armas para comparar)
+            BYTE rec[0xac]; if (Rd(recs + i * 0xac, rec, sizeof rec)) for (int o = 0; o < 0xac; o += 16) {
+                char line[120]; int n = 0; for (int k = 0; k < 16 && o + k < 0xac; ++k) n += snprintf(line + n, sizeof line - n, "%02x ", rec[o + k]);
+                Log("Armas:   registro '%s' +%02x: %s", name, o, line); }
+        }
     }
 }
 }  // namespace

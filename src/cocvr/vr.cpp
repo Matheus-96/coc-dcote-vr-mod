@@ -1,6 +1,7 @@
 #include "vr.h"
 #include "panelray.h"
 #include "gamma_ps.h"
+#include "lightmath.h"
 #include "lightprobe.h"
 #include <d3d12.h>
 #include <dxgi1_4.h>
@@ -11,6 +12,7 @@
 #include <mutex>
 #include <thread>
 #include <vector>
+#include <array>
 #include <string>
 #include <cmath>
 #include <cstdio>
@@ -48,6 +50,9 @@ IDirect3DTexture9* g_eyeTex[2] = {}; IDirect3DSurface9* g_eyeSurf[2] = {}; IDire
 IDirect3DTexture9* g_lut = nullptr; IDirect3DPixelShader9* g_ps = nullptr; IDirect3DStateBlock9* g_sb = nullptr;
 // fase 8a: curva de escurecimento no passe de gamma ([Light] no ini); F12 liga/desliga para comparar
 int g_darkOn = 1, g_darkKey = VK_F12; float g_darkExp = 1.0f, g_darkKnee = 0.6f; bool g_darkRt = true, g_depthProbe = false, g_probed = false;
+// fase 8b: profundidade do jogo como textura INTZ (o jogo desenha nela) e feixe da lanterna por olho
+IDirect3DTexture9* g_gameDepth = nullptr; IDirect3DSurface9* g_gameDepthSurf = nullptr; bool g_depthView = false; int g_depthViewKey = VK_F11;
+EyeLight g_eyeLight[2] = {}; float g_beamTint[3] = {1.0f, 0.93f, 0.75f}, g_beamGain = 2.0f, g_beamFloor = 0.08f, g_beamLift = 0.0f, g_beamSat = 1.0f;
 D3DGAMMARAMP g_ramp; bool g_haveRamp = false, g_rampDirty = false, g_captureFailed = false; UINT g_eyeW = 0, g_eyeH = 0;
 
 void Rotate(const float q[4], float x, float y, float z, float out[3]) {   // out = q * v
@@ -451,7 +456,115 @@ bool EnsureEyeTargets(IDirect3DDevice9* dev, const D3DSURFACE_DESC& sd) {
     return true;
 }
 
-bool GammaPass(IDirect3DDevice9* dev, IDirect3DSurface9* dst) {
+// Fase 8c: modelo da lanterna na mao livre. Desenhado depois do gamma, no alvo do olho, com teste de profundidade contra o INTZ do jogo
+// (sem escrever): o braco e o cenario o escondem, e o escurecimento nao o atinge. Geometria no espaco do olho; projecao simetrica do frame.
+std::string g_dumpDir;   // pasta do ini (com barra final)
+// Malha da lanterna (torch.obj ao lado do ini). Unidades do arquivo: eixo Y = comprimento, lente em y = kLensY; vertices em ordem de grupo.
+struct LampTri { float p[3][3]; DWORD c; };
+std::vector<LampTri> g_lampMesh; bool g_lampMeshTried = false; float g_lampLenCm = 16.0f; const float kObjLen = 1.5f, kObjLensY = 1.42f;
+void LoadLampMesh(const std::string& path) {
+    g_lampMeshTried = true;
+    FILE* f = fopen(path.c_str(), "rb"); if (!f) { Log("Luz: %s nao encontrado, lanterna de cilindro", path.c_str()); return; }
+    std::vector<std::array<float, 3>> v; DWORD gc = 0xff383b40; char line[512];
+    auto color = [](const char* g) -> DWORD { return strstr(g, "Lente") ? 0xffe8d49c : strstr(g, "Refletor") ? 0xff7c7c76 : strstr(g, "Botao") ? 0xff6e2620 : 0xff383b40; };
+    const float L[3] = {0.4f, 0.55f, 0.75f};   // luz fixa no referencial do modelo (sombreamento plano)
+    while (fgets(line, sizeof line, f)) {
+        if (line[0] == 'v' && line[1] == ' ') { float x, y, z; if (sscanf(line + 2, "%f %f %f", &x, &y, &z) == 3) v.push_back({x, y, z}); }
+        else if (line[0] == 'g' && line[1] == ' ') { char g[64] = {}; sscanf(line + 2, "%63s", g); gc = color(g); }
+        else if (line[0] == 'f' && line[1] == ' ') {
+            std::vector<int> ix; const char* q = line + 2; int k, used;
+            while (sscanf(q, "%d%n", &k, &used) == 1) { ix.push_back(k < 0 ? (int)v.size() + k : k - 1); q += used; while (*q && *q != ' ' && *q != '\n' && *q != '\r') ++q; while (*q == ' ') ++q; }
+            for (size_t i = 2; i < ix.size(); ++i) {
+                const int a = ix[0], b = ix[i - 1], c = ix[i]; if (a < 0 || b < 0 || c < 0 || a >= (int)v.size() || b >= (int)v.size() || c >= (int)v.size()) continue;
+                LampTri t; for (int j = 0; j < 3; ++j) { const auto& w = v[j == 0 ? a : j == 1 ? b : c]; t.p[j][0] = w[0]; t.p[j][1] = w[1]; t.p[j][2] = w[2]; }
+                float e1[3], e2[3], n[3], m[3]; for (int j = 0; j < 3; ++j) { e1[j] = t.p[1][j] - t.p[0][j]; e2[j] = t.p[2][j] - t.p[0][j]; m[j] = (t.p[0][j] + t.p[1][j] + t.p[2][j]) / 3; }
+                n[0] = e1[1] * e2[2] - e1[2] * e2[1]; n[1] = e1[2] * e2[0] - e1[0] * e2[2]; n[2] = e1[0] * e2[1] - e1[1] * e2[0];
+                const float nl = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+                float sh = 1.0f;
+                if (nl > 1e-9f && gc != 0xffe8d49c) {
+                    const float o[3] = {m[0], m[1] - kObjLen / 2, m[2]};      // para fora a partir do eixo/centro
+                    if (n[0] * o[0] + n[1] * o[1] + n[2] * o[2] < 0) for (int j = 0; j < 3; ++j) n[j] = -n[j];
+                    const float d = (n[0] * L[0] + n[1] * L[1] + n[2] * L[2]) / nl; sh = 0.55f + 0.45f * (d > 0 ? d : 0);
+                }
+                DWORD c32 = 0xff000000; for (int s2 = 0; s2 < 24; s2 += 8) { float ch = (float)((gc >> s2) & 0xff) * sh; c32 |= (DWORD)(ch > 255 ? 255 : ch) << s2; }
+                t.c = c32; g_lampMesh.push_back(t);
+            }
+        }
+    }
+    fclose(f);
+    Log("Luz: lanterna %s: %u vertices, %u triangulos, comprimento %.0f cm", path.c_str(), (unsigned)v.size(), (unsigned)g_lampMesh.size(), g_lampLenCm);
+}
+int g_lampDepth = 1; float g_lampBias = 3.0f;   // [Light] LampBiasCm   // [Light] LampDepth: 1 = o modelo respeita o depth do jogo (o braco do jogo o esconde)
+IDirect3DStateBlock9* g_sbLamp = nullptr; bool g_lampInPass[2] = {false, false}; int g_lampInPassCfg = 1;
+// inPass = dentro da passada da cena do jogo (logo depois dos bracos): mesmo alvo, mesmo depth e mesma camera; escreve o depth e restaura o estado.
+void DrawLampModel(IDirect3DDevice9* dev, const EyeLight& el, bool inPass = false) {
+    if (!el.model || !el.on || (!inPass && (!g_gameDepth || !g_gameDepthSurf)) || el.p22 == 0 || !(el.tanH > 0) || !(el.tanV > 0)) return;
+    struct V { float x, y, z; DWORD c; };
+    static V vs[3000]; int n = 0;
+    if (!g_lampMeshTried) LoadLampMesh(g_dumpDir + "torch.obj");
+    const bool mesh = !g_lampMesh.empty();
+    if (mesh) {      // modelo externo: Y do arquivo -> eixo da lanterna (dir), X/Z -> eixos da mao; a lente (y = kObjLensY) fica em lensT metros da palma
+        const float sc = g_lampLenCm / 100.0f / kObjLen * el.unit, off = el.lensT * el.unit;
+        for (const LampTri& t : g_lampMesh) for (int k = 0; k < 3 && n + 3 <= 3000; ++k) {
+            const float x = t.p[k][0], y = t.p[k][1] - kObjLensY, z = t.p[k][2]; V& o = vs[n++]; float* d = &o.x;
+            for (int j = 0; j < 3; ++j) d[j] = el.mp[j] + el.mx[j] * x * sc + el.my[j] * z * sc + el.dir[j] * (y * sc + off);
+            o.c = t.c;
+            // vies de profundidade: aproxima o vertice do olho ao longo do raio (a posicao na tela nao muda; so o z), para a parte enterrada na mao aparecer
+            const float dl = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]), kb = g_lampBias * el.unit / 100.0f; if (dl > kb && dl > 1e-3f) { const float f = (dl - kb) / dl; d[0] *= f; d[1] *= f; d[2] *= f; }
+        }
+    }
+    if (!mesh) {
+    const int kSeg = 16; const float kPi = 3.14159265f;
+    // Perfil ao longo do eixo (t em metros a partir da palma, raio em metros): corpo, corte para a cabeca, cabeca aberta ate a lente.
+    struct Ring { float t, r; DWORD c0, c1; };   // c0 = cor do lado de cima, c1 = do lado de baixo (da mao)
+    const float L = el.lensT;
+    const Ring rg[] = {{-0.075f, 0.016f, 0xff4a4e56, 0xff202328}, {0.010f, 0.016f, 0xff4a4e56, 0xff202328}, {0.014f, 0.020f, 0xff6a6e76, 0xff2c3036},
+                       {L - 0.004f, 0.030f, 0xff8a8e96, 0xff3a3e44}, {L, 0.030f, 0xffb0a888, 0xff6a6450}};
+    const int nr = (int)(sizeof rg / sizeof rg[0]);
+    float ring[5][kSeg][3]; DWORD col[5][kSeg];
+    const float* z = el.dir;
+    for (int i = 0; i < nr; ++i) for (int k = 0; k < kSeg; ++k) {
+        const float a = 2 * kPi * k / kSeg, cx = std::cos(a), sy = std::sin(a), r = rg[i].r;
+        for (int j = 0; j < 3; ++j) ring[i][k][j] = el.mp[j] + (el.mx[j] * cx * r + el.my[j] * sy * r + z[j] * rg[i].t) * el.unit;
+        const float w = 0.5f + 0.5f * sy;       // 1 = cima da mao
+        DWORD c = 0xff000000; for (int sh = 0; sh < 24; sh += 8) { const float a0 = (float)((rg[i].c0 >> sh) & 0xff), a1 = (float)((rg[i].c1 >> sh) & 0xff); c |= (DWORD)(a1 + (a0 - a1) * w) << sh; }
+        col[i][k] = c;
+    }
+    auto put = [&](int i, int k) { vs[n++] = {ring[i][k][0], ring[i][k][1], ring[i][k][2], col[i][k]}; };
+    for (int i = 0; i + 1 < nr; ++i) for (int k = 0; k < kSeg; ++k) { const int k2 = (k + 1) % kSeg; put(i, k); put(i + 1, k); put(i, k2); put(i, k2); put(i + 1, k); put(i + 1, k2); }
+    // Lente: leque no ultimo anel, centro mais claro (brilha quando acesa).
+    float c0[3]; for (int j = 0; j < 3; ++j) c0[j] = el.mp[j] + z[j] * L * el.unit;
+    for (int k = 0; k < kSeg; ++k) { const int k2 = (k + 1) % kSeg; vs[n++] = {c0[0], c0[1], c0[2], 0xfffff2c8}; put(nr - 1, k); put(nr - 1, k2); }
+    // Fundo do corpo (tampa) para nao ficar oco por tras.
+    { float b[3]; for (int j = 0; j < 3; ++j) b[j] = el.mp[j] + z[j] * rg[0].t * el.unit; for (int k = 0; k < kSeg; ++k) { const int k2 = (k + 1) % kSeg; vs[n++] = {b[0], b[1], b[2], 0xff303338}; put(0, k2); put(0, k); } }
+    }
+    if (inPass) { if (!g_sbLamp && FAILED(dev->CreateStateBlock(D3DSBT_ALL, &g_sbLamp))) return; g_sbLamp->Capture(); }
+    D3DMATRIX id{}; id._11 = id._22 = id._33 = id._44 = 1;
+    D3DMATRIX pr{}; pr._11 = 1 / el.tanH; pr._22 = 1 / el.tanV; pr._33 = el.p22; pr._34 = -1; pr._43 = el.p32;
+    dev->SetTransform(D3DTS_WORLD, &id); dev->SetTransform(D3DTS_VIEW, &id); dev->SetTransform(D3DTS_PROJECTION, &pr);
+    if (!inPass) { dev->SetRenderTarget(0, g_eyeSurf[&el - g_eyeLight]); dev->SetDepthStencilSurface(g_gameDepthSurf); D3DVIEWPORT9 vp = {0, 0, g_eyeW, g_eyeH, 0, 1}; dev->SetViewport(&vp); }
+    dev->SetVertexShader(nullptr); dev->SetPixelShader(nullptr); dev->SetFVF(D3DFVF_XYZ | D3DFVF_DIFFUSE);
+    dev->SetTexture(0, nullptr); dev->SetTexture(1, nullptr);
+    dev->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_SELECTARG1); dev->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_DIFFUSE);
+    dev->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1); dev->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_DIFFUSE);
+    dev->SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE); dev->SetTextureStageState(1, D3DTSS_ALPHAOP, D3DTOP_DISABLE);
+    const DWORD rs[][2] = {{D3DRS_ZENABLE, (DWORD)(inPass || g_lampDepth ? 1 : 0)}, {D3DRS_ZWRITEENABLE, (DWORD)(inPass ? 1 : 0)}, {D3DRS_ZFUNC, D3DCMP_LESSEQUAL}, {D3DRS_ALPHABLENDENABLE, 0}, {D3DRS_ALPHATESTENABLE, 0},
+                           {D3DRS_CULLMODE, D3DCULL_NONE}, {D3DRS_LIGHTING, 0}, {D3DRS_STENCILENABLE, 0}, {D3DRS_SCISSORTESTENABLE, 0}, {D3DRS_FOGENABLE, 0},
+                           {D3DRS_SRGBWRITEENABLE, 0}, {D3DRS_COLORWRITEENABLE, 0xf}, {D3DRS_FILLMODE, D3DFILL_SOLID}, {D3DRS_CLIPPLANEENABLE, 0}, {D3DRS_SPECULARENABLE, 0}};
+    for (auto& r : rs) dev->SetRenderState((D3DRENDERSTATETYPE)r[0], r[1]);
+    static int logged = 0;
+    if (inPass) {
+        const HRESULT h = dev->DrawPrimitiveUP(D3DPT_TRIANGLELIST, n / 3, vs, sizeof(V)); g_sbLamp->Apply();
+        if (logged < 3) { ++logged; Log("Luz: lanterna desenhada NA PASSADA da cena (%d triangulos) hr=0x%08lx", n / 3, h); }
+        return;
+    }
+    if (SUCCEEDED(dev->BeginScene())) {
+        const HRESULT h = dev->DrawPrimitiveUP(D3DPT_TRIANGLELIST, n / 3, vs, sizeof(V)); dev->EndScene();
+        if (logged < 3) { ++logged; Log("Luz: lanterna desenhada DEPOIS da cena, fallback (%d triangulos) hr=0x%08lx", n / 3, h); }
+    }
+}
+
+bool GammaPass(IDirect3DDevice9* dev, IDirect3DSurface9* dst, int eye) {
     if (g_rampDirty) {
         D3DLOCKED_RECT lr;
         if (SUCCEEDED(g_lut->LockRect(0, &lr, nullptr, 0))) {
@@ -465,11 +578,24 @@ bool GammaPass(IDirect3DDevice9* dev, IDirect3DSurface9* dst) {
     dev->GetRenderTarget(0, &oldRt); dev->GetDepthStencilSurface(&oldDs);
     dev->SetRenderTarget(0, dst); dev->SetDepthStencilSurface(nullptr);
     D3DVIEWPORT9 vp = {0, 0, g_eyeW, g_eyeH, 0, 1}; dev->SetViewport(&vp);
-    dev->SetVertexShader(nullptr); dev->SetPixelShader(g_ps); dev->SetFVF(D3DFVF_XYZRHW | D3DFVF_TEX1);
+    dev->SetVertexShader(nullptr); dev->SetPixelShader(g_ps); dev->SetFVF(D3DFVF_XYZRHW | D3DFVF_TEX2);
     dev->SetTexture(0, g_resolve); dev->SetTexture(1, g_lut);
-    { const float c0[4] = {g_darkOn && g_darkRt ? g_darkExp : 0.0f, 1.0f / g_darkKnee, 0, 0}; dev->SetPixelShaderConstantF(0, c0, 1); }
-    for (DWORD s = 0; s < 2; ++s) {
-        dev->SetSamplerState(s, D3DSAMP_MINFILTER, D3DTEXF_POINT); dev->SetSamplerState(s, D3DSAMP_MAGFILTER, s ? D3DTEXF_LINEAR : D3DTEXF_POINT);
+    const EyeLight& el = g_eyeLight[eye]; const bool depthOk = g_gameDepth && (g_depthView || el.on);
+    if (depthOk) dev->SetTexture(2, g_gameDepth);
+    {
+        const float zd = depthOk ? 1.0f : 0.0f;
+        const float p22 = el.p22, p32 = el.p32;
+        const float c0[4] = {g_darkOn && g_darkRt ? g_darkExp : 0.0f, 1.0f / g_darkKnee, g_depthView && depthOk ? 1.0f : 0.0f, el.on && depthOk ? 1.0f : 0.0f};
+        const float c1[4] = {p22, p32 != 0 ? p32 : 1.0f, 1.0f / 2000.0f, el.invRange};
+        const float c2[4] = {el.pos[0], el.pos[1], el.pos[2], el.cosOut};
+        const float c3[4] = {el.dir[0], el.dir[1], el.dir[2], 1.0f / (el.cosIn - el.cosOut > 0.0001f ? el.cosIn - el.cosOut : 0.0001f)};
+        const float c4[4] = {g_beamTint[0], g_beamTint[1], g_beamTint[2], g_beamFloor};
+        const float c5[4] = {g_beamGain, g_beamLift, g_beamSat, zd};
+        dev->SetPixelShaderConstantF(0, c0, 1); dev->SetPixelShaderConstantF(1, c1, 1); dev->SetPixelShaderConstantF(2, c2, 1);
+        dev->SetPixelShaderConstantF(3, c3, 1); dev->SetPixelShaderConstantF(4, c4, 1); dev->SetPixelShaderConstantF(5, c5, 1);
+    }
+    for (DWORD s = 0; s < 3; ++s) {
+        dev->SetSamplerState(s, D3DSAMP_MINFILTER, D3DTEXF_POINT); dev->SetSamplerState(s, D3DSAMP_MAGFILTER, s == 1 ? D3DTEXF_LINEAR : D3DTEXF_POINT);
         dev->SetSamplerState(s, D3DSAMP_MIPFILTER, D3DTEXF_NONE); dev->SetSamplerState(s, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
         dev->SetSamplerState(s, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP); dev->SetSamplerState(s, D3DSAMP_SRGBTEXTURE, 0);
     }
@@ -478,9 +604,14 @@ bool GammaPass(IDirect3DDevice9* dev, IDirect3DSurface9* dst) {
                            {D3DRS_COLORWRITEENABLE, 0xf}, {D3DRS_FILLMODE, D3DFILL_SOLID}, {D3DRS_CLIPPLANEENABLE, 0}};
     for (auto& r : rs) dev->SetRenderState((D3DRENDERSTATETYPE)r[0], r[1]);
     float W = (float)g_eyeW - 0.5f, H = (float)g_eyeH - 0.5f;
-    struct V { float x, y, z, w, u, v; } q[4] = {{-0.5f, -0.5f, 0, 1, 0, 0}, {W, -0.5f, 0, 1, 1, 0}, {-0.5f, H, 0, 1, 0, 1}, {W, H, 0, 1, 1, 1}};
+    // texcoord 1 = raio da vista do canto (x,y em unidades por metro de profundidade; z = -1 implicito no shader); projecao simetrica do frame
+    const float tx = el.tanH, ty = el.tanV;
+    struct V { float x, y, z, w, u, v, rx, ry; } q[4] = {{-0.5f, -0.5f, 0, 1, 0, 0, -tx, ty}, {W, -0.5f, 0, 1, 1, 0, tx, ty}, {-0.5f, H, 0, 1, 0, 1, -tx, -ty}, {W, H, 0, 1, 1, 1, tx, -ty}};
     bool ok = SUCCEEDED(dev->BeginScene());
     if (ok) { ok = SUCCEEDED(dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, q, sizeof(V))); dev->EndScene(); }
+    dev->SetTexture(2, nullptr);                  // o INTZ volta a ser so a profundidade do jogo
+    if (ok && el.model && !g_lampInPass[eye]) DrawLampModel(dev, el);
+    g_lampInPass[eye] = false;
     dev->SetRenderTarget(0, oldRt); dev->SetDepthStencilSurface(oldDs);
     if (oldRt) oldRt->Release(); if (oldDs) oldDs->Release();
     g_sb->Apply();
@@ -504,8 +635,48 @@ bool DumpEye(IDirect3DDevice9* dev, int e, const char* path, std::vector<unsigne
     }
     sys->Release(); return ok;
 }
-std::string g_dumpDir;
 
+// PNG sem compressao (blocos "stored" do deflate): grava px (BGR, linhas de baixo para cima, alinhadas a 4 bytes, como sai de DumpEye).
+bool WritePng(const char* path, const std::vector<unsigned char>& px, UINT w, UINT h) {
+    static unsigned crcT[256]; if (!crcT[1]) for (unsigned n = 0; n < 256; ++n) { unsigned c = n; for (int k = 0; k < 8; ++k) c = c & 1 ? 0xedb88320u ^ (c >> 1) : c >> 1; crcT[n] = c; }
+    auto crc = [&](const unsigned char* d, size_t n, unsigned c) { c = ~c; for (size_t i = 0; i < n; ++i) c = crcT[(c ^ d[i]) & 0xff] ^ (c >> 8); return ~c; };
+    const size_t row = (w * 3 + 3) & ~3u, rawRow = 1 + (size_t)w * 3; std::vector<unsigned char> raw(rawRow * h);
+    for (UINT y = 0; y < h; ++y) { unsigned char* d = &raw[rawRow * y]; const unsigned char* s2 = &px[row * (h - 1 - y)]; d[0] = 0; for (UINT x = 0; x < w; ++x) { d[1 + x * 3] = s2[x * 3 + 2]; d[2 + x * 3] = s2[x * 3 + 1]; d[3 + x * 3] = s2[x * 3]; } }
+    std::vector<unsigned char> z = {0x78, 0x01}; unsigned a = 1, b = 0;
+    for (size_t o = 0; o < raw.size(); o += 65535) {
+        const size_t n = std::min<size_t>(65535, raw.size() - o); z.push_back(o + n >= raw.size() ? 1 : 0);
+        z.push_back(n & 0xff); z.push_back(n >> 8); z.push_back(~n & 0xff); z.push_back((~n >> 8) & 0xff); z.insert(z.end(), raw.begin() + o, raw.begin() + o + n);
+    }
+    for (unsigned char ch : raw) { a = (a + ch) % 65521; b = (b + a) % 65521; }
+    const unsigned ad = (b << 16) | a; for (int k = 3; k >= 0; --k) z.push_back((ad >> (8 * k)) & 0xff);
+    FILE* f = fopen(path, "wb"); if (!f) return false;
+    auto be = [&](unsigned v) { unsigned char t[4] = {(unsigned char)(v >> 24), (unsigned char)(v >> 16), (unsigned char)(v >> 8), (unsigned char)v}; fwrite(t, 1, 4, f); };
+    auto chunk = [&](const char* ty, const unsigned char* d, size_t n) { be((unsigned)n); fwrite(ty, 1, 4, f); if (n) fwrite(d, 1, n, f); unsigned c = crc((const unsigned char*)ty, 4, 0); be(crc(d, n, c)); };
+    fwrite("\x89PNG\r\n\x1a\n", 1, 8, f);
+    unsigned char ih[13] = {(unsigned char)(w >> 24), (unsigned char)(w >> 16), (unsigned char)(w >> 8), (unsigned char)w, (unsigned char)(h >> 24), (unsigned char)(h >> 16), (unsigned char)(h >> 8), (unsigned char)h, 8, 2, 0, 0, 0};
+    chunk("IHDR", ih, 13); chunk("IDAT", z.data(), z.size()); chunk("IEND", nullptr, 0);
+    fclose(f); return true;
+}
+// Atalho de print ([VR] ShotKey, padrao F9): grava o olho esquerdo (a imagem do headset, ja com gamma/escurecimento/lanterna) em prints\print_AAAAMMDD_HHMMSS.png ao lado do ini.
+int g_shotKey = VK_F9;
+void TakeShot(IDirect3DDevice9* dev) {
+    static bool down = false; const bool k = g_shotKey && (GetAsyncKeyState(g_shotKey) & 0x8000) != 0; const bool fire = k && !down; down = k;
+    if (!fire) return;
+    CreateDirectoryA((g_dumpDir + "prints").c_str(), nullptr);
+    SYSTEMTIME t; GetLocalTime(&t); char path[300]; snprintf(path, sizeof path, "%sprints\\print_%04d%02d%02d_%02d%02d%02d.png", g_dumpDir.c_str(), t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    std::vector<unsigned char> px; char bmp[300]; snprintf(bmp, sizeof bmp, "%sprints\\tmp.bmp", g_dumpDir.c_str());
+    const bool ok = DumpEye(dev, 0, bmp, px) && WritePng(path, px, g_eyeW, g_eyeH); DeleteFileA(bmp);
+    Log("Print: %s %s", ok ? "gravado" : "FALHOU", path);
+    { const EyeLight& el = g_eyeLight[0];   // onde a lanterna cai na tela do olho esquerdo (pixels da imagem do print)
+      if (el.model && el.on && el.tanH > 0 && el.tanV > 0) {
+          auto scr = [&](const float p[3], float* x, float* y, float* z) { *z = -p[2]; *x = *z > 0.01f ? (0.5f + 0.5f * p[0] / (*z * el.tanH)) * g_eyeW : -1; *y = *z > 0.01f ? (0.5f - 0.5f * p[1] / (*z * el.tanV)) * g_eyeH : -1; };
+          float x0, y0, z0, x1, y1, z1, tail[3], lens[3];
+          for (int j = 0; j < 3; ++j) { lens[j] = el.mp[j] + el.dir[j] * el.lensT * el.unit; tail[j] = el.mp[j] - el.dir[j] * (g_lampLenCm / 100.0f - el.lensT) * el.unit; }
+          scr(tail, &x0, &y0, &z0); scr(lens, &x1, &y1, &z1);
+          float xp, yp, zp; scr(el.mp, &xp, &yp, &zp);
+          Log("Print: lanterna na tela: palma (%.0f,%.0f) a %.1f u | lente (%.0f,%.0f) a %.1f u | traseira (%.0f,%.0f) a %.1f u | dir (%.2f %.2f %.2f) | depth=%d vies=%.1f", xp, yp, zp, x1, y1, z1, x0, y0, z0, el.dir[0], el.dir[1], el.dir[2], g_lampDepth, g_lampBias);
+      } else Log("Print: lanterna sem modelo neste quadro (model=%d on=%d)", (int)el.model, (int)el.on); } if (ok) Haptic(0, 0.3f, 0.05f);
+}
 }  // namespace
 
 bool Active() { return g_active; }
@@ -533,6 +704,34 @@ void SetGammaRamp(const D3DGAMMARAMP* r) {
     g_ramp = *r; g_haveRamp = true; g_rampDirty = true;
 }
 
+void DrawLampInPass(IDirect3DDevice9* dev, int eye) {
+    if (!g_lampInPassCfg || eye < 0 || eye > 1 || !g_eyeLight[eye].model || !g_eyeLight[eye].on) return;
+    DrawLampModel(dev, g_eyeLight[eye], true); g_lampInPass[eye] = true;
+}
+void SetEyeLight(int eye, const EyeLight* l) { if (eye < 0 || eye > 1) return; if (l) g_eyeLight[eye] = *l; else g_eyeLight[eye].on = false; }
+bool GameDepthReady() { return g_gameDepth != nullptr; }
+// Troca o depth do jogo por uma textura INTZ do tamanho do backbuffer (sem MSAA). O jogo passa a ler/desenhar nela via GetDepthStencilSurface.
+bool CreateGameDepth(IDirect3DDevice9* dev) {
+    if (g_gameDepth) return true;
+    IDirect3DSurface9* bb = nullptr; if (FAILED(dev->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &bb))) return false;
+    D3DSURFACE_DESC sd; bb->GetDesc(&sd); bb->Release();
+    if (sd.MultiSampleType != D3DMULTISAMPLE_NONE) { Log("Luz: depth INTZ nao instalado (backbuffer multisample %d)", (int)sd.MultiSampleType); return false; }
+    HRESULT h = dev->CreateTexture(sd.Width, sd.Height, 1, D3DUSAGE_DEPTHSTENCIL, (D3DFORMAT)MAKEFOURCC('I', 'N', 'T', 'Z'), D3DPOOL_DEFAULT, &g_gameDepth, nullptr);
+    if (FAILED(h)) { Log("Luz: CreateTexture INTZ %ux%u falhou 0x%08lx", sd.Width, sd.Height, h); g_gameDepth = nullptr; return false; }
+    g_gameDepth->GetSurfaceLevel(0, &g_gameDepthSurf);
+    h = dev->SetDepthStencilSurface(g_gameDepthSurf);
+    if (FAILED(h)) { Log("Luz: SetDepthStencilSurface(INTZ) falhou 0x%08lx", h); g_gameDepthSurf->Release(); g_gameDepthSurf = nullptr; g_gameDepth->Release(); g_gameDepth = nullptr; return false; }
+    Log("Luz: depth do jogo agora e INTZ %ux%u (tex %p)", sd.Width, sd.Height, g_gameDepth);
+    return true;
+}
+// Antes de um Reset: solta o INTZ. true = havia um.
+bool ReleaseGameDepth(IDirect3DDevice9* dev) {
+    if (!g_gameDepth) return false;
+    dev->SetDepthStencilSurface(nullptr);
+    g_gameDepthSurf->Release(); g_gameDepthSurf = nullptr; g_gameDepth->Release(); g_gameDepth = nullptr;
+    return true;
+}
+
 bool CaptureEye(IDirect3DDevice9* dev, int eye) {
     if (!g_active || g_captureFailed || eye < 0 || eye > 1) return false;
     IDirect3DSurface9* bb = nullptr;
@@ -541,7 +740,7 @@ bool CaptureEye(IDirect3DDevice9* dev, int eye) {
     if (!EnsureEyeTargets(dev, sd)) { bb->Release(); if (!g_eyeTex[0] || g_eyeW != sd.Width) { Log("VR: captura por olho desligada (backbuffer %ux%u)", sd.Width, sd.Height); g_captureFailed = true; } return false; }
     if (g_depthProbe && !g_probed) { g_probed = true; lightprobe::Run(dev); }
     bool ok;
-    if (g_gammaOn && g_haveRamp) ok = SUCCEEDED(dev->StretchRect(bb, nullptr, g_resolveSurf, nullptr, D3DTEXF_NONE)) && GammaPass(dev, g_eyeSurf[eye]);
+    if (g_gammaOn && g_haveRamp) ok = SUCCEEDED(dev->StretchRect(bb, nullptr, g_resolveSurf, nullptr, D3DTEXF_NONE)) && GammaPass(dev, g_eyeSurf[eye], eye);
     else ok = SUCCEEDED(dev->StretchRect(bb, nullptr, g_eyeSurf[eye], nullptr, D3DTEXF_NONE));
     bb->Release();
     static int logged = 0; if (!ok && logged++ < 5) Log("VR: CaptureEye(%d) falhou", eye);
@@ -564,6 +763,13 @@ bool Init(const char* ini) {
     g_darkKnee = (float)GetPrivateProfileIntA("Light", "DarkKnee", 40, ini) / 100.0f; if (g_darkKnee < 0.05f) g_darkKnee = 0.05f;
     g_darkKey = (int)GetPrivateProfileIntA("Light", "DarkKey", VK_F12, ini);
     g_depthProbe = GetPrivateProfileIntA("Light", "DepthProbe", 1, ini) != 0;
+    g_shotKey = (int)GetPrivateProfileIntA("VR", "ShotKey", VK_F9, ini);
+    g_lampBias = (float)GetPrivateProfileIntA("Light", "LampBiasCm", 1, ini); g_lampInPassCfg = (int)GetPrivateProfileIntA("Light", "LampInPass", 1, ini);
+    g_lampLenCm = (float)GetPrivateProfileIntA("Light", "LampLenCm", 16, ini);
+    g_lampDepth = (int)GetPrivateProfileIntA("Light", "LampDepth", 1, ini);
+    g_depthViewKey = (int)GetPrivateProfileIntA("Light", "DepthViewKey", VK_F11, ini);
+    g_beamTint[0] = GetPrivateProfileIntA("Light", "BeamR", 100, ini) / 100.0f; g_beamTint[1] = GetPrivateProfileIntA("Light", "BeamG", 93, ini) / 100.0f; g_beamTint[2] = GetPrivateProfileIntA("Light", "BeamB", 52, ini) / 100.0f;
+    g_beamGain = GetPrivateProfileIntA("Light", "BeamGain", 75, ini) / 100.0f; g_beamFloor = GetPrivateProfileIntA("Light", "BeamFloor", 1, ini) / 100.0f; g_beamLift = GetPrivateProfileIntA("Light", "BeamLift", 25, ini) / 100.0f; g_beamSat = GetPrivateProfileIntA("Light", "BeamSat", 140, ini) / 100.0f;
     g_dumpDir = ini; g_dumpDir = g_dumpDir.substr(0, g_dumpDir.find_last_of("\\/") + 1);
 
     uint32_t ne = 0; if (XR_FAILED(xrEnumerateInstanceExtensionProperties(nullptr, 0, &ne, nullptr))) { Log("VR: sem runtime OpenXR 32-bit; jogo segue plano"); return false; }
@@ -622,10 +828,14 @@ void OnPresent(IDirect3DDevice9* dev, const FrameInfo& fi) {
     static bool darkDown = false;      // F12: liga/desliga o escurecimento (uma leitura por frame, nao por olho)
     if (g_darkKey) { const bool k = (GetAsyncKeyState(g_darkKey) & 0x8000) != 0; if (k && !darkDown) { g_darkRt = !g_darkRt; Log("Luz: escurecimento %s (F12)", g_darkRt ? "LIGADO" : "desligado"); } darkDown = k; }
 
+    static bool dvDown = false;       // F11: mostra a profundidade lida em cinza (diagnostico da 8b)
+    if (g_depthViewKey) { const bool k = (GetAsyncKeyState(g_depthViewKey) & 0x8000) != 0; if (k && !dvDown) { g_depthView = !g_depthView; Log("Luz: vista de profundidade %s", g_depthView ? (g_gameDepth ? "LIGADA" : "LIGADA (mas o jogo nao tem depth INTZ)") : "desligada"); } dvDown = k; }
+
     bool good = false; HRESULT h;
     if (fi.stereo && g_eyeTex[0] && g_eyeTex[1]) {
         // diagnostico: no 300o frame estereo e a cada F9, grava os dois olhos e mede a diferenca entre eles
-        if (stFrames == 300 || (GetAsyncKeyState(VK_F9) & 1)) {
+        TakeShot(dev);
+        if (stFrames == 300) {
             static int n = 0; std::vector<unsigned char> a, b; char p0[300], p1[300];
             snprintf(p0, sizeof p0, "%scocvr_olho%d_esq.bmp", g_dumpDir.c_str(), n); snprintf(p1, sizeof p1, "%scocvr_olho%d_dir.bmp", g_dumpDir.c_str(), n); ++n;
             if (DumpEye(dev, 0, p0, a) && DumpEye(dev, 1, p1, b) && a.size() == b.size()) {

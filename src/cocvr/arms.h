@@ -10,9 +10,13 @@ void Init(const char* iniPath, bool codeOk, bool vrOn);
 bool Enabled();
 bool LeftHanded();                                 // [Arms] Hand=L em uso (valido depois de Init)
 bool Adjusting();                                  // modo de ajuste da arma (F7) ligado
+void SetHold(int ctl);                             // fase 8c: controle (0 esq, 1 dir) cuja mao segura a lanterna: dedos fechados em volta do cabo; -1 = nenhum
 int GunHand();                                     // controle que segura a arma agora: 0 esquerdo, 1 direito, -1 sem arma
+int WeaponId();                                    // ID do no da arma em maos, -1 sem arma
+bool TwoHanded();                                  // arma em maos que exige as duas maos (nao e revolver, coltsemi, pe de cabra nem faca)
 // Dentro de DrawIndexedPrimitive: a malha deste desenho esta refletida (Hand=L), logo o culling tem de ser trocado.
 bool MirroredDraw();
+bool OwnDraw();                                    // o desenho que acabou de passar por MirroredDraw e malha na escala dos bracos (bracos/mao/arma)
 void CullResult(int r);                            // so log: 0 = trocado, 1 = ja era NONE, 2 = GetRenderState falhou
 // Camera do quadro pronta: guarda o referencial e refaz o IK (o gancho dos bracos pode ter rodado com a camera do quadro anterior).
 void OnFrame(const Frame& f);

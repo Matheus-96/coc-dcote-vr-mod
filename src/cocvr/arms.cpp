@@ -293,6 +293,7 @@ const Q4 kFist[15] = {
     {-0.027f, -0.049f, -0.480f, 0.875f}, {0.000f, 0.000f, -0.571f, 0.821f}, {0.000f, 0.000f, -0.610f, 0.792f},
     {-0.111f, -0.037f, -0.466f, 0.877f}, {0.000f, 0.000f, -0.692f, 0.722f}, {0.000f, 0.000f, -0.504f, 0.864f}};
 struct Fingers { Extra e[15]; } g_fing[2];
+int g_holdCtl = -1; float g_holdTilt = 50.0f / 57.29578f;   // fase 8c: controle que segura a lanterna
 Q4 Nlerp(Q4 a, Q4 b, float t) {
     const float s = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w < 0 ? -t : t, u = 1 - t;
     Q4 q{a.x * u + b.x * s, a.y * u + b.y * s, a.z * u + b.z * s, a.w * u + b.w * s}; const float n = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
@@ -310,6 +311,7 @@ void SolveFingers(Arm& a, const Frame& f) {
             e.anim.t = e.n->l.t; e.anim.s = e.n->l.s;
         } else e.anim = e.n->l;
         float v = i / 3 == 1 ? hp.trigger : hp.squeeze; v = v < 0 ? 0 : v > 1 ? 1 : v;
+        if (g_holdCtl >= 0 && g_holdCtl == (g_left ? 1 - a.hand : a.hand)) v = i / 3 == 0 ? 0.55f : 0.88f;   // segurando a lanterna: punho em volta do cabo
         Local l = e.anim; l.q = Nlerp(kOpen[i], kFist[i], v); if (!a.hand) { l.q.x = -l.q.x; l.q.y = -l.q.y; }
         SetLocal(e.n, l); e.wrote = l; e.applied = true;
     }
@@ -324,7 +326,14 @@ void SolveArm(Arm& a, const Frame& f) {
     const Grip g = CtlWorld(f, a.hand); const V3 F_ = g.fwd, U_ = g.up;
     float pc = std::cos(g_pitch), ps = std::sin(g_pitch); V3 df = F_ * pc + U_ * ps, du = U_ * pc - F_ * ps;
     const bool gun = a.hand == 1 && g_w.n; V3 hfwd = gun ? g_w.fwd : a.fwd, hup = Perp(gun ? g_w.up : a.up, hfwd, {0, 0, 1});
-    M3 Bh{{hfwd, hup, Cross(hfwd, hup)}}, Bw{{df, du, Cross(df, du)}}, Rh = Mul(T(Bh), Bw);
+    // Fase 8c: mao com a lanterna. O furo do punho e o eixo mindinho->indicador (hup): ele vai para a direcao apontada (o feixe), e os dedos
+    // (hfwd) apontam para o "cima" do controle. Assim o modelo e o feixe saem do punho, nao dos dedos.
+    const bool holding = !gun && g_holdCtl >= 0 && g_holdCtl == (g_left ? 1 - a.hand : a.hand);
+    // Rotacao propria (sem espelhar) da pose do controle em volta do eixo lateral da mao: 0 = mao como o controle (dedos para a frente, furo do punho
+    // para cima, como o usuario segura); beta = inclina o furo do punho (e a lanterna) para a frente, os dedos descem. [Light] LampHandTilt (graus).
+    const float cb = std::cos(g_holdTilt), sb = std::sin(g_holdTilt);
+    const V3 tf = holding ? df * cb - du * sb : df, tu = holding ? du * cb + df * sb : du;
+    M3 Bh{{hfwd, hup, Cross(hfwd, hup)}}, Bw{{tf, tu, Cross(tf, tu)}}, Rh = Mul(T(Bh), Bw);
     const float ps0 = RowLen(par), cs = a.alt ? g_scale : a.anim[C].s, sc = ps0 * cs;   // escala acumulada abaixo da clavicula
     V3 hand = g.p - Mul(a.fwd * (g_palm * sc), Rh);
     // ombro e alcance
@@ -462,12 +471,19 @@ float IniF(const char* ini, const char* k, float def) { char b[32]; GetPrivatePr
 bool Enabled() { return g_on; }
 bool LeftHanded() { return g_on && g_left; }
 bool Adjusting() { return g_on && g_adj; }
+void SetHold(int ctl) { g_holdCtl = ctl; }
 int GunHand() { return g_on && g_w.n ? (g_left ? 0 : 1) : -1; }
+int WeaponId() { return g_on && g_w.n ? g_weapon : -1; }
+bool TwoHanded() { if (!g_on || !g_w.n) return false; const int id = g_weapon; return !(id == 50 || id == 51 || id == 56 || id == 69); }   // 50 revolver, 51 coltsemi, 56 pe de cabra, 69 faca
+bool g_ownNow = false;
+bool OwnDraw() { return g_ownNow; }
 bool MirroredDraw() {
+    g_ownNow = false;
     if (!g_canMirror) return false;
     bool neg = false, own = false; const float s3 = g_scale * g_scale * g_scale;   // own = malha na escala dos bracos: arma/mao nos dois modos
     if (g_draw == 1) { for (int i = 0; i < kPalBones && !neg; ++i) { const float* p = kPalette + i * 12; const float d = Det(p, p + 4, p + 8); neg = d < -1e-4f; own |= std::fabs(std::fabs(d) - s3) < 0.03f * s3; } }
     else if (!*(BYTE*)0x6f6eb5) { const float* w = (const float*)0x6f6fd0; const float d = Det(w, w + 4, w + 8); neg = d < -1e-4f; own = std::fabs(std::fabs(d) - s3) < 0.03f * s3; }
+    g_ownNow = own;
     ++g_seen[g_draw]; if (own) ++g_own[g_draw]; if (neg) ++g_neg[g_draw];
     static ULONGLONG t = 0; static int k = 0; const ULONGLONG now = GetTickCount64();
     if (now - t >= 2000) {
@@ -489,7 +505,7 @@ void Init(const char* ini, bool codeOk, bool vrOn) {
     g_pitch = IniF(ini, "HandPitch", 0) / 57.29578f; g_palm = IniF(ini, "PalmOffset", 8);
     g_len = IniF(ini, "ArmLengthPct", 88) / 100; if (!(g_len > 0.5f && g_len < 2)) g_len = 0.88f;
     g_muzzle = (int)GetPrivateProfileIntA("Arms", "RealMuzzle", 1, ini);
-    g_fingers = (int)GetPrivateProfileIntA("Arms", "Fingers", 1, ini);
+    g_fingers = (int)GetPrivateProfileIntA("Arms", "Fingers", 1, ini); { char b[32]; GetPrivateProfileStringA("Light", "LampHandTilt", "", b, sizeof b, ini); g_holdTilt = (*b ? (float)atof(b) : 50.0f) / 57.29578f; }
     strncpy(g_iniPath, ini, sizeof g_iniPath - 1); g_adjKey = (int)GetPrivateProfileIntA("Arms", "AdjustKey", VK_F7, ini);
     for (Offset& o : g_offs) { char k[16], v[64]; V3 p; snprintf(k, sizeof k, "W%d", o.id); GetPrivateProfileStringA("ArmsGrip", k, "", v, sizeof v, ini);
         if (sscanf(v, "%f,%f,%f", &p.x, &p.y, &p.z) == 3 && Len(p) < 200) { o.o = p; Log("Bracos: ajuste %s = %s", k, v); } }
