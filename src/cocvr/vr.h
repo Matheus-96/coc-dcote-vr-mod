@@ -35,6 +35,9 @@ bool Active();
 bool GetHead(HeadPose* out);
 // Cabeca + olhos da mesma amostra. false = sem pose da cabeca.
 bool GetStereo(Stereo* out);
+// Cursor pelo controle: onde o raio do aim da mao (0 = esquerda) acerta o painel visivel (menu/cutscene). u, v em 0..1 (v para baixo). false = sem painel, sem pose ou raio fora.
+// pw, ph (opcionais): tamanho em pixels da imagem do painel (o backbuffer do jogo).
+bool PanelPoint(int hand, float* u, float* v, int* pw = nullptr, int* ph = nullptr);
 // Projecao simetrica que cobre os dois olhos (maior tangente de cada lado). false = olhos ainda desconhecidos.
 bool StereoTan(float* tanH, float* tanV);
 // Yaw de referencia (rad, em torno de Y do OpenXR) fixado ao recentralizar (F8): a direcao em que o jogador olhava = frente do corpo no jogo.

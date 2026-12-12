@@ -29,8 +29,11 @@ Visão geral do que foi feito e do que vem. Critérios de aceite detalhados de c
 ## Em andamento (autorizada em 2026-12-12, antes da fase 6)
 **Fase 7b — braços nos controles com IK.** 1ª parte **testada no headset em 2026-12-12 ("funcionou perfeitamente", só o tamanho foi ajustado)**: os dois braços, mira pelo controle direito. `Hand=L` (canhoto): **testado no headset em 2026-12-12, funciona** (dificuldade baixa); armas lisas e relevo das mãos adiados pelo usuário (ver "Pendências para resolver depois"). Espingarda (chumbos seguiam o olhar) e clarão torto: corrigidos e aprovados no headset. Efeitos da lightning gun: conferir na fase 10 (Air Filled Tunnels). Mãos na animação de recarga/troca: adiado pelo usuário (ver "Pendências para resolver depois"). Dedos pelo grip/gatilho, todas as 8 armas e o ajuste da arma na mão (F7) **testados no headset ("ficou perfeito")**. Detalhes em `07-diario.md`.
 
+## Concluída em 2026-12-12
+**Cursor dos menus apontado pelo controle.** **Testado no headset em 2026-12-12: funciona (aprovado).** raio da pose `aim` (mão da arma, ou a outra) contra o painel curvo, gancho em `0x4016d0` (ver `docs/01`). `[Controls] PointCursor=1`, `PointSmooth=60`. Teste offline: `tools/pointtest`. Roteiro e log na última entrada de `07-diario.md`.
+
 ## Próxima (aguarda autorização)
-Candidata: **cursor dos menus apontado pelo controle** (raio da pose `aim` contra o painel; precisa das globais de posição do cursor). Depois: fase 6 (marco do capítulo 1).
+Fase 6 (marco do capítulo 1 completo em estéreo).
 
 ## Pendências para resolver depois
 | Pendência | Estado | Pistas |
@@ -57,6 +60,7 @@ Candidata: **cursor dos menus apontado pelo controle** (raio da pose `aim` contr
 | Sonda de interação (antes da 7d; **implementada em 2026-12-12**, `doorprobe.cpp`, `[DoorProbe]`; 2 execuções no jogo, falta medir item, gaveta, botão e porta bloqueada) | Só log, desligada por padrão: posição dos pontos de interação em relação à maçaneta e à mão; tipo, estado, giros e bloqueios das portas | Diário responde se o ponto de ação ou o marcador fica na maçaneta e que estados a porta percorre. Chamar `0x50d420` fora da animação e terminar a partir do meio exigem gravar na porta: teste ativo no início da 7e |
 | 7d ✔ (2026-12-12, **testada no headset em portas**; falta conferir item, gaveta, botão, NPC e com arma na mão) | **Interação pela mão** (começar por `10-interacao-portas.md`): aproximar a mão e apertar o grip dispara a ação do jogo em tudo que usa o "usar", inclusive portas (decisões em `04-decisoes.md`, rodada 5) | Portas, itens e botões do capítulo 1 respondem à mão; nada dispara sem o grip; botão A continua funcionando |
 | 7e (**testada em 2026-12-12 e preterida**; no lugar, abrir andando (`WalkDoors`) e grip em notas e objetos (`ExamineNodes`), **testados e aprovados no headset em 2026-12-12**) | **Portas de girar seguem a mão** enquanto o grip estiver apertado; ao soltar, o jogo termina o movimento | Abrir, espiar e fechar com a mão; porta não atravessa jogador/NPC; trancada não se mexe; scripts e sons corretos |
+| 8 (8a **implementada em 2026-12-12, aguarda teste no headset**; 8b/8c aguardam autorização) | **Lanterna e escurecimento** (decisões em `04-decisoes.md`, rodada 6): **8a** sonda da profundidade legível + curva de escurecimento no passe de gamma (F12 compara); **8b** feixe em cone da mão livre, no clique do analógico direito, só sem arma ou com arma de uma mão; **8c** modelo na mão (`NPC_TORCH` ou cilindro) | Cantos escuros e lâmpadas legíveis; o feixe ilumina onde o controle aponta, com profundidade correta nos dois olhos; sem custo perceptível a 60 fps |
 
 ## Riscos que podem mudar o plano
 1. Passada de cena não reentrante → fallback: duplicar draw calls num proxy D3D9.

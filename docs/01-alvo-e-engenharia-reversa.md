@@ -125,6 +125,10 @@ Dois `IDirectInput8` próprios, um por device: teclado `HfDX8DeviceKeyboard` (`0
 | `0x4b6cf0` | `DAT_0079ccb4 != 0`; com ele ligado `0x417e90` não mostra o cursor |
 | `0x404f40` | cdecl(wrapper do device): desenha o cursor se `0x6c7ffc`; antes disso, se `0x6c7ff8 != 0`, desenha essa imagem única e zera o ponteiro. Chamado só por `Dev_Present` (`0x457054`), **depois** da captura estéreo dos olhos |
 | `0x6c7ff8` (dword) | Imagem única pendente consumida por `0x404f40` |
+| `0x4b30f0` | Atualização por quadro do jogo (chama o mouse dos menus por último, em `0x4b322b`). Ordem do cursor, confirmada nos bytes: `0x40c9d0` lê a posição do dispositivo de mouse (`+0x240/+0x244`) → soma o mouse → `0x4016d0` limita → `0x40c9f0` grava no dispositivo → `0x417cd0` → `0x417e90` |
+| `0x4016d0` | cdecl(`int* x`, `int* y`): limita ao viewport (`0x401470`, device `0x6c7ff0`+`0x890..`: x, y, largura, altura) e grava em `0x6c8004/0x6c8008` (posição que o cursor desenhado usa [hipótese]). Único chamador `0x4b30f0`. **Gancho do cursor pelo controle**: trocar `*x,*y` depois do original leva o ponto aos passos seguintes |
+| `0x417cd0` | cdecl(x, y): grava a posição do cursor em pixels em `0x6c889c/0x6c88a0` (único chamador `0x4b30f0`) |
+| `0x417de0` | Se a posição ou os botões (`0x6c88ac/ad`) mudaram, normaliza para `0x6c88b4/0x6c88b8` = x/largura, y/altura (via `0x401730`) e liga `0x6c88b0` |
 | `0x6ba3e4…` | Nomes `GIMSG_*` em registros de 72 bytes (flags, id, nome[64]); ids de `0x190` (FORWARDS) a `0x1b6` e `0x253` (LOOKSTRAFE) |
 
 Padrões (id: tecla → mensagem): 0 W → FORWARDS; 1 X → BACKWARDS; 2 A / 3 D → STRAFE; 4 S → ACTION (usar); 7 Z → `0x25d`; 9 C → TOGGLECROUCH; 10 Espaço → JUMP; 12/13 mouse 7 aperta/solta → AIMWEAPON/`0x19c`; 14/15 mouse 6 segura/solta → FIREWEAPON/FIRERELEASE; 16 R → RELOAD; 17 I → `0x24a`; 18 H → `0x249`; 19 Backspace → `0x236`; 20 Shift apertou → `0x20e`; 21/22 Q/E → LEANLEFT/RIGHT; 23 F → LOOKSTRAFE; 24 Shift segurando → `0x254`; 25–32 teclas 1–8 → `0x255…0x25c`. Mensagens acima de `0x1b6` sem nome: função **[hipótese]** até ver a tela de controles. Esc não está na tabela (fixo).
@@ -268,3 +272,18 @@ Marcadores (início, alvo, boca): revólver 83, 84, 93; coltsemi 87, 88, 270; es
 | `0x471750` | Desenho de malha rígida (cdecl, 4 args). Chamado por `0x46f890`, `0x470000`, `0x471460`, `0x471810`, `0x471bf0` |
 | `0x45ec30` / `0x45ede0` | Define a matriz de mundo (copiada em `0x6f6fd0`, zera `0x6f6eb5`) / volta à identidade (`0x6f6eb5` = 1) |
 | `0x467ea0` | `DrawIndexedPrimitive` da engine: envia os estados pendentes antes de desenhar |
+
+## Luz, lanterna e escuridão (levantamento estático, 2026-12-12, para a fase 8)
+Só leitura de strings, scripts e shaders; nada testado em execução. Os dados das fases ficam em `Resources\Xbox\*.xbd` (e `*.pc.xbd`); os scripts, em `Scripts\*.bat`. `Resources\PC` só tem `SHADERS`.
+
+| Tema | Fato |
+|---|---|
+| "torch" do jogo | **Lanterna elétrica** (inglês britânico), dos policiais: "POLICE - take out torch / turn off torch" (`04_jail_break.bat`), `AutoSelectTorch` (fases 03/04). No exe: `Animator_TorchOn/Off/UpdateTorch`, `CoCStateShowTorch/HideTorch`, `VM_ShowTorch`, `VM_UsingTorch`. Entidade `NPC_TORCH` em `03_STREETS_TWO_PT1..3.xbd` e `04_JAIL_BREAK.xbd`. Na tabela `CoCWeapons` fica entre os IDs 9–23 (NPCs/objetos). **Malha e textura não localizadas** |
+| Facho bloqueado por material | XML de materiais embutido no exe: `<OccludesTorchBeam>` [hipótese: raycast do facho do NPC] |
+| Outros cones de luz | `CoCDOBLightCone` (objeto declarado por fase): lanterna do barco `*DOB(LIGHTCONE){TORCH}` (08), holofote `SPOTBEAM` (`SearchLight.hfs`), faróis `CARLIGHT_0x_ST03_*` (05), `ASYLUM_FBI_LAMP_BEAM`. Fachos estáticos `CoCDOBLightBeam` (`*_LIGHTBEAM`). Tochas de fogo (`TORCH_FLAMES_*`, `REEF_TORCH_*`, `Torches_*.hfs`) são partículas, outra coisa |
+| Jogador com luz | `GIMSG_PLAYERHOLDLANTERN` existe só na lista de mensagens; nenhum script usa. [hipótese] sobra de desenvolvimento |
+| Shaders | Todos SM1.1 (84 vs_1_1, 20 ps_1_1). Mundo com lightmap (`Static_Lightmapped*`, `BackgroundDiffuseLmap*`, `LightmapsRamp` por fase); móveis `Movable_VertexLight_*` com **1 luz direcional** + ambiente; personagens `Skinning_*` com 1 luz. Volumétricos `LightShaft*`, coronas `Glow*` |
+| Textura projetada | `Projector1.vso`, `vsProjector1_Clipped.vso` (`matProjector0/1`), `psProjector1_xLm/xDiff/xDiff_Neg.pso`; texturas `light_falloff.tga` e `shadow_spot.tga`; string `Projector1` referenciada em `0x4c8756`. [hipótese] passada de luz/sombra projetada; não confirmado se `CoCDOBLightCone` usa |
+| Brilho | Opção "Brightness" no menu; rampas `IoTables\GammaRampDark/Normal/Light.iot`; flashes de script `GAMMAFLASHBLACK/WHITE`; o patch HD aplica a rampa (`GameGamma=1`) e o mod a reaplica por olho (`gamma_ps.hlsl`, hook `0x4be240`) |
+| Neblina | `HfeFogManager`, por vértice; `SETROOMFOGDATA`, `BEGIN/ENDFOGOVERRIDE`; objetos `NOFOG_*` a ignoram |
+| Furtividade | `VISION RANGE MODIFIERS` → `<IlluminationModifier>0.5</IlluminationModifier>`; `PlayerMain` `LightingPropForAmbient 0.3`: a luz sobre o jogador muda o alcance de visão dos NPCs. Um passe de imagem do mod não entra nesse cálculo |

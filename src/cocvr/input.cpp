@@ -83,6 +83,34 @@ bool CursorVisible() {
 
     return v;
 }
+// Cursor pelo controle (docs/01, "Cursor dos menus"): por quadro, 0x4b30f0 soma o mouse em device+0x240, limita em 0x4016d0 (cdecl, int* x, int* y),
+// grava de volta (0x40c9f0) e passa o par a 0x417cd0. Trocar o par depois do original leva o ponto do raio a todos eles.
+bool Gameplay();
+typedef void(__cdecl* Clamp_t)(int*, int*); Clamp_t o_Clamp = nullptr;
+int g_point = 1, g_pointAlpha = 60; volatile bool g_pointing = false;
+void __cdecl H_Clamp(int* x, int* y) {
+    o_Clamp(x, y);
+    static bool was = false; static float su = 0, sv = 0; static unsigned n = 0;
+    bool on = false;
+    if (g_point && vr::Active() && !Gameplay()) {
+        float u, v; int pw = 0, ph = 0; const int pref = arms::LeftHanded() ? 0 : 1;
+        if (vr::PanelPoint(pref, &u, &v, &pw, &ph) || vr::PanelPoint(1 - pref, &u, &v, &pw, &ph)) {
+            int vx = 0, vy = 0, vw = 0, vh = 0;
+            __try { DWORD d = *(volatile DWORD*)0x6c7ff0; if (d) { vx = *(int*)(d + 0x890); vy = *(int*)(d + 0x894); vw = *(int*)(d + 0x898); vh = *(int*)(d + 0x89c); } } __except (EXCEPTION_EXECUTE_HANDLER) {}
+            if (vw > 0 && vh > 0) {
+                const float a = g_pointAlpha / 100.0f;
+                if (!was) { su = u; sv = v; } else { su += (u - su) * a; sv += (v - sv) * a; }
+                // o cursor do jogo esta em pixels do backbuffer, limitado ao viewport; a imagem do painel e o backbuffer inteiro
+                int px = pw > 0 ? (int)(su * (pw - 1) + 0.5f) : vx + (int)(su * (vw - 1) + 0.5f), py = ph > 0 ? (int)(sv * (ph - 1) + 0.5f) : vy + (int)(sv * (vh - 1) + 0.5f);
+                px = px < vx ? vx : px > vx + vw ? vx + vw : px; py = py < vy ? vy : py > vy + vh ? vy + vh : py;
+                *x = px; *y = py; *(volatile int*)0x6c8004 = px; *(volatile int*)0x6c8008 = py;
+                on = true;
+                if (!was || (++n % 600) == 0) { static int l = 0; if (l++ < 80) Log("Cursor: raio do controle u=%.3f v=%.3f -> pixel %d,%d (imagem %dx%d, viewport %d,%d %dx%d)", u, v, px, py, pw, ph, vx, vy, vw, vh); }
+            }
+        }
+    }
+    was = on; g_pointing = on;
+}
 // Modo do analogico direito: menu (cursor) ou jogo (giro + pular/agachar). O cursor do jogo pisca por 1-2 frames durante o jogo
 // (avisos/telas 2D): o modo so troca depois de 0,15 s estavel.
 double NowS() { LARGE_INTEGER t, f; QueryPerformanceCounter(&t); QueryPerformanceFrequency(&f); return (double)t.QuadPart / f.QuadPart; }
@@ -196,7 +224,7 @@ void Compute(Path& ps, bool mouseDev, bool turnHere, Want& w) {
             if (g_snapPending) { ps.fx += (float)g_snapPending; g_snapPending = 0; }
             w.dx = std::trunc(ps.fx); ps.fx -= w.dx;
         }
-    } else if (mouseDev && turnHere) {
+    } else if (mouseDev && turnHere && !g_pointing) {
         auto curve = [&](float v) { float a = std::fabs(v); if (a < dz) return 0.0f; a = (a - dz) / (1 - dz); return (v > 0 ? 1 : -1) * a * a; };
         ps.fx += curve(p.rx) * g_cursorSpeed * dt; ps.fy -= curve(p.ry) * g_cursorSpeed * dt;
         w.dx = std::trunc(ps.fx); ps.fx -= w.dx; w.dy = std::trunc(ps.fy); ps.fy -= w.dy;
@@ -358,6 +386,8 @@ void Init(const char* ini, bool bindTable) {
     g_turnSpeed = IniF(ini, "TurnSpeed", 120); g_snapDeg = IniF(ini, "SnapDeg", 30);
     g_cpd = IniF(ini, "TurnCountsPerDeg", 22.7f); g_calibOn = (int)GetPrivateProfileIntA("Controls", "TurnAutoCalib", 1, ini);
     g_cursorSpeed = IniF(ini, "CursorSpeed", 900);
+    g_point = (int)GetPrivateProfileIntA("Controls", "PointCursor", 1, ini); g_pointAlpha = (int)GetPrivateProfileIntA("Controls", "PointSmooth", 60, ini);
+    if (g_pointAlpha < 5) g_pointAlpha = 5; if (g_pointAlpha > 100) g_pointAlpha = 100;
     { char b[32]; GetPrivateProfileStringA("Controls", "RStickUp", "b10", b, sizeof b, ini); g_stickUp = Parse(b); desc += std::string("RStickUp=") + b + " ";
       GetPrivateProfileStringA("Controls", "RStickDown", "b9", b, sizeof b, ini); g_stickDown = Parse(b); desc += std::string("RStickDown=") + b + " "; }
     g_vignette = (int)GetPrivateProfileIntA("Controls", "Vignette", 0, ini); g_vigMove = (int)GetPrivateProfileIntA("Controls", "VignetteOnMove", 0, ini);
@@ -367,6 +397,13 @@ void Init(const char* ini, bool bindTable) {
         if (r == MH_OK) r = MH_EnableHook((void*)0x417e90); else o_MouseMgr = nullptr;
         if (r != MH_OK) o_MouseMgr = nullptr;
         Log("Controles: hook gerenciador de mouse dos menus @0x417e90 -> %s", r == MH_ERROR_UNSUPPORTED_FUNCTION ? "prologo NAO confere" : MH_StatusToString(r));
+    }
+    if (bindTable && g_point) {
+        static const BYTE kClamp[] = {0x8b, 0x0d, 0xf0, 0x7f, 0x6c, 0x00, 0x83, 0xec, 0x18, 0x85, 0xc9, 0x74, 0x4f};
+        MH_STATUS r = memcmp((void*)0x4016d0, kClamp, sizeof kClamp) ? MH_ERROR_UNSUPPORTED_FUNCTION : MH_CreateHook((void*)0x4016d0, (void*)H_Clamp, (void**)&o_Clamp);
+        if (r == MH_OK) r = MH_EnableHook((void*)0x4016d0); else o_Clamp = nullptr;
+        if (r != MH_OK) o_Clamp = nullptr;
+        Log("Controles: hook limite do cursor @0x4016d0 (cursor pelo controle, PointCursor=%d PointSmooth=%d) -> %s", g_point, g_pointAlpha, r == MH_ERROR_UNSUPPORTED_FUNCTION ? "prologo NAO confere" : MH_StatusToString(r));
     }
     void* orig = nullptr;
     bool ok = PatchIat("dinput8.dll", "DirectInput8Create", (void*)H_DI8Create, &orig);

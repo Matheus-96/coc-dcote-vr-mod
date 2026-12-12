@@ -1,5 +1,7 @@
 #include "vr.h"
+#include "panelray.h"
 #include "gamma_ps.h"
+#include "lightprobe.h"
 #include <d3d12.h>
 #include <dxgi1_4.h>
 #include <wrl/client.h>
@@ -37,13 +39,15 @@ float g_quadW = 3.2f, g_quadDist = 2.0f; int g_stageState = 0; int g_refresh = 0
 bool g_cylExt = false; int g_curved = 1; XrPosef g_cylPose{{0, 0, 0, 1}, {0, 0, 0}};
 std::thread g_thread;
 // pose publicada pela thread XR e dados da ultima imagem copiada
-std::mutex g_poseMtx; Stereo g_cur{};
+std::mutex g_poseMtx; Stereo g_cur{}; panelray::Panel g_panelSnap;   // g_panelSnap: painel visivel neste frame (cursor pelo controle)
 std::atomic<float> g_refYaw{0.0f}; float g_refPos[3] = {0, 0, 0}; float g_tanH = 0, g_tanV = 0;
 bool g_imgGameplay = false, g_prevGameplay = false, g_imgStereo = false, g_imgPanelHold = false; std::atomic<bool> g_placePanel{false}; HeadPose g_imgPose{{0, 0, 0, 1}, {0, 0, 0}, false}; float g_imgFov = 55.0f;
 EyeView g_imgEyes[2]; float g_imgTanH = 1, g_imgTanV = 1;
 // captura por olho (D3D9)
 IDirect3DTexture9* g_eyeTex[2] = {}; IDirect3DSurface9* g_eyeSurf[2] = {}; IDirect3DTexture9* g_resolve = nullptr; IDirect3DSurface9* g_resolveSurf = nullptr;
 IDirect3DTexture9* g_lut = nullptr; IDirect3DPixelShader9* g_ps = nullptr; IDirect3DStateBlock9* g_sb = nullptr;
+// fase 8a: curva de escurecimento no passe de gamma ([Light] no ini); F12 liga/desliga para comparar
+int g_darkOn = 1, g_darkKey = VK_F12; float g_darkExp = 1.0f, g_darkKnee = 0.6f; bool g_darkRt = true, g_depthProbe = false, g_probed = false;
 D3DGAMMARAMP g_ramp; bool g_haveRamp = false, g_rampDirty = false, g_captureFailed = false; UINT g_eyeW = 0, g_eyeH = 0;
 
 void Rotate(const float q[4], float x, float y, float z, float out[3]) {   // out = q * v
@@ -298,7 +302,7 @@ void XrLoop() {
         XrCompositionLayerProjectionView pv[2] = {{XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW}, {XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW}};
         XrCompositionLayerQuad vig{XR_TYPE_COMPOSITION_LAYER_QUAD};
         XrCompositionLayerCylinderKHR cyl{XR_TYPE_COMPOSITION_LAYER_CYLINDER_KHR};
-        const XrCompositionLayerBaseHeader* layers[2]; uint32_t nl = 0;
+        const XrCompositionLayerBaseHeader* layers[2]; uint32_t nl = 0; panelray::Panel snap;
         {
             std::lock_guard<std::mutex> lk(g_mtx);
             if (GetAsyncKeyState(VK_F8) & 1) g_recenter = true;
@@ -337,12 +341,15 @@ void XrLoop() {
                 cyl.subImage.swapchain = g_mono.h; cyl.subImage.imageRect = {{0, 0}, {(int)g_mono.w, (int)g_mono.h_}};
                 cyl.pose = g_cylPose; cyl.radius = g_quadDist; cyl.centralAngle = 2 * std::atan(g_quadW / (2 * g_quadDist)); cyl.aspectRatio = (float)g_mono.w / g_mono.h_;
                 layers[0] = (XrCompositionLayerBaseHeader*)&cyl; nl = 1;
+                snap.ok = true; snap.curved = true; memcpy(snap.p, &g_cylPose.position, 12); memcpy(snap.q, &g_cylPose.orientation, 16); snap.r = cyl.radius; snap.ang = cyl.centralAngle; snap.aspect = cyl.aspectRatio; snap.pw = (int)g_mono.w; snap.ph = (int)g_mono.h_;
             } else if (fs.shouldRender && g_imageReady && !g_imgGameplay && g_placed) {
                 quad.layerFlags = 0; quad.space = g_local; quad.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
                 quad.subImage.swapchain = g_mono.h; quad.subImage.imageRect = {{0, 0}, {(int)g_mono.w, (int)g_mono.h_}};
                 quad.pose = g_quadPose; quad.size = {g_quadW, g_quadW * g_mono.h_ / g_mono.w};
                 layers[0] = (XrCompositionLayerBaseHeader*)&quad; nl = 1;
+                snap.ok = true; snap.curved = false; memcpy(snap.p, &g_quadPose.position, 12); memcpy(snap.q, &g_quadPose.orientation, 16); snap.w = g_quadW; snap.aspect = (float)g_mono.w / g_mono.h_; snap.pw = (int)g_mono.w; snap.ph = (int)g_mono.h_;
             }
+            { std::lock_guard<std::mutex> pl(g_poseMtx); g_panelSnap = snap; }
             // vinheta por cima da cena de gameplay (some nos menus); abre/fecha suave
             { float t = g_vigTarget, step = 6.0f / 120.0f; g_vigCur += t > g_vigCur ? std::fmin(step, t - g_vigCur) : -std::fmin(step, g_vigCur - t); }
             if (nl == 1 && g_imgGameplay && g_vigCur > 0.02f && !g_vigFailed) {
@@ -460,6 +467,7 @@ bool GammaPass(IDirect3DDevice9* dev, IDirect3DSurface9* dst) {
     D3DVIEWPORT9 vp = {0, 0, g_eyeW, g_eyeH, 0, 1}; dev->SetViewport(&vp);
     dev->SetVertexShader(nullptr); dev->SetPixelShader(g_ps); dev->SetFVF(D3DFVF_XYZRHW | D3DFVF_TEX1);
     dev->SetTexture(0, g_resolve); dev->SetTexture(1, g_lut);
+    { const float c0[4] = {g_darkOn && g_darkRt ? g_darkExp : 0.0f, 1.0f / g_darkKnee, 0, 0}; dev->SetPixelShaderConstantF(0, c0, 1); }
     for (DWORD s = 0; s < 2; ++s) {
         dev->SetSamplerState(s, D3DSAMP_MINFILTER, D3DTEXF_POINT); dev->SetSamplerState(s, D3DSAMP_MAGFILTER, s ? D3DTEXF_LINEAR : D3DTEXF_POINT);
         dev->SetSamplerState(s, D3DSAMP_MIPFILTER, D3DTEXF_NONE); dev->SetSamplerState(s, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
@@ -509,6 +517,12 @@ bool GetPad(Pad* out) { if (!g_actionsOk) return false; std::lock_guard<std::mut
 void Recenter() { g_recenter = true; }
 void SetVignette(float a) { g_vigTarget = a < 0 ? 0 : a > 1 ? 1 : a; }
 bool GetHead(HeadPose* out) { std::lock_guard<std::mutex> l(g_poseMtx); *out = g_cur.head; return g_cur.head.valid; }
+bool PanelPoint(int hand, float* u, float* v, int* pw, int* ph) {
+    std::lock_guard<std::mutex> l(g_poseMtx);
+    if (hand < 0 || hand > 1 || !g_cur.hand[hand].valid) return false;
+    if (pw) *pw = g_panelSnap.pw; if (ph) *ph = g_panelSnap.ph;
+    return panelray::Hit(g_panelSnap, g_cur.hand[hand].p, g_cur.hand[hand].aimQ, u, v);
+}
 bool GetStereo(Stereo* out) { std::lock_guard<std::mutex> l(g_poseMtx); *out = g_cur; return g_cur.head.valid; }
 bool StereoTan(float* h, float* v) { std::lock_guard<std::mutex> l(g_poseMtx); *h = g_tanH; *v = g_tanV; return g_tanH > 0 && g_tanV > 0; }
 float RefYaw() { return g_refYaw; }
@@ -525,6 +539,7 @@ bool CaptureEye(IDirect3DDevice9* dev, int eye) {
     if (FAILED(dev->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &bb))) return false;
     D3DSURFACE_DESC sd; bb->GetDesc(&sd);
     if (!EnsureEyeTargets(dev, sd)) { bb->Release(); if (!g_eyeTex[0] || g_eyeW != sd.Width) { Log("VR: captura por olho desligada (backbuffer %ux%u)", sd.Width, sd.Height); g_captureFailed = true; } return false; }
+    if (g_depthProbe && !g_probed) { g_probed = true; lightprobe::Run(dev); }
     bool ok;
     if (g_gammaOn && g_haveRamp) ok = SUCCEEDED(dev->StretchRect(bb, nullptr, g_resolveSurf, nullptr, D3DTEXF_NONE)) && GammaPass(dev, g_eyeSurf[eye]);
     else ok = SUCCEEDED(dev->StretchRect(bb, nullptr, g_eyeSurf[eye], nullptr, D3DTEXF_NONE));
@@ -544,6 +559,11 @@ bool Init(const char* ini) {
     g_refresh = (int)GetPrivateProfileIntA("VR", "RefreshRate", 0, ini);
     g_gammaOn = (int)GetPrivateProfileIntA("VR", "EyeGamma", 1, ini);
     g_curved = (int)GetPrivateProfileIntA("VR", "PanelCurved", 1, ini);
+    g_darkOn = (int)GetPrivateProfileIntA("Light", "Darken", 1, ini);
+    g_darkExp = (float)GetPrivateProfileIntA("Light", "DarkStrength", 100, ini) / 100.0f;      // expoente - 1
+    g_darkKnee = (float)GetPrivateProfileIntA("Light", "DarkKnee", 60, ini) / 100.0f; if (g_darkKnee < 0.05f) g_darkKnee = 0.05f;
+    g_darkKey = (int)GetPrivateProfileIntA("Light", "DarkKey", VK_F12, ini);
+    g_depthProbe = GetPrivateProfileIntA("Light", "DepthProbe", 1, ini) != 0;
     g_dumpDir = ini; g_dumpDir = g_dumpDir.substr(0, g_dumpDir.find_last_of("\\/") + 1);
 
     uint32_t ne = 0; if (XR_FAILED(xrEnumerateInstanceExtensionProperties(nullptr, 0, &ne, nullptr))) { Log("VR: sem runtime OpenXR 32-bit; jogo segue plano"); return false; }
@@ -598,6 +618,9 @@ void OnPresent(IDirect3DDevice9* dev, const FrameInfo& fi) {
     if (!g_active || failed || !g_sessRunning) return;
     LARGE_INTEGER t0, t1, fq; QueryPerformanceCounter(&t0); QueryPerformanceFrequency(&fq);
     if (!on12) { if (FAILED(dev->QueryInterface(__uuidof(IDirect3DDevice9On12), (void**)&on12))) { Log("VR: device sem D3D9On12"); failed = true; return; } }
+
+    static bool darkDown = false;      // F12: liga/desliga o escurecimento (uma leitura por frame, nao por olho)
+    if (g_darkKey) { const bool k = (GetAsyncKeyState(g_darkKey) & 0x8000) != 0; if (k && !darkDown) { g_darkRt = !g_darkRt; Log("Luz: escurecimento %s (F12)", g_darkRt ? "LIGADO" : "desligado"); } darkDown = k; }
 
     bool good = false; HRESULT h;
     if (fi.stereo && g_eyeTex[0] && g_eyeTex[1]) {
