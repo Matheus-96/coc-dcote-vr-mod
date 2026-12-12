@@ -21,7 +21,7 @@ namespace {
 int g_dumpSec = 10;          // [ArmProbe] DumpSec: intervalo entre despejos da arvore de ossos
 int g_maxDumps = 12;         // [ArmProbe] MaxDumps
 int g_maxShots = 60;         // [ArmProbe] MaxShots: chamadas de BarrelOrigin logadas em detalhe
-int g_maxDiff = 600;         // [ArmProbe] MaxDiffLines: linhas de "campo mudou"
+int g_maxDiff = 3000;         // [ArmProbe] MaxDiffLines: linhas de "campo mudou"
 
 // ---------------------------------------------------------------- leitura segura
 bool Rd(const void* p, void* out, size_t n) {
@@ -49,10 +49,12 @@ bool ReadNode(const BYTE* n, NodeInfo& o) {
     return true;
 }
 
-// ---------------------------------------------------------------- camera do jogador (fonte em *(0x7ab004): +0 forward, +0xc posicao)
+// ---------------------------------------------------------------- camera do jogador: pos/fwd da HfeCamera (+0x04/+0x10) logo depois do
+// UpdateView original, antes da cabeca do VR (OnUpdateView). A 1a versao lia *(0x7ab004) +0/+0xc e dava angulos incoerentes.
+float g_camPos[3], g_camFwd[3]; bool g_camOk = false;
 bool CamBasis(float pos[3], float f[3], float r[3], float u[3]) {
-    BYTE* src = R<BYTE*>((void*)0x7ab004, 0); if (!src) return false;
-    if (!Rd(src + 0x0c, pos, 12) || !Rd(src + 0x00, f, 12)) return false;
+    if (!g_camOk) return false;
+    memcpy(pos, g_camPos, 12); memcpy(f, g_camFwd, 12);
     float n = std::sqrt(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]); if (n < 1e-4f) return false;
     for (int i = 0; i < 3; ++i) f[i] /= n;
     const float z[3] = {0, 0, 1};
@@ -289,7 +291,7 @@ void Init(const char* ini, bool codeOk) {
     g_dumpSec = (int)GetPrivateProfileIntA("ArmProbe", "DumpSec", 10, ini);
     g_maxDumps = (int)GetPrivateProfileIntA("ArmProbe", "MaxDumps", 12, ini);
     g_maxShots = (int)GetPrivateProfileIntA("ArmProbe", "MaxShots", 60, ini);
-    g_maxDiff = (int)GetPrivateProfileIntA("ArmProbe", "MaxDiffLines", 600, ini);
+    g_maxDiff = (int)GetPrivateProfileIntA("ArmProbe", "MaxDiffLines", 3000, ini);
     g_giveKey = (int)GetPrivateProfileIntA("ArmProbe", "GiveWeaponsKey", VK_F11, ini);
     g_giveAmmo = (int)GetPrivateProfileIntA("ArmProbe", "GiveAmmo", 60, ini);
     Log("Sonda dos bracos (fase 7a, so log): DumpSec=%d MaxDumps=%d MaxShots=%d MaxDiffLines=%d; F10 = marca + despejo",
@@ -321,6 +323,7 @@ void OnUpdateView(void* cam) {
         }
     }
     g_playerCam = cam;
+    g_camOk = Rd((BYTE*)cam + 0x04, g_camPos, 12) && Rd((BYTE*)cam + 0x10, g_camFwd, 12);
     if (g_giveKey) {                                  // no thread do jogo, em gameplay
         static bool down = false; bool k = (GetAsyncKeyState(g_giveKey) & 0x8000) != 0;
         if (k && !down) { Log("Sonda: tecla de dar armas"); GiveWeapons(); }
