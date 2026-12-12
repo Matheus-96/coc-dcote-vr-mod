@@ -23,14 +23,17 @@ Visão geral do que foi feito e do que vem. Critérios de aceite detalhados de c
 ## Concluída em 2026-12-11
 **Fase 5 — controles Touch + conforto.** Testada no headset pelo usuário: andar, giro suave (≈22,7 contagens/grau) e em degraus, pular/agachar no analógico direito, usar sem toque duplo, inventário (B = I), menus com setas/Enter/Esc e cursor (visível no headset), recentrar no Menu segurado. Balanço ao andar pequeno (1–2 cm); tremores/insanidade não incomodaram (sem tratamento). Detalhes em `07-diario.md`.
 
-## Em andamento (autorizada em 2026-12-12)
-**Fase 5b** — menus/inventário/diário/loading/vídeos em painel curvo; cutscenes que movem a câmera → tela virtual. Deve resolver também o inventário esticado e talvez as legendas. **Implementada, não testada no headset** (ver `07-diario.md`).
+## Concluída em 2026-12-12
+**Fase 5b — painel curvo.** Cutscenes que tomam a câmera (contador `0x7aadf4`) e menus com cursor (pausa/inventário) vão para a tela de cinema curva (cilindro OpenXR), com projeção original do jogo; abrir o painel não muda a frente do jogo. Testada pelo usuário ("deu certo") e confirmada no log.
+
+## Próxima (aguarda autorização)
+Candidata: **cursor dos menus apontado pelo controle** (raio da pose `aim` contra o painel; precisa das globais de posição do cursor). Depois: fase 6 (marco do capítulo 1).
 
 ## Pendências para resolver depois
 | Pendência | Estado | Pistas |
 |---|---|---|
 | **HUD e legendas ilegíveis no estéreo** | Em aberto; tentativas revertidas a pedido do usuário (2026-12-11) | O HUD ocupa o FOV inteiro do olho (~100° vertical) e as legendas ficam a ~37° abaixo do centro, na borda da lente. (1) Encolher o ortho do GUI (`0x4dfd90`) não move as legendas: o texto não usa a PROJECTION da engine. (2) Desviar o GUI (`0x45cfc0`) para uma textura e compô-la reduzida no centro: o usuário achou o resultado ruim (detalhe não registrado). Ideias: achar onde o texto/legendas (`CoCSubtitles`, `0x4c4010`; itens de texto em `+0x14/+0x174`) calcula as posições em pixels e deslocá-las; ou levar HUD/legendas para uma camada OpenXR própria (quad a ~2 m, nítida e com profundidade), separada da cena. Detalhes em `07-diario.md` (entradas "HUD encolhido" e "HUD por textura composta") |
-| **Inventário esticado** | Em aberto (usuário, 2026-12-11; resolver depois) | Abre com B (tecla I) e funciona, mas a imagem sai esticada: provavelmente o mesmo problema do HUD (2D desenhado no backbuffer 16:9 e mostrado num FOV ~1:1 por olho). Deve ser resolvido junto com a fase 5b (menus/inventário em painel) |
+| **Inventário esticado** | Resolvido pela 5b (painel 16:9), 2026-12-12 | Abre com B (tecla I) e funciona, mas a imagem sai esticada: provavelmente o mesmo problema do HUD (2D desenhado no backbuffer 16:9 e mostrado num FOV ~1:1 por olho). Deve ser resolvido junto com a fase 5b (menus/inventário em painel) |
 | **Jogo não termina ao fechar** | Em aberto (2026-12-11) | Depois de fechar, `CoCMainWin32` ficou vivo sem janela e não pôde ser finalizado (`taskkill`: "não há ocorrência da tarefa"; processo em término, provavelmente preso no driver/runtime). Suspeita: a thread OpenXR é `detach` e nunca encerra sessão/instância (`xrEndSession`/`xrDestroyInstance`) nem a ponte D3D12 na saída. Para instalar com o processo preso: renomear `cocvr.asi` → `.old` e copiar. No teste seguinte o jogo fechou normalmente: intermitente |
 | **Bônus de precisão sem o botão de mirar** (fase 7) | Adiado (2026-12-11); pode nem ser necessário com a mira real na mão | Avaliar no uso. Se o tiro parecer impreciso, decidir entre aplicar o bônus direto nos valores de precisão/tremor ou manter o estado "mirando" ligado anulando zoom/lentidão. A sonda 7a registra o que mirar altera |
 

@@ -337,3 +337,8 @@ Autorizada pelo usuário. **RE** (detalhes em `01`, seção "Cutscenes"): cutsce
 **Roteiro do teste** (anotar o horário aproximado de cada passo): parado sem arma ~10 s; andar ~10 s; sacar o revólver/pistola, ficar parado; mirar (grip) 3× segurando ~2 s; atirar 3× com intervalo; recarregar; andar com a arma; trocar de arma e guardar. F10 no teclado marca o log. Depois, mandar o `cocvr.log`.
 
 **Acréscimo (pedido do usuário, sem armas no capítulo 1)**: F11 em gameplay dá as armas do jogador chamando `Inventário::AddWeapon` (`0x42aad0`) com os nomes lidos da base `CoCWeapons`, filtrados por nome (revólver, colt, espingarda, thompson, springfield, faca, pé de cabra…), 60 de munição; o log lista todas as entradas (`Armas: #i 'nome'`). Chaves `GiveWeaponsKey` (122 = F11, 0 desliga) e `GiveAmmo`. Risco: modelo/animação da arma pode não estar carregado no capítulo 1 (crash possível); não salvar o jogo depois de usar.
+
+## 2026-12-12 — Fase 5b concluída
+**Usuário**: "deu certo". **Log** (sessão de ~3 min): `painel CURVO`; menu com cursor liga o painel (`menu=1`) e desliga ao fechar; duas cutscenes ligaram o painel (`cutscene=1`), com a projeção da câmera refeita para a do jogo (55°, 1,778) e o painel movido sem recentrar (`so o painel`); o contador voltou a 0 no fim de cada uma. Sem falhas OpenXR.
+**Não verificado separadamente**: diário, vídeos de abertura, contador depois de carregar um save, animações de câmera por script (stub no PC).
+**Próximo candidato** (aguarda autorização): apontar o cursor dos menus com o controle (raio da pose `aim` contra o painel). Precisa achar as globais da posição do cursor do jogo (o cursor anda por deltas do DirectInput).
