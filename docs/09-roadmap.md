@@ -18,7 +18,7 @@ Visão geral do que foi feito e do que vem. Critérios de aceite detalhados de c
 **Fase 3 — cabeça controla a câmera**: rotação perfeita, F8 OK, janela monoscópica ancorada na pose. Braços seguem "mais ou menos" (`HeadNode`); reavaliar com arma na fase 5. O corpo (direção de andar) segue o yaw da cabeça (`BodyYaw`), testado com headset.
 
 ## Em andamento
-**Fase 4 — estéreo real.** Autorizada e iniciada em 2026-12-11: análise e desenho prontos (última entrada de `07-diario.md`); código ainda não escrito.
+**Fase 4 — estéreo real.** Implementada e confirmada no headset em 2026-12-11 (passada dupla de `0x45b1e0`, camada de projeção, `WorldScale=100`, 60 fps). Pendente avaliar: água, partículas, HUD, nitidez.
 
 ## Fases seguintes
 | Fase | Objetivo | Critério de aceite |
