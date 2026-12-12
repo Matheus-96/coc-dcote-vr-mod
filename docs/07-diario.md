@@ -278,3 +278,7 @@ Teste humano: profundidade e escala, água, velocidade de partículas/animaçõe
 
 ## 2026-12-11 — Fase 5: pular/agachar no analógico direito
 Pedido do usuário. Analógico direito para cima = pular (`RStickUp=b10`), para baixo = agachar (`RStickDown=b9`): dispara uma vez ao passar de 70%, rearma no centro; com o analógico mais na vertical que na horizontal o giro fica suspenso. Botões reorganizados: **B = I (inventário [hipótese])**, Y = Backspace, grip esquerdo e clique do analógico direito livres. Ini do jogo atualizado. Não testado.
+
+## 2026-12-11 — Fase 5: primeiro teste dos controles (log)
+**Log**: perfil `oculus/touch_controller` nos dois controles; todos os botões chegam com o alvo certo (A→S, B→I, X→R, gatilho dir.→mouse 6, grip dir.→mouse 7, gatilho esq.→H, clique esq.→Shift); analógico direito ↑/↓ registrado. **Giro**: no começo 400 contagens injetadas = 0° (trecho em que o jogo não deixa girar, provável abertura); depois calibrou estável em **≈22,7 contagens/grau** → novo padrão `TurnCountsPerDeg=22.7` (o degrau usava 5, ~4,5× pequeno). **Balanço**: andando a 60–290 u/s a altura oscila 0,4–2,2 u rms (≈1–2 cm); picos de 11–20 u coincidem com pulos/agachar → balanço do jogo é pequeno; `BobFilterMs` continua opcional. Modo gameplay/menu piscava por 1–2 frames (frames sem `UpdateView`) → agora só vira "menu" após 15 frames seguidos.
+**Falta do usuário**: impressão subjetiva (giro, menus/cursor, inventário na tecla I, pausa/salvar), tremores e insanidade.

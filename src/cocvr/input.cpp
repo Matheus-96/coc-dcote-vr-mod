@@ -281,6 +281,9 @@ HRESULT WINAPI H_DI8Create(HINSTANCE h, DWORD v, REFIID r, void** out, void* out
 
 bool g_headHave = false;                 // OnHeading tem amostra anterior valida
 void SetGameplay(bool on) {
+    // frames soltos sem camera (carga de trecho, troca de estado) nao contam como menu: so depois de ~0,25 s seguidos
+    static int offFrames = 0; offFrames = on ? 0 : offFrames + 1;
+    if (!on && offFrames < 15) return;
     if (!on && g_gameplay) { g_mouseRealDx = g_injDx = 0; g_headHave = false; g_snapPending = 0; }   // cursor nos menus nao entra na calibracao
     static int logs = 0; if (on != g_gameplay && logs < 60) { ++logs; Log("Controles: modo %s", on ? "GAMEPLAY" : "menu/sem camera"); }
     g_gameplay = on;
@@ -317,7 +320,7 @@ void Init(const char* ini, bool bindTable) {
     g_dz = (int)GetPrivateProfileIntA("Controls", "Deadzone", 30, ini);
     g_turnMode = (int)GetPrivateProfileIntA("Controls", "TurnMode", 0, ini);
     g_turnSpeed = IniF(ini, "TurnSpeed", 120); g_snapDeg = IniF(ini, "SnapDeg", 30);
-    g_cpd = IniF(ini, "TurnCountsPerDeg", 5.0f); g_calibOn = (int)GetPrivateProfileIntA("Controls", "TurnAutoCalib", 1, ini);
+    g_cpd = IniF(ini, "TurnCountsPerDeg", 22.7f); g_calibOn = (int)GetPrivateProfileIntA("Controls", "TurnAutoCalib", 1, ini);
     g_cursorSpeed = IniF(ini, "CursorSpeed", 900);
     { char b[32]; GetPrivateProfileStringA("Controls", "RStickUp", "b10", b, sizeof b, ini); g_stickUp = Parse(b); desc += std::string("RStickUp=") + b + " ";
       GetPrivateProfileStringA("Controls", "RStickDown", "b9", b, sizeof b, ini); g_stickDown = Parse(b); desc += std::string("RStickDown=") + b + " "; }
