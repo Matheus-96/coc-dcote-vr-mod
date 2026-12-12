@@ -40,22 +40,19 @@ git clone https://github.com/Matheus-96/coc-dcote-vr-mod.git
 cd coc-dcote-vr-mod
 .\scripts\build.bat
 .\scripts\deploy.bat
-copy torch.obj "C:\GOG Games\Call of Cthulhu - DCotE\Engine\scripts\"
 ```
 
 Se o jogo ou o Build Tools estiverem em outra pasta, ajuste antes o caminho em `scripts\deploy.bat` (`GAME`) e `scripts\build.bat` (`VS`).
 
-### 3. Configurar
-Abra `C:\GOG Games\Call of Cthulhu - DCotE\Engine\scripts\cocvr.ini` e ajuste:
+### 3. Configurar (opcional)
+O mod já vem com VR ligado e pedindo 120 Hz. Para mudar, edite `C:\GOG Games\Call of Cthulhu - DCotE\Engine\scripts\cocvr.ini`. Canhotos:
 
 ```ini
-[VR]
-Enable=1          ; obrigatório: vem desligado
-RefreshRate=120   ; 0 = não pede taxa ao headset
-
 [Arms]
-Hand=R            ; L para canhoto
+Hand=L
 ```
+
+O `deploy.bat` não sobrescreve um `cocvr.ini` já instalado.
 
 ### 4. Jogar
 1. No PC, abra o Virtual Desktop Streamer.
