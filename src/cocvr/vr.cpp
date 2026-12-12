@@ -1,4 +1,5 @@
 #include "vr.h"
+#include "gamma_ps.h"
 #include <d3d12.h>
 #include <dxgi1_4.h>
 #include <wrl/client.h>
@@ -24,18 +25,25 @@ XrSpace g_local = XR_NULL_HANDLE, g_view = XR_NULL_HANDLE;
 ComPtr<ID3D12Device> g_dev; ComPtr<ID3D12CommandQueue> g_q; ComPtr<ID3D12CommandAllocator> g_alloc;
 ComPtr<ID3D12GraphicsCommandList> g_cl; ComPtr<ID3D12Fence> g_fence; HANDLE g_fev = nullptr; UINT64 g_fv = 0;
 
-XrSwapchain g_sc = XR_NULL_HANDLE; std::vector<XrSwapchainImageD3D12KHR> g_imgs;
-uint32_t g_w = 0, g_h = 0;
-std::mutex g_mtx;                       // protege swapchain e quad
+// swapchain mono (tela de cinema / janela) e estereo (dois olhos lado a lado: esquerdo em x=0, direito em x=w)
+struct Sc { XrSwapchain h = XR_NULL_HANDLE; std::vector<XrSwapchainImageD3D12KHR> imgs; uint32_t w = 0, h_ = 0; };
+Sc g_mono, g_st;
+std::mutex g_mtx;                       // protege swapchains e o que a thread XR le da ultima imagem
 std::atomic<bool> g_run{false}, g_sessRunning{false}, g_active{false};
-bool g_imageReady = false;
+bool g_imageReady = false, g_stereoReady = false;
 XrPosef g_quadPose{{0, 0, 0, 1}, {0, 0, -2.0f}}; bool g_placed = false; std::atomic<bool> g_recenter{true};
-float g_quadW = 3.2f, g_quadDist = 2.0f; int g_stageState = 0; int g_refresh = 0;
+float g_quadW = 3.2f, g_quadDist = 2.0f; int g_stageState = 0; int g_refresh = 0; int g_gammaOn = 1;
 std::thread g_thread;
-// --- fase 3: pose da cabeca publicada pela thread XR e modo do ultimo frame copiado
-std::mutex g_poseMtx; HeadPose g_head{{0, 0, 0, 1}, {0, 0, 0}, false};
-std::atomic<float> g_refYaw{0.0f};
-bool g_imgGameplay = false, g_prevGameplay = false; HeadPose g_imgPose{{0, 0, 0, 1}, {0, 0, 0}, false}; float g_imgFov = 55.0f;
+// pose publicada pela thread XR e dados da ultima imagem copiada
+std::mutex g_poseMtx; Stereo g_cur{};
+std::atomic<float> g_refYaw{0.0f}; float g_refPos[3] = {0, 0, 0}; float g_tanH = 0, g_tanV = 0;
+bool g_imgGameplay = false, g_prevGameplay = false, g_imgStereo = false; HeadPose g_imgPose{{0, 0, 0, 1}, {0, 0, 0}, false}; float g_imgFov = 55.0f;
+EyeView g_imgEyes[2]; float g_imgTanH = 1, g_imgTanV = 1;
+// captura por olho (D3D9)
+IDirect3DTexture9* g_eyeTex[2] = {}; IDirect3DSurface9* g_eyeSurf[2] = {}; IDirect3DTexture9* g_resolve = nullptr; IDirect3DSurface9* g_resolveSurf = nullptr;
+IDirect3DTexture9* g_lut = nullptr; IDirect3DPixelShader9* g_ps = nullptr; IDirect3DStateBlock9* g_sb = nullptr;
+D3DGAMMARAMP g_ramp; bool g_haveRamp = false, g_rampDirty = false, g_captureFailed = false; UINT g_eyeW = 0, g_eyeH = 0;
+
 void Rotate(const float q[4], float x, float y, float z, float out[3]) {   // out = q * v
     float tx = 2 * (q[1] * z - q[2] * y), ty = 2 * (q[2] * x - q[0] * z), tz = 2 * (q[0] * y - q[1] * x);
     out[0] = x + q[3] * tx + (q[1] * tz - q[2] * ty); out[1] = y + q[3] * ty + (q[2] * tx - q[0] * tz); out[2] = z + q[3] * tz + (q[0] * ty - q[1] * tx);
@@ -54,7 +62,7 @@ void WaitFence() {
     if (g_fence->GetCompletedValue() < g_fv) { g_fence->SetEventOnCompletion(g_fv, g_fev); WaitForSingleObject(g_fev, 2000); }
 }
 
-// pose da cabeca (yaw apenas) -> tela virtual a g_quadDist metros a frente
+// pose da cabeca (yaw apenas) -> tela virtual a g_quadDist metros a frente; tambem fixa yaw e posicao de referencia
 void PlaceQuad(XrTime t) {
     XrSpaceLocation loc{XR_TYPE_SPACE_LOCATION};
     if (XR_FAILED(xrLocateSpace(g_view, g_local, t, &loc))) return;
@@ -65,12 +73,13 @@ void PlaceQuad(XrTime t) {
     float th = std::atan2(-fx, -fz);
     g_quadPose.orientation = {0, std::sin(th / 2), 0, std::cos(th / 2)};
     g_quadPose.position = {loc.pose.position.x + fx * g_quadDist, loc.pose.position.y, loc.pose.position.z + fz * g_quadDist};
+    { std::lock_guard<std::mutex> pl(g_poseMtx); g_refPos[0] = loc.pose.position.x; g_refPos[1] = loc.pose.position.y; g_refPos[2] = loc.pose.position.z; }
     g_refYaw = th; g_placed = true; Log("VR: tela virtual posicionada (%.2f %.2f %.2f) yaw=%.1f graus", g_quadPose.position.x, g_quadPose.position.y, g_quadPose.position.z, th * 57.2958f);
 }
 
 void XrLoop() {
     Log("VR: thread OpenXR iniciada");
-    XrTime lastTime = 0;
+    XrTime lastTime = 0; bool loggedViews = false;
     while (g_run) {
         XrEventDataBuffer ev{XR_TYPE_EVENT_DATA_BUFFER};
         while (xrPollEvent(g_inst, &ev) == XR_SUCCESS) {
@@ -98,17 +107,48 @@ void XrLoop() {
         if (!Ok(xrBeginFrame(g_sess, nullptr), "xrBeginFrame")) break;
         if (lastTime) { static double acc = 0; static int cnt = 0; acc += (fs.predictedDisplayTime - lastTime) * 1e-6; if (++cnt == 240) { Log("VR: periodo medio de display %.2f ms", acc / cnt); acc = 0; cnt = 0; } }
         lastTime = fs.predictedDisplayTime;
-        HeadPose head{{0, 0, 0, 1}, {0, 0, 0}, false};
+        Stereo st{}; st.head.q[3] = 1;
         {
             XrSpaceLocation hl{XR_TYPE_SPACE_LOCATION};
             if (XR_SUCCEEDED(xrLocateSpace(g_view, g_local, fs.predictedDisplayTime, &hl)) && (hl.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT)) {
-                head.q[0] = hl.pose.orientation.x; head.q[1] = hl.pose.orientation.y; head.q[2] = hl.pose.orientation.z; head.q[3] = hl.pose.orientation.w;
-                head.p[0] = hl.pose.position.x; head.p[1] = hl.pose.position.y; head.p[2] = hl.pose.position.z; head.valid = true;
+                st.head.q[0] = hl.pose.orientation.x; st.head.q[1] = hl.pose.orientation.y; st.head.q[2] = hl.pose.orientation.z; st.head.q[3] = hl.pose.orientation.w;
+                st.head.p[0] = hl.pose.position.x; st.head.p[1] = hl.pose.position.y; st.head.p[2] = hl.pose.position.z; st.head.valid = true;
             }
-            std::lock_guard<std::mutex> pl(g_poseMtx); g_head = head;
+            XrViewLocateInfo vli{XR_TYPE_VIEW_LOCATE_INFO}; vli.viewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
+            vli.displayTime = fs.predictedDisplayTime; vli.space = g_local;
+            XrViewState vs{XR_TYPE_VIEW_STATE}; XrView v[2] = {{XR_TYPE_VIEW}, {XR_TYPE_VIEW}}; uint32_t nv = 0;
+            if (st.head.valid && XR_SUCCEEDED(xrLocateViews(g_sess, &vli, &vs, 2, &nv, v)) && nv == 2 &&
+                (vs.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT) && (vs.viewStateFlags & XR_VIEW_STATE_POSITION_VALID_BIT)) {
+                for (int e = 0; e < 2; ++e) {
+                    EyeView& o = st.eye[e];
+                    o.q[0] = v[e].pose.orientation.x; o.q[1] = v[e].pose.orientation.y; o.q[2] = v[e].pose.orientation.z; o.q[3] = v[e].pose.orientation.w;
+                    o.p[0] = v[e].pose.position.x; o.p[1] = v[e].pose.position.y; o.p[2] = v[e].pose.position.z;
+                    o.fov[0] = v[e].fov.angleLeft; o.fov[1] = v[e].fov.angleRight; o.fov[2] = v[e].fov.angleUp; o.fov[3] = v[e].fov.angleDown;
+                }
+                st.eyesValid = true;
+                if (!loggedViews) {
+                    loggedViews = true;
+                    float dx = st.eye[1].p[0] - st.eye[0].p[0], dy = st.eye[1].p[1] - st.eye[0].p[1], dz = st.eye[1].p[2] - st.eye[0].p[2];
+                    Log("VR: olhos: IPD=%.1f mm | fov E(%.1f %.1f %.1f %.1f) D(%.1f %.1f %.1f %.1f) graus", 1000 * std::sqrt(dx * dx + dy * dy + dz * dz),
+                        st.eye[0].fov[0] * 57.2958f, st.eye[0].fov[1] * 57.2958f, st.eye[0].fov[2] * 57.2958f, st.eye[0].fov[3] * 57.2958f,
+                        st.eye[1].fov[0] * 57.2958f, st.eye[1].fov[1] * 57.2958f, st.eye[1].fov[2] * 57.2958f, st.eye[1].fov[3] * 57.2958f);
+                }
+            }
+            std::lock_guard<std::mutex> pl(g_poseMtx); g_cur = st;
+            if (st.eyesValid) {
+                float th = 0, tv = 0;
+                for (auto& e : st.eye) {
+                    th = std::fmax(th, std::fmax(std::tan(-e.fov[0]), std::tan(e.fov[1])));
+                    tv = std::fmax(tv, std::fmax(std::tan(e.fov[2]), std::tan(-e.fov[3])));
+                }
+                g_tanH = th; g_tanV = tv;
+            }
         }
+        const HeadPose& head = st.head;
 
         XrCompositionLayerQuad quad{XR_TYPE_COMPOSITION_LAYER_QUAD};
+        XrCompositionLayerProjection proj{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
+        XrCompositionLayerProjectionView pv[2] = {{XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW}, {XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW}};
         const XrCompositionLayerBaseHeader* layers[1]; uint32_t nl = 0;
         {
             std::lock_guard<std::mutex> lk(g_mtx);
@@ -116,20 +156,32 @@ void XrLoop() {
             if (g_prevGameplay && !g_imgGameplay) g_recenter = true;      // voltou ao menu/loading: tela de cinema a frente da cabeca
             g_prevGameplay = g_imgGameplay;
             if (g_recenter.exchange(false)) PlaceQuad(fs.predictedDisplayTime);
-            if (fs.shouldRender && g_imageReady && g_imgGameplay && g_imgPose.valid && head.valid) {
+            if (fs.shouldRender && g_stereoReady && g_imgStereo && g_imgGameplay) {
+                // estereo: cada metade do swapchain foi desenhada com a pose do olho em g_imgEyes; o compositor reprojeta
+                float aH = std::atan(g_imgTanH), aV = std::atan(g_imgTanV);
+                for (int e = 0; e < 2; ++e) {
+                    const EyeView& ev = g_imgEyes[e];
+                    pv[e].pose.orientation = {ev.q[0], ev.q[1], ev.q[2], ev.q[3]}; pv[e].pose.position = {ev.p[0], ev.p[1], ev.p[2]};
+                    pv[e].fov = {-aH, aH, aV, -aV};
+                    pv[e].subImage.swapchain = g_st.h; pv[e].subImage.imageArrayIndex = 0;
+                    pv[e].subImage.imageRect = {{(int32_t)(e * g_st.w / 2), 0}, {(int32_t)(g_st.w / 2), (int32_t)g_st.h_}};
+                }
+                proj.space = g_local; proj.viewCount = 2; proj.views = pv;
+                layers[0] = (XrCompositionLayerBaseHeader*)&proj; nl = 1;
+            } else if (fs.shouldRender && g_imageReady && !g_imgStereo && g_imgGameplay && g_imgPose.valid && head.valid) {
                 // modo janela: a imagem foi desenhada olhando na direcao da pose g_imgPose; o quad fica nessa direcao, seguindo so a posicao da cabeca
-                float d = g_quadDist, th = std::tan(g_imgFov * 0.5f * 3.14159265f / 180.0f), h = 2 * d * th, w = h * g_w / g_h, f[3];
+                float d = g_quadDist, th = std::tan(g_imgFov * 0.5f * 3.14159265f / 180.0f), h = 2 * d * th, w = h * g_mono.w / g_mono.h_, f[3];
                 Rotate(g_imgPose.q, 0, 0, -d, f);
                 quad.layerFlags = 0; quad.space = g_local; quad.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
-                quad.subImage.swapchain = g_sc; quad.subImage.imageRect = {{0, 0}, {(int)g_w, (int)g_h}};
+                quad.subImage.swapchain = g_mono.h; quad.subImage.imageRect = {{0, 0}, {(int)g_mono.w, (int)g_mono.h_}};
                 quad.pose.orientation = {g_imgPose.q[0], g_imgPose.q[1], g_imgPose.q[2], g_imgPose.q[3]};
                 quad.pose.position = {head.p[0] + f[0], head.p[1] + f[1], head.p[2] + f[2]};
                 quad.size = {w, h};
                 layers[0] = (XrCompositionLayerBaseHeader*)&quad; nl = 1;
             } else if (fs.shouldRender && g_imageReady && !g_imgGameplay && g_placed) {
                 quad.layerFlags = 0; quad.space = g_local; quad.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
-                quad.subImage.swapchain = g_sc; quad.subImage.imageRect = {{0, 0}, {(int)g_w, (int)g_h}};
-                quad.pose = g_quadPose; quad.size = {g_quadW, g_quadW * g_h / g_w};
+                quad.subImage.swapchain = g_mono.h; quad.subImage.imageRect = {{0, 0}, {(int)g_mono.w, (int)g_mono.h_}};
+                quad.pose = g_quadPose; quad.size = {g_quadW, g_quadW * g_mono.h_ / g_mono.w};
                 layers[0] = (XrCompositionLayerBaseHeader*)&quad; nl = 1;
             }
             XrFrameEndInfo fe{XR_TYPE_FRAME_END_INFO}; fe.displayTime = fs.predictedDisplayTime;
@@ -140,30 +192,148 @@ void XrLoop() {
     Log("VR: thread OpenXR encerrada"); g_active = false;
 }
 
-bool EnsureSwapchain(const D3D12_RESOURCE_DESC& d) {
-    if (g_sc) return g_w == (uint32_t)d.Width && g_h == d.Height;
+// Cria o swapchain na primeira vez (formato compativel com o recurso do jogo). false = tamanho diferente ou falha.
+bool EnsureSwapchain(Sc& sc, const D3D12_RESOURCE_DESC& d, uint32_t w, uint32_t h, const char* name) {
+    if (sc.h) return sc.w == w && sc.h_ == h;
     uint32_t n = 0; xrEnumerateSwapchainFormats(g_sess, 0, &n, nullptr); std::vector<int64_t> f(n); xrEnumerateSwapchainFormats(g_sess, n, &n, f.data());
     std::string l; for (auto x : f) l += std::to_string((long long)x) + " "; Log("VR: formatos do swapchain: %s", l.c_str());
     int64_t want[2] = {0, 0};
     if (d.Format == DXGI_FORMAT_B8G8R8A8_UNORM || d.Format == DXGI_FORMAT_B8G8R8A8_TYPELESS || d.Format == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB) { want[0] = DXGI_FORMAT_B8G8R8A8_UNORM_SRGB; want[1] = DXGI_FORMAT_B8G8R8A8_UNORM; }
     else { want[0] = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB; want[1] = DXGI_FORMAT_R8G8B8A8_UNORM; }
-    int64_t fmt = 0; for (auto w : want) { for (auto x : f) if (x == w) { fmt = w; break; } if (fmt) break; }
+    int64_t fmt = 0; for (auto ww : want) { for (auto x : f) if (x == ww) { fmt = ww; break; } if (fmt) break; }
     if (!fmt) { Log("VR: nenhum formato de swapchain compativel com o recurso (DXGI %d)", (int)d.Format); return false; }
     XrSwapchainCreateInfo c{XR_TYPE_SWAPCHAIN_CREATE_INFO};
     c.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT; c.format = fmt; c.sampleCount = 1;
-    c.width = (uint32_t)d.Width; c.height = d.Height; c.faceCount = 1; c.arraySize = 1; c.mipCount = 1;
-    if (!Ok(xrCreateSwapchain(g_sess, &c, &g_sc), "xrCreateSwapchain")) return false;
-    xrEnumerateSwapchainImages(g_sc, 0, &n, nullptr); g_imgs.assign(n, {XR_TYPE_SWAPCHAIN_IMAGE_D3D12_KHR});
-    xrEnumerateSwapchainImages(g_sc, n, &n, (XrSwapchainImageBaseHeader*)g_imgs.data());
-    g_w = (uint32_t)d.Width; g_h = d.Height;
-    Log("VR: swapchain %ux%u formato %d, %u imagens (recurso do jogo: DXGI %d)", g_w, g_h, (int)fmt, n, (int)d.Format);
+    c.width = w; c.height = h; c.faceCount = 1; c.arraySize = 1; c.mipCount = 1;
+    if (!Ok(xrCreateSwapchain(g_sess, &c, &sc.h), "xrCreateSwapchain")) return false;
+    xrEnumerateSwapchainImages(sc.h, 0, &n, nullptr); sc.imgs.assign(n, {XR_TYPE_SWAPCHAIN_IMAGE_D3D12_KHR});
+    xrEnumerateSwapchainImages(sc.h, n, &n, (XrSwapchainImageBaseHeader*)sc.imgs.data());
+    sc.w = w; sc.h_ = h;
+    Log("VR: swapchain %s %ux%u formato %d, %u imagens (recurso do jogo: DXGI %d)", name, w, h, (int)fmt, n, (int)d.Format);
     return true;
+}
+
+D3D12_RESOURCE_STATES SrcState() {
+    return g_stageState == 1 ? D3D12_RESOURCE_STATE_RENDER_TARGET : g_stageState == 2 ? D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE : g_stageState == 3 ? D3D12_RESOURCE_STATE_COPY_SOURCE : D3D12_RESOURCE_STATE_COMMON;
+}
+// Grava na lista: barreiras, copia de cada fonte para (dst, x = dstX[i]) e barreiras de volta. Fila/fence/allocator ja prontos.
+void RecordCopies(ID3D12Resource* dst, ID3D12Resource* const* src, const UINT* dstX, int n, bool whole) {
+    D3D12_RESOURCE_STATES ss = SrcState();
+    bool srcBarrier = ss != D3D12_RESOURCE_STATE_COPY_SOURCE && ss != D3D12_RESOURCE_STATE_COMMON;
+    D3D12_RESOURCE_BARRIER b[3] = {}; int nb = 0;
+    auto tr = [&](ID3D12Resource* r, D3D12_RESOURCE_STATES a, D3D12_RESOURCE_STATES z) {
+        D3D12_RESOURCE_BARRIER& x = b[nb++]; x.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION; x.Transition.pResource = r;
+        x.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES; x.Transition.StateBefore = a; x.Transition.StateAfter = z; };
+    tr(dst, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_DEST);
+    if (srcBarrier) for (int i = 0; i < n; ++i) tr(src[i], ss, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    g_cl->ResourceBarrier(nb, b);
+    for (int i = 0; i < n; ++i) {
+        if (whole) { g_cl->CopyResource(dst, src[i]); continue; }
+        D3D12_TEXTURE_COPY_LOCATION d{}, s{};
+        d.pResource = dst; d.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX; d.SubresourceIndex = 0;
+        s.pResource = src[i]; s.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX; s.SubresourceIndex = 0;
+        g_cl->CopyTextureRegion(&d, dstX[i], 0, 0, &s, nullptr);
+    }
+    for (int i = 0; i < nb; ++i) std::swap(b[i].Transition.StateBefore, b[i].Transition.StateAfter);
+    g_cl->ResourceBarrier(nb, b);
+}
+// Copia (fila D3D12) as fontes desembrulhadas para uma imagem do swapchain e a libera. false = nao conseguiu imagem.
+bool CopyToSwapchain(Sc& sc, ID3D12Resource* const* src, const UINT* dstX, int n, bool whole) {
+    uint32_t idx; XrSwapchainImageAcquireInfo ai{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
+    XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO}; wi.timeout = 50 * 1000000LL;
+    if (XR_FAILED(xrAcquireSwapchainImage(sc.h, &ai, &idx))) return false;
+    if (xrWaitSwapchainImage(sc.h, &wi) != XR_SUCCESS) return false;
+    WaitFence(); g_alloc->Reset(); g_cl->Reset(g_alloc.Get(), nullptr);
+    RecordCopies(sc.imgs[idx].texture, src, dstX, n, whole);
+    g_cl->Close();
+    ID3D12CommandList* cls[] = {g_cl.Get()}; g_q->ExecuteCommandLists(1, cls);
+    g_q->Signal(g_fence.Get(), ++g_fv);
+    XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO}; xrReleaseSwapchainImage(sc.h, &ri);
+    return true;
+}
+
+// ---- captura por olho (D3D9): backbuffer -> (resolve MSAA) -> passe de gamma -> textura do olho
+bool EnsureEyeTargets(IDirect3DDevice9* dev, const D3DSURFACE_DESC& sd) {
+    if (g_eyeTex[0]) return g_eyeW == sd.Width && g_eyeH == sd.Height;
+    for (int e = 0; e < 2; ++e) {
+        HRESULT h = dev->CreateTexture(sd.Width, sd.Height, 1, D3DUSAGE_RENDERTARGET, sd.Format, D3DPOOL_DEFAULT, &g_eyeTex[e], nullptr);
+        if (FAILED(h)) { Log("VR: CreateTexture do olho %d falhou 0x%08lx", e, h); return false; }
+        g_eyeTex[e]->GetSurfaceLevel(0, &g_eyeSurf[e]);
+    }
+    g_eyeW = sd.Width; g_eyeH = sd.Height;
+    if (g_gammaOn) {
+        bool ok = SUCCEEDED(dev->CreateTexture(sd.Width, sd.Height, 1, D3DUSAGE_RENDERTARGET, sd.Format, D3DPOOL_DEFAULT, &g_resolve, nullptr)) &&
+                  SUCCEEDED(g_resolve->GetSurfaceLevel(0, &g_resolveSurf)) &&
+                  SUCCEEDED(dev->CreateTexture(256, 1, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &g_lut, nullptr)) &&
+                  SUCCEEDED(dev->CreatePixelShader((const DWORD*)g_gammaPS, &g_ps)) &&
+                  SUCCEEDED(dev->CreateStateBlock(D3DSBT_ALL, &g_sb));
+        if (!ok) { Log("VR: recursos do passe de gamma falharam; olhos sem gamma"); g_gammaOn = 0; }
+    }
+    Log("VR: texturas dos olhos %ux%u fmt %d (multisample do backbuffer=%d) gamma=%d", sd.Width, sd.Height, (int)sd.Format, (int)sd.MultiSampleType, g_gammaOn);
+    return true;
+}
+
+bool GammaPass(IDirect3DDevice9* dev, IDirect3DSurface9* dst) {
+    if (g_rampDirty) {
+        D3DLOCKED_RECT lr;
+        if (SUCCEEDED(g_lut->LockRect(0, &lr, nullptr, 0))) {
+            DWORD* p = (DWORD*)lr.pBits;
+            for (int i = 0; i < 256; ++i) p[i] = 0xff000000u | ((g_ramp.red[i] >> 8) << 16) | ((g_ramp.green[i] >> 8) << 8) | (g_ramp.blue[i] >> 8);
+            g_lut->UnlockRect(0); g_rampDirty = false;
+        }
+    }
+    IDirect3DSurface9 *oldRt = nullptr, *oldDs = nullptr;
+    g_sb->Capture();
+    dev->GetRenderTarget(0, &oldRt); dev->GetDepthStencilSurface(&oldDs);
+    dev->SetRenderTarget(0, dst); dev->SetDepthStencilSurface(nullptr);
+    D3DVIEWPORT9 vp = {0, 0, g_eyeW, g_eyeH, 0, 1}; dev->SetViewport(&vp);
+    dev->SetVertexShader(nullptr); dev->SetPixelShader(g_ps); dev->SetFVF(D3DFVF_XYZRHW | D3DFVF_TEX1);
+    dev->SetTexture(0, g_resolve); dev->SetTexture(1, g_lut);
+    for (DWORD s = 0; s < 2; ++s) {
+        dev->SetSamplerState(s, D3DSAMP_MINFILTER, D3DTEXF_POINT); dev->SetSamplerState(s, D3DSAMP_MAGFILTER, s ? D3DTEXF_LINEAR : D3DTEXF_POINT);
+        dev->SetSamplerState(s, D3DSAMP_MIPFILTER, D3DTEXF_NONE); dev->SetSamplerState(s, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+        dev->SetSamplerState(s, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP); dev->SetSamplerState(s, D3DSAMP_SRGBTEXTURE, 0);
+    }
+    const DWORD rs[][2] = {{D3DRS_ZENABLE, 0}, {D3DRS_ZWRITEENABLE, 0}, {D3DRS_ALPHABLENDENABLE, 0}, {D3DRS_ALPHATESTENABLE, 0}, {D3DRS_CULLMODE, D3DCULL_NONE},
+                           {D3DRS_STENCILENABLE, 0}, {D3DRS_SCISSORTESTENABLE, 0}, {D3DRS_FOGENABLE, 0}, {D3DRS_SRGBWRITEENABLE, 0},
+                           {D3DRS_COLORWRITEENABLE, 0xf}, {D3DRS_FILLMODE, D3DFILL_SOLID}, {D3DRS_CLIPPLANEENABLE, 0}};
+    for (auto& r : rs) dev->SetRenderState((D3DRENDERSTATETYPE)r[0], r[1]);
+    float W = (float)g_eyeW - 0.5f, H = (float)g_eyeH - 0.5f;
+    struct V { float x, y, z, w, u, v; } q[4] = {{-0.5f, -0.5f, 0, 1, 0, 0}, {W, -0.5f, 0, 1, 1, 0}, {-0.5f, H, 0, 1, 0, 1}, {W, H, 0, 1, 1, 1}};
+    bool ok = SUCCEEDED(dev->BeginScene());
+    if (ok) { ok = SUCCEEDED(dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, q, sizeof(V))); dev->EndScene(); }
+    dev->SetRenderTarget(0, oldRt); dev->SetDepthStencilSurface(oldDs);
+    if (oldRt) oldRt->Release(); if (oldDs) oldDs->Release();
+    g_sb->Apply();
+    return ok;
 }
 }  // namespace
 
 bool Active() { return g_active; }
-bool GetHead(HeadPose* out) { std::lock_guard<std::mutex> l(g_poseMtx); *out = g_head; return g_head.valid; }
+bool GetHead(HeadPose* out) { std::lock_guard<std::mutex> l(g_poseMtx); *out = g_cur.head; return g_cur.head.valid; }
+bool GetStereo(Stereo* out) { std::lock_guard<std::mutex> l(g_poseMtx); *out = g_cur; return g_cur.head.valid; }
+bool StereoTan(float* h, float* v) { std::lock_guard<std::mutex> l(g_poseMtx); *h = g_tanH; *v = g_tanV; return g_tanH > 0 && g_tanV > 0; }
 float RefYaw() { return g_refYaw; }
+void RefPos(float o[3]) { std::lock_guard<std::mutex> l(g_poseMtx); memcpy(o, g_refPos, sizeof g_refPos); }
+void SetGammaRamp(const D3DGAMMARAMP* r) {
+    if (!r) return;
+    if (!g_haveRamp) Log("VR: rampa de gamma do jogo capturada (vermelho 0/64/128/192/255 -> %u %u %u %u %u)", r->red[0], r->red[64], r->red[128], r->red[192], r->red[255]);
+    g_ramp = *r; g_haveRamp = true; g_rampDirty = true;
+}
+
+bool CaptureEye(IDirect3DDevice9* dev, int eye) {
+    if (!g_active || g_captureFailed || eye < 0 || eye > 1) return false;
+    IDirect3DSurface9* bb = nullptr;
+    if (FAILED(dev->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &bb))) return false;
+    D3DSURFACE_DESC sd; bb->GetDesc(&sd);
+    if (!EnsureEyeTargets(dev, sd)) { bb->Release(); if (!g_eyeTex[0] || g_eyeW != sd.Width) { Log("VR: captura por olho desligada (backbuffer %ux%u)", sd.Width, sd.Height); g_captureFailed = true; } return false; }
+    bool ok;
+    if (g_gammaOn && g_haveRamp) ok = SUCCEEDED(dev->StretchRect(bb, nullptr, g_resolveSurf, nullptr, D3DTEXF_NONE)) && GammaPass(dev, g_eyeSurf[eye]);
+    else ok = SUCCEEDED(dev->StretchRect(bb, nullptr, g_eyeSurf[eye], nullptr, D3DTEXF_NONE));
+    bb->Release();
+    static int logged = 0; if (!ok && logged++ < 5) Log("VR: CaptureEye(%d) falhou", eye);
+    return ok;
+}
 
 void FillOn12Args(D3D9ON12_ARGS* a) {
     a->Enable9On12 = TRUE; a->pD3D12Device = g_dev.Get(); a->ppD3D12Queues[0] = g_q.Get(); a->NumQueues = 1; a->NodeMask = 0;
@@ -174,6 +344,7 @@ bool Init(const char* ini) {
     g_quadDist = (float)GetPrivateProfileIntA("VR", "ScreenDistCm", 200, ini) / 100.0f;
     g_stageState = (int)GetPrivateProfileIntA("VR", "StageState", 0, ini);
     g_refresh = (int)GetPrivateProfileIntA("VR", "RefreshRate", 0, ini);
+    g_gammaOn = (int)GetPrivateProfileIntA("VR", "EyeGamma", 1, ini);
 
     uint32_t ne = 0; if (XR_FAILED(xrEnumerateInstanceExtensionProperties(nullptr, 0, &ne, nullptr))) { Log("VR: sem runtime OpenXR 32-bit; jogo segue plano"); return false; }
     std::vector<XrExtensionProperties> ex(ne, {XR_TYPE_EXTENSION_PROPERTIES}); xrEnumerateInstanceExtensionProperties(nullptr, ne, &ne, ex.data());
@@ -210,70 +381,68 @@ bool Init(const char* ini) {
     rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW; if (!Ok(xrCreateReferenceSpace(g_sess, &rs, &g_view), "space VIEW")) return false;
 
     g_run = true; g_active = true; g_thread = std::thread(XrLoop); g_thread.detach();
-    Log("VR: inicializado (tela virtual %.2f m a %.2f m, StageState=%d, RefreshRate=%d)", g_quadW, g_quadDist, g_stageState, g_refresh);
+    Log("VR: inicializado (tela virtual %.2f m a %.2f m, StageState=%d, RefreshRate=%d, EyeGamma=%d)", g_quadW, g_quadDist, g_stageState, g_refresh, g_gammaOn);
     return true;
 }
 
 void OnPresent(IDirect3DDevice9* dev, const FrameInfo& fi) {
     static IDirect3DTexture9* stage = nullptr; static IDirect3DSurface9* stageSurf = nullptr; static IDirect3DDevice9On12* on12 = nullptr;
-    static bool failed = false; static unsigned frame = 0;
+    static bool failed = false; static unsigned frame = 0, stFrames = 0;
     if (!g_active || failed || !g_sessRunning) return;
     LARGE_INTEGER t0, t1, fq; QueryPerformanceCounter(&t0); QueryPerformanceFrequency(&fq);
-
     if (!on12) { if (FAILED(dev->QueryInterface(__uuidof(IDirect3DDevice9On12), (void**)&on12))) { Log("VR: device sem D3D9On12"); failed = true; return; } }
-    IDirect3DSurface9* bb = nullptr;
-    if (FAILED(dev->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &bb))) return;
-    D3DSURFACE_DESC sd; bb->GetDesc(&sd);
-    if (!stage) {
-        HRESULT h = dev->CreateTexture(sd.Width, sd.Height, 1, D3DUSAGE_RENDERTARGET, sd.Format, D3DPOOL_DEFAULT, &stage, nullptr);
-        if (FAILED(h)) { Log("VR: CreateTexture do estagio falhou 0x%08lx (%ux%u fmt %d)", h, sd.Width, sd.Height, (int)sd.Format); failed = true; bb->Release(); return; }
-        stage->GetSurfaceLevel(0, &stageSurf);
-        Log("VR: estagio D3D9 %ux%u fmt %d (backbuffer multisample=%d)", sd.Width, sd.Height, (int)sd.Format, (int)sd.MultiSampleType);
-    }
-    HRESULT h = dev->StretchRect(bb, nullptr, stageSurf, nullptr, D3DTEXF_NONE); bb->Release();
-    if (FAILED(h)) { if (frame++ < 3) Log("VR: StretchRect 0x%08lx", h); return; }
 
-    ComPtr<ID3D12Resource> res;
-    h = on12->UnwrapUnderlyingResource(stage, g_q.Get(), IID_PPV_ARGS(&res));
-    if (FAILED(h)) { Log("VR: UnwrapUnderlyingResource 0x%08lx", h); failed = true; return; }
-    D3D12_RESOURCE_DESC rd = res->GetDesc();
-    bool good = false;
-    {
-        std::lock_guard<std::mutex> lk(g_mtx);
-        if (EnsureSwapchain(rd)) {
-            uint32_t idx; XrSwapchainImageAcquireInfo ai{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
-            XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO}; wi.timeout = 50 * 1000000LL;
-            if (XR_SUCCEEDED(xrAcquireSwapchainImage(g_sc, &ai, &idx)) && xrWaitSwapchainImage(g_sc, &wi) == XR_SUCCESS) {
-                ID3D12Resource* dst = g_imgs[idx].texture;
-                WaitFence(); g_alloc->Reset(); g_cl->Reset(g_alloc.Get(), nullptr);
-                D3D12_RESOURCE_STATES srcState = g_stageState == 1 ? D3D12_RESOURCE_STATE_RENDER_TARGET : g_stageState == 2 ? D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE : g_stageState == 3 ? D3D12_RESOURCE_STATE_COPY_SOURCE : D3D12_RESOURCE_STATE_COMMON;
-                D3D12_RESOURCE_BARRIER b[2] = {};
-                b[0].Type = b[1].Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-                b[0].Transition.pResource = dst; b[0].Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-                b[0].Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET; b[0].Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
-                b[1].Transition.pResource = res.Get(); b[1].Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-                b[1].Transition.StateBefore = srcState; b[1].Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
-                bool srcBarrier = srcState != D3D12_RESOURCE_STATE_COPY_SOURCE && srcState != D3D12_RESOURCE_STATE_COMMON;
-                g_cl->ResourceBarrier(srcBarrier ? 2 : 1, b);
-                g_cl->CopyResource(dst, res.Get());
-                std::swap(b[0].Transition.StateBefore, b[0].Transition.StateAfter);
-                std::swap(b[1].Transition.StateBefore, b[1].Transition.StateAfter);
-                g_cl->ResourceBarrier(srcBarrier ? 2 : 1, b);
-                g_cl->Close();
-                ID3D12CommandList* cls[] = {g_cl.Get()}; g_q->ExecuteCommandLists(1, cls);
-                g_q->Signal(g_fence.Get(), ++g_fv);
-                XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO}; xrReleaseSwapchainImage(g_sc, &ri);
-                g_imageReady = true; good = true; g_imgGameplay = fi.gameplay; g_imgPose = fi.pose; g_imgFov = fi.fovV;
+    bool good = false; HRESULT h;
+    if (fi.stereo && g_eyeTex[0] && g_eyeTex[1]) {
+        // estereo: as duas texturas dos olhos (ja com gamma) vao lado a lado no swapchain estereo
+        ComPtr<ID3D12Resource> res[2];
+        for (int e = 0; e < 2; ++e) {
+            h = on12->UnwrapUnderlyingResource(g_eyeTex[e], g_q.Get(), IID_PPV_ARGS(&res[e]));
+            if (FAILED(h)) { Log("VR: UnwrapUnderlyingResource (olho %d) 0x%08lx", e, h); if (e) { ID3D12Fence* f0[1] = {g_fence.Get()}; UINT64 v0[1] = {g_fv}; on12->ReturnUnderlyingResource(g_eyeTex[0], 1, v0, f0); } failed = true; return; }
+        }
+        D3D12_RESOURCE_DESC rd = res[0]->GetDesc();
+        {
+            std::lock_guard<std::mutex> lk(g_mtx);
+            ID3D12Resource* src[2] = {res[0].Get(), res[1].Get()}; UINT x[2] = {0, (UINT)rd.Width};
+            if (EnsureSwapchain(g_st, rd, (uint32_t)rd.Width * 2, rd.Height, "estereo") && CopyToSwapchain(g_st, src, x, 2, false)) {
+                g_stereoReady = true; good = true; g_imgStereo = true; g_imgGameplay = fi.gameplay; g_imgPose = fi.pose; g_imgFov = fi.fovV;
+                memcpy(g_imgEyes, fi.eyes, sizeof g_imgEyes); g_imgTanH = fi.tanH; g_imgTanV = fi.tanV;
             }
         }
+        ID3D12Fence* fences[1] = {g_fence.Get()}; UINT64 vals[1] = {g_fv};
+        for (int e = 0; e < 2; ++e) { h = on12->ReturnUnderlyingResource(g_eyeTex[e], 1, vals, fences); if (FAILED(h)) { Log("VR: ReturnUnderlyingResource (olho %d) 0x%08lx", e, h); failed = true; return; } }
+        if (stFrames++ < 3) Log("VR: frame estereo %u copiado=%d (olho %llux%u, tan H=%.3f V=%.3f)", stFrames, (int)good, (unsigned long long)rd.Width, rd.Height, fi.tanH, fi.tanV);
+    } else {
+        IDirect3DSurface9* bb = nullptr;
+        if (FAILED(dev->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &bb))) return;
+        D3DSURFACE_DESC sd; bb->GetDesc(&sd);
+        if (!stage) {
+            h = dev->CreateTexture(sd.Width, sd.Height, 1, D3DUSAGE_RENDERTARGET, sd.Format, D3DPOOL_DEFAULT, &stage, nullptr);
+            if (FAILED(h)) { Log("VR: CreateTexture do estagio falhou 0x%08lx (%ux%u fmt %d)", h, sd.Width, sd.Height, (int)sd.Format); failed = true; bb->Release(); return; }
+            stage->GetSurfaceLevel(0, &stageSurf);
+            Log("VR: estagio D3D9 %ux%u fmt %d (backbuffer multisample=%d)", sd.Width, sd.Height, (int)sd.Format, (int)sd.MultiSampleType);
+        }
+        h = dev->StretchRect(bb, nullptr, stageSurf, nullptr, D3DTEXF_NONE); bb->Release();
+        if (FAILED(h)) { if (frame++ < 3) Log("VR: StretchRect 0x%08lx", h); return; }
+        ComPtr<ID3D12Resource> res;
+        h = on12->UnwrapUnderlyingResource(stage, g_q.Get(), IID_PPV_ARGS(&res));
+        if (FAILED(h)) { Log("VR: UnwrapUnderlyingResource 0x%08lx", h); failed = true; return; }
+        D3D12_RESOURCE_DESC rd = res->GetDesc();
+        {
+            std::lock_guard<std::mutex> lk(g_mtx);
+            ID3D12Resource* src[1] = {res.Get()}; UINT x[1] = {0};
+            if (EnsureSwapchain(g_mono, rd, (uint32_t)rd.Width, rd.Height, "mono") && CopyToSwapchain(g_mono, src, x, 1, true)) {
+                g_imageReady = true; good = true; g_imgStereo = false; g_imgGameplay = fi.gameplay; g_imgPose = fi.pose; g_imgFov = fi.fovV;
+            }
+        }
+        ID3D12Fence* fences[1] = {g_fence.Get()}; UINT64 vals[1] = {g_fv};
+        h = on12->ReturnUnderlyingResource(stage, 1, vals, fences);
+        if (FAILED(h)) { Log("VR: ReturnUnderlyingResource 0x%08lx", h); failed = true; return; }
+        if (frame < 3 || (!good && frame < 20)) Log("VR: frame %u copiado=%d", frame, (int)good);
     }
-    ID3D12Fence* fences[1] = {g_fence.Get()}; UINT64 vals[1] = {g_fv};
-    h = on12->ReturnUnderlyingResource(stage, 1, vals, fences);
-    if (FAILED(h)) { Log("VR: ReturnUnderlyingResource 0x%08lx", h); failed = true; return; }
-    if (frame < 3 || (!good && frame < 20)) Log("VR: frame %u copiado=%d", frame, (int)good);
     ++frame;
     QueryPerformanceCounter(&t1); g_msSum += (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / fq.QuadPart; ++g_msN;
     DWORD now = GetTickCount();
-    if (now - g_lastStat > 5000) { if (g_lastStat) Log("VR: custo medio da ponte %.2f ms/frame (%u frames)", g_msSum / g_msN, g_msN); g_msSum = 0; g_msN = 0; g_lastStat = now; }
+    if (now - g_lastStat > 5000) { if (g_lastStat) Log("VR: custo medio da ponte %.2f ms/frame (%u frames, %u estereo no total)", g_msSum / g_msN, g_msN, stFrames); g_msSum = 0; g_msN = 0; g_lastStat = now; }
 }
 }  // namespace vr

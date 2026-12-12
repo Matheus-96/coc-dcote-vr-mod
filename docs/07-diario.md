@@ -191,3 +191,30 @@ A versão anterior do `BodyYaw` nunca rodou (o último `cocvr.log` é de 16:52, 
 ## 2026-12-11 — Fase 3: BodyYaw testado com headset, OK
 **Teste (usuário)**: "tudo funcionando perfeito". **Log** (22:05, sessão curta, ~40 s): `Calibracao do corpo` medido=0.0 na primeira tentativa; câmera e corpo coerentes com a cabeça entre −31° e +89°; 60 fps; ponte 0,95–2,2 ms/frame; nenhum erro de hook. `BodySign=1` é o sentido certo.
 **Não confirmado item a item**: salto ao passar por porta/evento de script e salvar/carregar com a cabeça virada; observar em sessões mais longas.
+
+## 2026-12-11 — Fase 4 iniciada (autorizada pelo usuário): análise e desenho prontos, NENHUM código escrito
+Tudo abaixo vem de leitura do disassembly (`dumpbin /disasm`), sem execução.
+
+**Correção do mapa de render (`08-discovery.md` §5)**: não existe um "objeto do mundo" em `0x5d4cb7`. A lista da cena tem três objetos separados: `BeginScene` (vtable `0x6a5c10`, render `0x5d4da0`), `EndScene` (`0x6a5c04`, `0x5d4d10`) e `Present` (`0x6a5bf8`, `0x5d4ca0` → `0x457040`). O mundo e os efeitos são outros objetos da mesma lista (mundo: `0x5d48a0` → `0x5dcda0` → `0x477fa0`).
+
+**Fatos para o estéreo**
+- `0x45b1e0(this=cena, dev)`: câmera em `cena+0x10`; relê view/proj pelos getters `0x434f70`/`0x434fa0` a cada chamada. O mundo também usa esses getters e copia os planos de `cam+0xb0` (`0x59c8a0`) durante o render: culling por passada.
+- `cam+0x50..0x8c` = planos em espaço de view (de `SetProjection`); `cam+0xb0..` = em espaço de mundo (`0x434c30`). `cam+0x11c` = setor atual, recalculado no render a partir de `cam+4`.
+- `0x49b070` (texturas dinâmicas): thiscall, 2 argumentos (`ret 8`).
+- `0x457040` (Present): thiscall, 4 argumentos (`ret 10h`); device D3D9 em `dev+0x68`. Depois do Present zera caches de estado.
+- Água `0x5d8600`: a flag `0x8b2d78` alterna a cada chamada (1 = texturas de reflexo, 0 = desenha a superfície). [hipótese] duas chamadas por cena, o que se preserva com duas passadas. O reflexo chama `SetProjection` numa câmera espelhada (`0x5d7f0e`) dentro do render.
+- Pós-efeitos (`0x45c040`) partem de cópia do backbuffer, por passada.
+- Gamma: as 4 chamadas do jogo a `SetGammaRamp` passam antes por `0x4be240(ramp)` (cdecl, 1 argumento, D3DGAMMARAMP; arredonda os valores no próprio buffer). O patch HD aplica a rampa no Present dele: `lut[c]`, por canal.
+
+**Desenho escolhido**
+1. Hook em `0x45b1e0`: se a câmera da cena é a do jogador e há pose válida, chamar o original 2x, direito e depois esquerdo (o monitor fica com o esquerdo). Por olho, gravar `cam+4`, fwd/up, view, projeção e planos; restaurar tudo no fim.
+2. Hook em `0x457040`: na 1ª passada só copia o backbuffer (`StretchRect`) para a textura do olho e devolve 0; na 2ª copia e chama o original. Sem cópia dos dois olhos, usar o caminho mono atual.
+3. Hook em `0x49b070`: pular na 2ª passada.
+4. `H_SetProj` dentro de uma passada: impor a projeção do olho (reflexo da água).
+5. Projeção **simétrica** igual nos dois olhos (maior tangente de cada eixo; OpenXR aceita qualquer fov na camada), para HUD/legendas ficarem no infinito em vez de divergirem. Desvia do "assimétrica" do roadmap. O FOV da câmera na fase de update deve cobrir os dois olhos.
+6. `vr.cpp`: `xrLocateViews` (poses + fov), um swapchain por olho, camada de projeção com as poses usadas no desenho, 6DoF relativo à posição do recentrar (F8), escala 100 unidades/m no ini.
+7. As texturas dos olhos são copiadas **antes** do gamma do patch HD: capturar a rampa com hook em `0x4be240` e aplicar num passe D3D12 próprio. Não chamar o Present do patch HD por olho: o limitador de 60 fps daria 30.
+
+**Prólogos (16 bytes)**: `0x457040` 53 56 57 8b f1 8b 1e 68 2c 01 00 00 53 ff 15 e0 | `0x45b1e0` 51 53 8b d9 8d 43 04 50 8d 4c 24 08 e8 5f 8d 0f | `0x49b070` 83 ec 24 53 55 56 8b 74 24 34 57 8b f9 33 ed 8d | `0x4be240` 8b 44 24 04 05 00 04 00 00 b9 00 01 00 00 8b ff
+
+**A observar no teste**: partículas/água em velocidade dobrada, queries de oclusão (`CreateQuery` em `0x4567e4`/`0x456f9e`, uso não analisado), custo de CPU, nitidez (backbuffer 1920x1080 por olho; `Resolution` em `CoCHD.ini`).

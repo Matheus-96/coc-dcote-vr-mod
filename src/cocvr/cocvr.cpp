@@ -71,6 +71,15 @@ static void* g_pNode = nullptr; static float g_nodeOrig[16], g_nodePatched[16]; 
 static vr::HeadPose g_usedPose{{0, 0, 0, 1}, {0, 0, 0}, false};   // pose usada no ultimo UpdateView
 typedef void(__fastcall* Frustum_t)(void* self, void* edx);        // 0x434c30: recalcula os 4 planos do frustum a partir da matriz de view (+0x114)
 
+// Fase 4: estereo (cena desenhada duas vezes por frame, uma por olho)
+static int g_stereoOn = 1;             // [VR] Stereo
+static float g_worldScale = 100.0f;    // [VR] WorldScale: unidades do jogo por metro (translacao da cabeca/olhos)
+static bool g_stereoHooks = false;     // hooks de cena/Present/texturas instalados
+static bool g_projStereo = false; static float g_projTanH = 1, g_projTanV = 1;   // projecao simetrica aplicada neste frame (H_SetProj)
+// Referencial do corpo do ultimo ApplyHead: base (direita/frente/cima do jogo), posicao do no, yaw e posicao de referencia do OpenXR, olhos.
+struct BodyFrame { void* cam; float right[3], fwd[3], up[3], pos[3], refYaw, refPos[3]; vr::Stereo st; float tanH, tanV; bool valid; };
+static BodyFrame g_frame{};
+static int g_pass = 0, g_passEye = 0; static bool g_eyeOk[2]; static vr::EyeView g_passEyes[2]; static float g_passTanH = 1, g_passTanV = 1;
 static bool g_uvThisFrame = false, g_tracing = false; static unsigned g_gameFrames = 0, g_traceDone = 0, g_draws = 0;
 static char g_trace[3000]; static int g_traceLen = 0;
 static void Tr(const char* fmt, ...) {
@@ -84,7 +93,16 @@ static void __fastcall H_SetProj(void* self, void* edx, float fov, float aspect)
     LeaveCriticalSection(&g_lock);
     Tr("SP(%p,%.0f) ", self, fov);
     if (g_fovOverride > 0) fov = (float)g_fovOverride;
-    else if (g_headTrack && vr::Active()) { void* node = nullptr; ReadFloats(self, 0x120, (float*)&node, 1); if (node) fov = g_vrFov; }   // so a camera do jogador (tem no de cena)
+    else if (g_headTrack && vr::Active()) {
+        void* node = nullptr; ReadFloats(self, 0x120, (float*)&node, 1);
+        if (node) {                                                     // so a camera do jogador (tem no de cena)
+            float th, tv;
+            if (g_stereoOn && g_stereoHooks && vr::StereoTan(&th, &tv)) {
+                // estereo: projecao simetrica identica nos dois olhos, cobrindo o FOV dos dois (o compositor recorta)
+                fov = 2.0f * std::atan(tv) * 57.29578f; aspect = th / tv; g_projTanH = th; g_projTanV = tv; g_projStereo = true;
+            } else fov = g_vrFov;
+        }
+    }
     g_lastFov = fov;
     o_SetProj(self, edx, fov, aspect);
 }
@@ -179,14 +197,31 @@ static void PatchNode(void* node, const float* f0, const float* u0, const float*
     if (WriteFloats(node, 0x30, o, 16)) { g_pNode = node; g_nodePatchedValid = true; }
 }
 
+// LookAtRH(eye, eye + f, u) do D3DX (o mesmo que o jogo usa): z = -f; x = u x z; y = z x x
+static bool LookAtRH(const float* pos, const float* f, const float* u, float m[16]) {
+    float zx[3] = {-f[0], -f[1], -f[2]}, xa[3], ya[3];
+    Cross(u, zx, xa); if (!Norm(xa)) return false;
+    Cross(zx, xa, ya);
+    const float r[16] = {xa[0], ya[0], zx[0], 0, xa[1], ya[1], zx[1], 0, xa[2], ya[2], zx[2], 0,
+                   -(xa[0] * pos[0] + xa[1] * pos[1] + xa[2] * pos[2]), -(ya[0] * pos[0] + ya[1] * pos[1] + ya[2] * pos[2]), -(zx[0] * pos[0] + zx[1] * pos[1] + zx[2] * pos[2]), 1};
+    memcpy(m, r, sizeof r); return true;
+}
+// Vetor do OpenXR (LOCAL) -> jogo: gira por -refYaw em Y e mapeia (x, y, z) -> direita*x + frente*(-z) + cima*y do corpo.
+static void XrToGame(const BodyFrame& b, const float* v, float* o) {
+    float ca = std::cos(-b.refYaw), sa = std::sin(-b.refYaw), x = v[0] * ca + v[2] * sa, z = -v[0] * sa + v[2] * ca, y = v[1];
+    for (int i = 0; i < 3; ++i) o[i] = b.right[i] * x + b.fwd[i] * (-z) + b.up[i] * y;
+}
+
 // Depois do UpdateView original: troca a orientacao da camera pela da cabeca (corpo = yaw do jogo; cabeca = pose do headset
 // relativa ao yaw de referencia do recentrar), refaz a matriz de view (LookAtRH, igual ao jogo) e os planos do frustum.
 // Mundo do jogo: Z para cima, mao direita. OpenXR (x,y,z) -> corpo (x, -z, y): direita=X, frente=Y, cima=Z.
 static void ApplyHead(void* cam, unsigned totalUpdates) {
-    g_usedPose.valid = false;
+    g_usedPose.valid = false; g_frame.valid = false;
+    const bool projStereo = g_projStereo; g_projStereo = false;
     if (totalUpdates < 5) return;                                   // ignora cameras que quase nao atualizam (menu 3D)
     void* node = nullptr; if (!ReadFloats(cam, 0x120, (float*)&node, 1) || !node) return;
-    vr::HeadPose h; if (!vr::GetHead(&h) || !h.valid) return;
+    vr::Stereo st; if (!vr::GetStereo(&st)) return;
+    const vr::HeadPose& h = st.head;
     float pos[3], f0[3], v;
     float u0[3]; if (!ReadFloats(cam, 0x04, pos, 3) || !ReadFloats(cam, 0x10, f0, 3) || !ReadFloats(cam, 0x28, u0, 3)) return;
     // base do corpo
@@ -214,7 +249,8 @@ static void ApplyHead(void* cam, unsigned totalUpdates) {
     // cabeca (OpenXR) -> relativa ao yaw de referencia (rotacao em Y por -ref)
     const float fz[3] = {0, 0, -1}, uy[3] = {0, 1, 0}; float hf[3], hu[3];
     QRot(h.q, fz, hf); QRot(h.q, uy, hu);
-    float a = -vr::RefYaw(), ca = std::cos(a), sa = std::sin(a);
+    const float refYaw = vr::RefYaw();
+    float a = -refYaw, ca = std::cos(a), sa = std::sin(a);
     float* hv[2] = {hf, hu};
     for (float* p : hv) { float x = p[0] * ca + p[2] * sa, z = -p[0] * sa + p[2] * ca; p[0] = x; p[2] = z; }
     float nf[3], nu[3];
@@ -223,18 +259,19 @@ static void ApplyHead(void* cam, unsigned totalUpdates) {
         nu[i] = right[i] * hu[0] + fwd[i] * (-hu[2]) + up[i] * hu[1];
     }
     if (!Norm(nf) || !Norm(nu)) return;
-    // LookAtRH(eye, eye + nf, nu): z = -nf; x = up x z; y = z x x
-    float zx[3] = {-nf[0], -nf[1], -nf[2]}, xa[3], ya[3];
-    Cross(nu, zx, xa); if (!Norm(xa)) return;
-    Cross(zx, xa, ya);
-    float m[16] = {xa[0], ya[0], zx[0], 0, xa[1], ya[1], zx[1], 0, xa[2], ya[2], zx[2], 0,
-                   -(xa[0] * pos[0] + xa[1] * pos[1] + xa[2] * pos[2]), -(ya[0] * pos[0] + ya[1] * pos[1] + ya[2] * pos[2]), -(zx[0] * pos[0] + zx[1] * pos[1] + zx[2] * pos[2]), 1};
+    float m[16]; if (!LookAtRH(pos, nf, nu, m)) return;
     void* pView = nullptr; if (!ReadFloats(cam, 0x114, (float*)&pView, 1) || !pView) return;
     if (!WriteFloats(pView, 0, m, 16)) return;
     if (g_headAim) { WriteFloats(cam, 0x10, nf, 3); WriteFloats(cam, 0x28, nu, 3); }
     ((Frustum_t)0x434c30)(cam, nullptr);
     if (g_headNode) PatchNode(node, f0, u0, nf, nu);
     g_usedPose = h;
+    // estereo: guarda o referencial deste frame para desenhar cada olho em H_Scene
+    if (g_stereoOn && g_stereoHooks && projStereo && st.eyesValid) {
+        BodyFrame& b = g_frame; b.cam = cam; b.st = st; b.refYaw = refYaw; vr::RefPos(b.refPos); b.tanH = g_projTanH; b.tanV = g_projTanV;
+        memcpy(b.right, right, sizeof right); memcpy(b.fwd, fwd, sizeof fwd); memcpy(b.up, up, sizeof up); memcpy(b.pos, pos, sizeof pos);
+        b.valid = true;
+    }
     static unsigned n = 0;
     if ((n++ % 300) == 0) {
         float yaw = std::atan2(-hf[0], -hf[2]) * 57.2958f, pitch = std::asin(hf[1]) * 57.2958f;
@@ -253,6 +290,89 @@ static void __fastcall H_UpdView(void* self, void* edx) {
     g_sawUpdateView = true; g_uvThisFrame = true; Tr("UV(%p) ", self);
     LeaveCriticalSection(&g_lock);
     if (g_headTrack && vr::Active()) ApplyHead(self, tot);
+}
+
+// ---------------------------------------------------------------- estereo (fase 4)
+// HfeScene::Render 0x45b1e0 (thiscall, 1 arg: device da engine). Camera em this+0x10; view/proj relidas pelos getters a cada chamada.
+typedef void(__fastcall* Scene_Render_t)(void* scene, void* edx, void* dev); static Scene_Render_t o_SceneRender;
+// Wrapper de Present da engine 0x457040 (thiscall, 4 args); device D3D9 em this+0x68. Chamado por um objeto da lista da cena.
+typedef HRESULT(__fastcall* DevPresent_t)(void* self, void* edx, void* a, void* b, void* c, void* d); static DevPresent_t o_DevPresent;
+// Texturas dinamicas de personagens 0x49b070 (thiscall, 2 args): basta uma vez por frame.
+typedef int(__fastcall* DynTex_t)(void* self, void* edx, void* dev, void* a); static DynTex_t o_DynTex;
+// Converte a rampa de gamma (bytes -> 16 bits) logo antes de toda chamada do jogo a SetGammaRamp (0x4be240, cdecl).
+typedef void(__cdecl* Ramp_t)(void* ramp); static Ramp_t o_Ramp;
+static volatile BYTE* const kWaterToggle = (volatile BYTE*)0x8b2d78;   // agua (0x5d8600) alterna reflexo/superficie a cada chamada
+
+static void __cdecl H_Ramp(void* ramp) { o_Ramp(ramp); vr::SetGammaRamp((const D3DGAMMARAMP*)ramp); }
+static int __fastcall H_DynTex(void* self, void* edx, void* dev, void* a) { if (g_pass == 2) return 0; return o_DynTex(self, edx, dev, a); }
+
+static HRESULT __fastcall H_DevPresent(void* self, void* edx, void* a, void* b, void* c, void* d) {
+    if (g_pass) {
+        IDirect3DDevice9* dev = nullptr; ReadFloats(self, 0x68, (float*)&dev, 1);
+        g_eyeOk[g_passEye] = dev && vr::CaptureEye(dev, g_passEye);
+        if (g_pass == 1) {                    // 1o olho: so captura; o Present (e o gamma/limitador do patch HD) fica para o 2o
+            if (dev) {                        // o 2o olho comeca de cor/profundidade limpas mesmo se a lista da cena nao limpar
+                IDirect3DSurface9 *rt = nullptr, *ds = nullptr; DWORD f = D3DCLEAR_TARGET; D3DVIEWPORT9 vp0, vp;
+                if (SUCCEEDED(dev->GetDepthStencilSurface(&ds)) && ds) {
+                    D3DSURFACE_DESC dd; ds->GetDesc(&dd); f |= D3DCLEAR_ZBUFFER;
+                    if (dd.Format == D3DFMT_D24S8 || dd.Format == D3DFMT_D24X4S4 || dd.Format == D3DFMT_D15S1 || dd.Format == D3DFMT_D24FS8) f |= D3DCLEAR_STENCIL;
+                    ds->Release();
+                }
+                if (SUCCEEDED(dev->GetRenderTarget(0, &rt)) && rt) {
+                    D3DSURFACE_DESC rd; rt->GetDesc(&rd); rt->Release();
+                    dev->GetViewport(&vp0); vp = {0, 0, rd.Width, rd.Height, 0, 1}; dev->SetViewport(&vp);
+                    dev->Clear(0, nullptr, f, 0xff000000, 1.0f, 0);
+                    dev->SetViewport(&vp0);
+                }
+            }
+            return 0;
+        }
+    }
+    return o_DevPresent(self, edx, a, b, c, d);
+}
+
+// Estado da camera que cada olho muda; salvo antes das passadas e devolvido depois (o jogo continua vendo a cabeca)
+struct CamSave { float pos[3], fwd[3], up[3], view[16], planes[16]; };
+static bool SaveCam(void* cam, void* pView, CamSave& s) {
+    return ReadFloats(cam, 0x04, s.pos, 3) && ReadFloats(cam, 0x10, s.fwd, 3) && ReadFloats(cam, 0x28, s.up, 3) && ReadFloats(pView, 0, s.view, 16) && ReadFloats(cam, 0xb0, s.planes, 16);
+}
+static void LoadCam(void* cam, void* pView, const CamSave& s) {
+    WriteFloats(cam, 0x04, s.pos, 3); WriteFloats(cam, 0x10, s.fwd, 3); WriteFloats(cam, 0x28, s.up, 3); WriteFloats(pView, 0, s.view, 16); WriteFloats(cam, 0xb0, s.planes, 16);
+}
+// Camera no olho e: posicao = no do jogo + deslocamento do olho desde o recentrar (escala WorldScale); orientacao = do olho.
+static bool SetEye(void* cam, void* pView, int e) {
+    const BodyFrame& b = g_frame; const vr::EyeView& ev = b.st.eye[e];
+    float rel[3] = {ev.p[0] - b.refPos[0], ev.p[1] - b.refPos[1], ev.p[2] - b.refPos[2]}, d[3], pos[3];
+    XrToGame(b, rel, d);
+    for (int i = 0; i < 3; ++i) pos[i] = b.pos[i] + d[i] * g_worldScale;
+    const float fz[3] = {0, 0, -1}, uy[3] = {0, 1, 0}; float hf[3], hu[3], nf[3], nu[3], m[16];
+    QRot(ev.q, fz, hf); QRot(ev.q, uy, hu); XrToGame(b, hf, nf); XrToGame(b, hu, nu);
+    if (!Norm(nf) || !Norm(nu) || !LookAtRH(pos, nf, nu, m)) return false;
+    WriteFloats(pView, 0, m, 16); WriteFloats(cam, 0x04, pos, 3); WriteFloats(cam, 0x10, nf, 3); WriteFloats(cam, 0x28, nu, 3);
+    ((Frustum_t)0x434c30)(cam, nullptr);    // planos do frustum em espaco de mundo (culling por olho)
+    static int logged = 0;
+    if (logged < 4) { ++logged; Log("Olho %d: pos(%.1f %.1f %.1f) base(%.1f %.1f %.1f) desloc(%.1f %.1f %.1f) fwd(%.3f %.3f %.3f)", e, pos[0], pos[1], pos[2], b.pos[0], b.pos[1], b.pos[2], d[0] * g_worldScale, d[1] * g_worldScale, d[2] * g_worldScale, nf[0], nf[1], nf[2]); }
+    return true;
+}
+
+static void __fastcall H_SceneRender(void* scene, void* edx, void* dev) {
+    void* cam = nullptr; ReadFloats(scene, 0x10, (float*)&cam, 1);
+    if (g_pass || !g_frame.valid || !cam || cam != g_frame.cam) { o_SceneRender(scene, edx, dev); return; }
+    g_frame.valid = false;                   // uma passada estereo por frame
+    void* pView = nullptr; CamSave save;
+    if (!ReadFloats(cam, 0x114, (float*)&pView, 1) || !pView || !SaveCam(cam, pView, save)) { o_SceneRender(scene, edx, dev); return; }
+    memcpy(g_passEyes, g_frame.st.eye, sizeof g_passEyes); g_passTanH = g_frame.tanH; g_passTanV = g_frame.tanV;
+    g_eyeOk[0] = g_eyeOk[1] = false;
+    const BYTE water = *kWaterToggle;
+    for (int k = 0; k < 2; ++k) {
+        int e = k == 0 ? 1 : 0;              // direito primeiro: o monitor fica com o esquerdo
+        if (k == 1) *kWaterToggle = water;   // os dois olhos veem a agua no mesmo estado (reflexo/superficie)
+        if (!SetEye(cam, pView, e)) { LoadCam(cam, pView, save); ((Frustum_t)0x434c30)(cam, nullptr); }
+        g_pass = k + 1; g_passEye = e;
+        o_SceneRender(scene, edx, dev);
+    }
+    g_pass = 0;
+    LoadCam(cam, pView, save);
 }
 
 // ---------------------------------------------------------------- D3D9
@@ -313,7 +433,12 @@ static HRESULT STDMETHODCALLTYPE H_Present(IDirect3DDevice9* dev, const RECT* a,
     g_traceLen = 0; g_trace[0] = 0; g_bsInFrame = 0;
     if (g_gameFrames >= 600 && g_traceDone < 3) g_tracing = true;
     ++g_frames; ++g_totalFrames;
-    if (vr::Active()) { vr::FrameInfo fi{gameplay, g_usedPose, g_lastFov}; vr::OnPresent(dev, fi); }
+    if (vr::Active()) {
+        vr::FrameInfo fi{}; fi.gameplay = gameplay; fi.pose = g_usedPose; fi.fovV = g_lastFov;
+        fi.stereo = g_pass == 2 && g_eyeOk[0] && g_eyeOk[1];   // Present real dentro da 2a passada, com os dois olhos capturados
+        if (fi.stereo) { memcpy(fi.eyes, g_passEyes, sizeof fi.eyes); fi.tanH = g_passTanH; fi.tanV = g_passTanV; }
+        vr::OnPresent(dev, fi);
+    }
     g_usedPose.valid = false;
     if (g_exProbe && !g_sharedTested && g_totalFrames >= 120) { g_sharedTested = true; SharedTextureTest(dev); }
     DWORD now = GetTickCount();
@@ -461,6 +586,10 @@ struct Site { DWORD va; const BYTE* expect; int len; void* hook; void** orig; co
 static const BYTE kSetProj[] = {0xf3,0x0f,0x10,0x44,0x24,0x04,0xf3,0x0f,0x10,0x4c,0x24,0x08,0x83,0xec,0x0c,0x56};
 static const BYTE kRotUpd[] = {0x57,0x8b,0xf9,0x83,0x7f,0x30,0x00,0x75,0x17,0x68,0xa8,0x04,0x00,0x00,0x68,0xa4};
 static const BYTE kRotRemove[] = {0x56,0x57,0x8b,0x7c,0x24,0x0c,0x83,0xff,0x08,0x8b,0xf1,0x72,0x17,0x68,0x38,0x07};
+static const BYTE kScene[] = {0x51,0x53,0x8b,0xd9,0x8d,0x43,0x04,0x50,0x8d,0x4c,0x24,0x08,0xe8,0x5f,0x8d,0x0f};
+static const BYTE kDevPresent[] = {0x53,0x56,0x57,0x8b,0xf1,0x8b,0x1e,0x68,0x2c,0x01,0x00,0x00,0x53,0xff,0x15,0xe0};
+static const BYTE kDynTex[] = {0x83,0xec,0x24,0x53,0x55,0x56,0x8b,0x74,0x24,0x34,0x57,0x8b,0xf9,0x33,0xed,0x8d};
+static const BYTE kRamp[] = {0x8b,0x44,0x24,0x04,0x05,0x00,0x04,0x00,0x00,0xb9,0x00,0x01,0x00,0x00,0x8b,0xff};
 static const BYTE kUpdView[] = {0x83,0xec,0x7c,0x53,0x56,0x8b,0xf1,0x8b,0x8e,0x20,0x01,0x00,0x00,0x85,0xc9,0x57};
 
 static void Init(HMODULE self) {
@@ -479,8 +608,10 @@ static void Init(HMODULE self) {
     g_headNode = (int)GetPrivateProfileIntA("VR", "HeadNode", 1, ini.c_str());
     g_bodyYaw = (int)GetPrivateProfileIntA("VR", "BodyYaw", 1, ini.c_str());
     g_bodySign = (int)GetPrivateProfileIntA("VR", "BodySign", 1, ini.c_str());
-    Log("cocvr fase 1 | FovOverride=%d ExProbe=%d", g_fovOverride, g_exProbe);
-    Log("VR=%d HeadTrack=%d FovV=%.0f BasePitch=%d HeadAim=%d HeadNode=%d BodyYaw=%d BodySign=%d", g_vr, g_headTrack, g_vrFov, g_basePitch, g_headAim, g_headNode, g_bodyYaw, g_bodySign);
+    g_stereoOn = (int)GetPrivateProfileIntA("VR", "Stereo", 1, ini.c_str());
+    g_worldScale = (float)GetPrivateProfileIntA("VR", "WorldScale", 100, ini.c_str());
+    Log("cocvr fase 4 | FovOverride=%d ExProbe=%d", g_fovOverride, g_exProbe);
+    Log("VR=%d HeadTrack=%d FovV=%.0f BasePitch=%d HeadAim=%d HeadNode=%d BodyYaw=%d BodySign=%d Stereo=%d WorldScale=%.0f", g_vr, g_headTrack, g_vrFov, g_basePitch, g_headAim, g_headNode, g_bodyYaw, g_bodySign, g_stereoOn, g_worldScale);
 
     // so mexe no codigo se for o exe esperado (prologos conferidos)
     Site sites[] = {
@@ -497,6 +628,25 @@ static void Init(HMODULE self) {
         MH_STATUS r = MH_CreateHook((void*)s.va, s.hook, s.orig);
         if (r == MH_OK) r = MH_EnableHook((void*)s.va);
         Log("Hook %s @0x%x -> %s", s.name, s.va, MH_StatusToString(r));
+    }
+    // estereo (opcional, cada um conferido): sem os tres primeiros o jogo segue mono
+    if (codeOk && g_vr && g_stereoOn) {
+        Site st[] = {
+            {0x45b1e0, kScene, sizeof kScene, (void*)H_SceneRender, (void**)&o_SceneRender, "HfeScene::Render"},
+            {0x457040, kDevPresent, sizeof kDevPresent, (void*)H_DevPresent, (void**)&o_DevPresent, "Dev_Present"},
+            {0x49b070, kDynTex, sizeof kDynTex, (void*)H_DynTex, (void**)&o_DynTex, "Characters_UpdateDynTextures"},
+            {0x4be240, kRamp, sizeof kRamp, (void*)H_Ramp, (void**)&o_Ramp, "GammaRamp"},
+        };
+        int okN = 0;
+        for (int i = 0; i < 4; ++i) {
+            Site& s = st[i];
+            MH_STATUS r = memcmp((void*)s.va, s.expect, s.len) ? MH_ERROR_UNSUPPORTED_FUNCTION : MH_CreateHook((void*)s.va, s.hook, s.orig);
+            if (r == MH_OK) r = MH_EnableHook((void*)s.va);
+            Log("Hook %s @0x%x -> %s", s.name, s.va, r == MH_ERROR_UNSUPPORTED_FUNCTION ? "prologo NAO confere" : MH_StatusToString(r));
+            if (r == MH_OK && i < 3) ++okN;
+        }
+        g_stereoHooks = okN == 3;
+        if (!g_stereoHooks) { Log("Estereo desligado: hooks de render incompletos"); for (int i = 0; i < 3; ++i) MH_DisableHook((void*)st[i].va); }
     }
     void* orig = nullptr;
     bool ok = PatchIat("d3d9.dll", "Direct3DCreate9", (void*)H_Create9, &orig);
