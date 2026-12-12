@@ -342,3 +342,15 @@ Autorizada pelo usuário. **RE** (detalhes em `01`, seção "Cutscenes"): cutsce
 **Usuário**: "deu certo". **Log** (sessão de ~3 min): `painel CURVO`; menu com cursor liga o painel (`menu=1`) e desliga ao fechar; duas cutscenes ligaram o painel (`cutscene=1`), com a projeção da câmera refeita para a do jogo (55°, 1,778) e o painel movido sem recentrar (`so o painel`); o contador voltou a 0 no fim de cada uma. Sem falhas OpenXR.
 **Não verificado separadamente**: diário, vídeos de abertura, contador depois de carregar um save, animações de câmera por script (stub no PC).
 **Próximo candidato** (aguarda autorização): apontar o cursor dos menus com o controle (raio da pose `aim` contra o painel). Precisa achar as globais da posição do cursor do jogo (o cursor anda por deltas do DirectInput).
+
+## 2026-12-12 — Fase 7a: primeira execução da sonda (log)
+F11 deu as 8 armas do jogador (`CoCWeapons`: 0 noname, 1 coltrevolver, 2 shotgundouble, 3 crowbar, 4 knife, 5 coltsemi, 6 tommygun, 7 springfieldrifle, 8 lightninggun; 9–23 são de NPCs/objetos: axe, nightstick, claws, torch, binoculars…); troca entre elas sem crash. **`ArmsMain+0xa0` é o ID da arma** (índice em `CoCWeapons`), não ponteiro.
+**Árvore dos braços** (raiz `ArmsMain+0x10` = nó idx 73, ID 1 = raiz do animador; registro de nós `0x7ae810`):
+- Braço da arma: ID 24 (#113, clavícula) → **ID 25 ombro** (#115) → **ID 26 cotovelo** (#117, braço 56,2 u) → **ID 27 mão** (#119, antebraço 39,7 u). As armas são subárvores **filhas da mão ID 27** (ID 50 com marcadores 83/84, ID 353…; a arma em uso: ID 51 → ID 87 = `BarrelStart`). Cadeia do cano: 87 ← 51 ← 27 ← 26 ← 25 ← 24 ← 4 ← 3 ← 2 ← 1 (raiz) → **a arma é filha da mão: mover a mão move a arma e o tiro.**
+- Outro braço: ID 313 → 314 → **315** (54,2 u) → **316 mão** (55,0 u), com **ossos de dedo** (4 dedos × 3 juntas: 317–319, 321–323, 325–327, 329–331). Com arma de uma mão fica ~1,7 m para o lado (fora da vista) [hipótese: é assim que o jogo "esconde" a mão livre].
+- Lados (esq./dir.) não determinados: a base de câmera usada na sonda (`*(0x7ab004)` +0/+0xc) dá ângulos incoerentes (tiro a 81–179° da "frente"); distâncias entre ossos valem, direções relativas à câmera não.
+**Matrizes `ArmsMain+0xa8…`**: só `+0x128` se mexe (1–4°, inclusive parado) → tremor/oscilação da mira; `+0xa8/+0xe8/+0x168/+0x1a8` ficaram identidade o tempo todo (recuo e balanço não estão nelas).
+**Tiro**: `0x4ea5d0` chamado 2× por tiro, sempre do mesmo `CoCWeaponBallistics`; origem final ≠ cano por 44 a 1835 u (a projeção no plano mexe muito) → a investigar antes da 7b.
+**FOV**: 55 → 39,5 duas vezes **sem arma** (`FieldOfVisionMax` = 39,5); com arma ficou em 55 o tempo todo.
+**Visibilidade**: `ArmsMain::Show(0)` chamado (de `0x525093`, `0x524b30`, `0x524ad2`); o bit 0x4 da raiz não acompanha a arma (0 com arma na mão) → não é o indicador de visível.
+**Inconclusivo**: ordem braços × `UpdateView` (intervalos de 0,03–0,04 ms nos dois sentidos: o método por tempo não serve); diff de campos estourou o limite (600 linhas) sem horário das ações do usuário.
