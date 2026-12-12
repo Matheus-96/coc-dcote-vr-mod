@@ -327,7 +327,57 @@ bool DumpEye(IDirect3DDevice9* dev, int e, const char* path, std::vector<unsigne
     sys->Release(); return ok;
 }
 std::string g_dumpDir;
+// HUD desviado para textura
+IDirect3DTexture9* g_hudTex = nullptr; IDirect3DSurface9* g_hudSurf = nullptr; IDirect3DStateBlock9* g_hudSb = nullptr;
+IDirect3DSurface9 *g_hudOldRt = nullptr, *g_hudOldDs = nullptr; D3DVIEWPORT9 g_hudOldVp; DWORD g_hudOldSep[3]; UINT g_hudW = 0, g_hudH = 0; bool g_hudFailed = false;
 }  // namespace
+
+bool HudBegin(IDirect3DDevice9* dev) {
+    if (g_hudFailed || !dev) return false;
+    if (!g_hudTex) {
+        IDirect3DSurface9* bb = nullptr; if (FAILED(dev->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &bb))) return false;
+        D3DSURFACE_DESC sd; bb->GetDesc(&sd); bb->Release();
+        if (FAILED(dev->CreateTexture(sd.Width, sd.Height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &g_hudTex, nullptr)) ||
+            FAILED(g_hudTex->GetSurfaceLevel(0, &g_hudSurf)) || FAILED(dev->CreateStateBlock(D3DSBT_ALL, &g_hudSb))) { Log("VR: HUD: recursos falharam; HUD fica como o jogo desenha"); g_hudFailed = true; return false; }
+        g_hudW = sd.Width; g_hudH = sd.Height; Log("VR: HUD desviado para textura %ux%u", g_hudW, g_hudH);
+    }
+    if (FAILED(dev->GetRenderTarget(0, &g_hudOldRt))) return false;
+    dev->GetDepthStencilSurface(&g_hudOldDs); dev->GetViewport(&g_hudOldVp);
+    dev->GetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, &g_hudOldSep[0]); dev->GetRenderState(D3DRS_SRCBLENDALPHA, &g_hudOldSep[1]); dev->GetRenderState(D3DRS_DESTBLENDALPHA, &g_hudOldSep[2]);
+    dev->SetRenderTarget(0, g_hudSurf); dev->SetDepthStencilSurface(nullptr);
+    D3DVIEWPORT9 vp = g_hudOldVp; dev->SetViewport(&vp);
+    dev->Clear(0, nullptr, D3DCLEAR_TARGET, 0x00000000, 1.0f, 0);
+    // alfa do destino acumula cobertura (o HUD vira imagem pre-multiplicada)
+    dev->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, TRUE); dev->SetRenderState(D3DRS_SRCBLENDALPHA, D3DBLEND_ONE); dev->SetRenderState(D3DRS_DESTBLENDALPHA, D3DBLEND_INVSRCALPHA);
+    return true;
+}
+
+void HudEnd(IDirect3DDevice9* dev, float sx, float sy) {
+    if (!g_hudOldRt) return;
+    dev->SetRenderTarget(0, g_hudOldRt); dev->SetDepthStencilSurface(g_hudOldDs); dev->SetViewport(&g_hudOldVp);
+    dev->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, g_hudOldSep[0]); dev->SetRenderState(D3DRS_SRCBLENDALPHA, g_hudOldSep[1]); dev->SetRenderState(D3DRS_DESTBLENDALPHA, g_hudOldSep[2]);
+    g_hudOldRt->Release(); g_hudOldRt = nullptr; if (g_hudOldDs) { g_hudOldDs->Release(); g_hudOldDs = nullptr; }
+    g_hudSb->Capture();
+    dev->SetVertexShader(nullptr); dev->SetPixelShader(nullptr); dev->SetFVF(D3DFVF_XYZRHW | D3DFVF_TEX1);
+    dev->SetTexture(0, g_hudTex); dev->SetTexture(1, nullptr);
+    dev->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_SELECTARG1); dev->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+    dev->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1); dev->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
+    dev->SetTextureStageState(0, D3DTSS_TEXCOORDINDEX, 0); dev->SetTextureStageState(0, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);
+    dev->SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE); dev->SetTextureStageState(1, D3DTSS_ALPHAOP, D3DTOP_DISABLE);
+    dev->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_LINEAR); dev->SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR); dev->SetSamplerState(0, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+    dev->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP); dev->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP); dev->SetSamplerState(0, D3DSAMP_SRGBTEXTURE, 0);
+    const DWORD rs[][2] = {{D3DRS_ZENABLE, 0}, {D3DRS_ZWRITEENABLE, 0}, {D3DRS_ALPHABLENDENABLE, 1}, {D3DRS_SRCBLEND, D3DBLEND_ONE}, {D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA},
+                           {D3DRS_BLENDOP, D3DBLENDOP_ADD}, {D3DRS_SEPARATEALPHABLENDENABLE, 0}, {D3DRS_ALPHATESTENABLE, 0}, {D3DRS_CULLMODE, D3DCULL_NONE},
+                           {D3DRS_STENCILENABLE, 0}, {D3DRS_SCISSORTESTENABLE, 0}, {D3DRS_FOGENABLE, 0}, {D3DRS_SRGBWRITEENABLE, 0}, {D3DRS_LIGHTING, 0},
+                           {D3DRS_COLORWRITEENABLE, 0x7}, {D3DRS_FILLMODE, D3DFILL_SOLID}, {D3DRS_CLIPPLANEENABLE, 0}, {D3DRS_TEXTUREFACTOR, 0xffffffff}};
+    for (auto& r : rs) dev->SetRenderState((D3DRENDERSTATETYPE)r[0], r[1]);
+    float cx = g_hudW * 0.5f, cy = g_hudH * 0.5f, hx = cx * sx, hy = cy * sy;
+    struct V { float x, y, z, w, u, v; } q[4] = {{cx - hx - 0.5f, cy - hy - 0.5f, 0, 1, 0, 0}, {cx + hx - 0.5f, cy - hy - 0.5f, 0, 1, 1, 0},
+                                                 {cx - hx - 0.5f, cy + hy - 0.5f, 0, 1, 0, 1}, {cx + hx - 0.5f, cy + hy - 0.5f, 0, 1, 1, 1}};
+    HRESULT h = dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, q, sizeof(V));
+    g_hudSb->Apply();
+    static int logged = 0; if (logged++ < 2) Log("VR: HUD composto sx=%.3f sy=%.3f -> 0x%08lx", sx, sy, h);
+}
 
 bool Active() { return g_active; }
 bool GetHead(HeadPose* out) { std::lock_guard<std::mutex> l(g_poseMtx); *out = g_cur.head; return g_cur.head.valid; }
