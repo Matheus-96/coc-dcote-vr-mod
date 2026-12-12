@@ -75,8 +75,16 @@ double g_menuT0 = 0; bool g_menuDown = false, g_menuFired = false; unsigned g_me
 bool g_snapArmed = true; int g_snapPending = 0;     // contagens pendentes do proximo degrau
 float g_turnRate = 0;                               // graus/s do giro suave neste momento (para a vinheta)
 
+const char* kBtnName[vr::BtnCount] = {"A", "B", "X", "Y", "Menu", "LStick", "RStick", "LTrig", "RTrig", "LGrip", "RGrip"};
 void Tick(const vr::Pad& p) {
     double t = Now();
+    { static bool prev[vr::BtnCount]; static int logs = 0;
+      for (int i = 0; i < vr::BtnCount; ++i) if (p.btn[i] != prev[i]) {
+          prev[i] = p.btn[i];
+          if (logs < 80) { ++logs; Bind b; const Target& tg = g_map[i]; char d[48] = "";
+              if (tg.t == TBind && LookupBind(tg.v, &b)) snprintf(d, sizeof d, " (acao %d = %s %02x)", tg.v, b.dev ? "tecla" : "mouse", b.code & 0xff);
+              Log("Controles: %s %s%s [%s]", kBtnName[i], p.btn[i] ? "apertou" : "soltou", d, g_gameplay ? "gameplay" : "menu"); }
+      } }
     bool m = p.btn[vr::BtnMenu];
     if (m && !g_menuDown) { g_menuDown = true; g_menuT0 = t; g_menuFired = false; }
     if (m && !g_menuFired && t - g_menuT0 >= 0.8) { g_menuFired = true; vr::Recenter(); Log("Controles: recentrar (menu segurado)"); }
@@ -123,7 +131,7 @@ void Compute(Path& ps, bool mouseDev, bool turnHere, Want& w) {
     bool esc = g_escCount != ps.esc; ps.esc = g_escCount;
     if (!p.focused) return;
     float dz = g_dz / 100.0f;
-    if (esc && !mouseDev) w.keys[DIK_ESCAPE] = 0x80;
+    if (esc && !mouseDev) { w.keys[DIK_ESCAPE] = 0x80; static int l = 0; if (l++ < 30) Log("Controles: Esc injetado [%s]", g_gameplay ? "gameplay" : "menu"); }
     if (g_gameplay) {
         if (p.ly > dz) Apply(w, {TBind, 0}, mouseDev);
         if (p.ly < -dz) Apply(w, {TBind, 1}, mouseDev);
@@ -166,7 +174,8 @@ bool TurnPath(int path) {                // o deslocamento vai so pelo caminho q
 void SecondStats() {
     DWORD now = GetTickCount(); if (now - g_secT < 1000) return;
     static int reports = 0;
-    if (g_secT && reports < 8) { ++reports; Log("Controles: leituras/s teclado state=%u data=%u | mouse state=%u data=%u | falhas t=%u/%u m=%u/%u", g_callsSec[0][0], g_callsSec[0][1], g_callsSec[1][0], g_callsSec[1][1], g_fails[0][0], g_fails[0][1], g_fails[1][0], g_fails[1][1]); }
+    if (g_secT && (reports < 8 || reports % 30 == 0) && ++reports) { Log("Controles: leituras/s teclado state=%u data=%u | mouse state=%u data=%u | falhas t=%u/%u m=%u/%u", g_callsSec[0][0], g_callsSec[0][1], g_callsSec[1][0], g_callsSec[1][1], g_fails[0][0], g_fails[0][1], g_fails[1][0], g_fails[1][1]); }
+    else if (g_secT) ++reports;
     memcpy(g_lastCallsSec, g_callsSec, sizeof g_callsSec); memset(g_callsSec, 0, sizeof g_callsSec); g_secT = now;
 }
 
@@ -181,7 +190,7 @@ HRESULT GDS(int slot, void* self, DWORD cb, void* data) {
     HRESULT hr = o_GDS[slot](self, cb, data);
     int k = Kind(self); if (!k || !data) return hr;
     int d = k - 1; ++g_calls[d][0]; ++g_callsSec[d][0]; SecondStats();
-    if (FAILED(hr)) { ++g_fails[d][0]; return hr; }
+    if (FAILED(hr)) { ++g_fails[d][0]; if (d == 1) g_snapPending = 0; return hr; }
     if (d == 0 && g_calls[0][0] == 120) LogTable();
     Want w; Compute(g_path[d][0], d == 1, TurnPath(0), w);
     if (d == 0 && cb >= 256) { BYTE* kb = (BYTE*)data; for (int i = 0; i < 256; ++i) kb[i] |= w.keys[i]; }
@@ -197,7 +206,7 @@ HRESULT GDD(int slot, void* self, DWORD cbo, DIDEVICEOBJECTDATA* rg, DWORD* inou
     HRESULT hr = o_GDD[slot](self, cbo, rg, inout, fl);
     int k = Kind(self); if (!k) return hr;
     int d = k - 1; ++g_calls[d][1]; ++g_callsSec[d][1]; SecondStats();
-    if (FAILED(hr)) { ++g_fails[d][1]; return hr; }
+    if (FAILED(hr)) { ++g_fails[d][1]; if (d == 1) g_snapPending = 0; return hr; }
     if (!rg || !inout || (fl & DIGDD_PEEK) || cbo < sizeof(DIDEVICEOBJECTDATA_DX3)) return hr;
     Path& ps = g_path[d][1]; Want w; Compute(ps, d == 1, TurnPath(1), w);
     DWORD n = *inout; static DWORD seq = 0x7f000000;
@@ -260,7 +269,8 @@ HRESULT WINAPI H_DI8Create(HINSTANCE h, DWORD v, REFIID r, void** out, void* out
 
 bool g_headHave = false;                 // OnHeading tem amostra anterior valida
 void SetGameplay(bool on) {
-    if (!on && g_gameplay) { g_mouseRealDx = g_injDx = 0; g_headHave = false; }   // cursor nos menus nao entra na calibracao
+    if (!on && g_gameplay) { g_mouseRealDx = g_injDx = 0; g_headHave = false; g_snapPending = 0; }   // cursor nos menus nao entra na calibracao
+    static int logs = 0; if (on != g_gameplay && logs < 60) { ++logs; Log("Controles: modo %s", on ? "GAMEPLAY" : "menu/sem camera"); }
     g_gameplay = on;
 }
 
