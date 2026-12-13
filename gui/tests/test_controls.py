@@ -81,7 +81,7 @@ def test_editor_de_destino(app, tmp_path):
     shutil.copy(SRC, p)
     w = Window(p)
     f = w.fields["Controls.A"]
-    assert f.value() == "b4" and f.w.combo.currentText() == "Usar"
+    assert f.value() == "b4" and f.w.combo.currentText() == "Ação (usar)"
     for t in ["", "b99", "k1E", "m1", "b12"]:
         f.set_text(t)
         assert f.value() == t

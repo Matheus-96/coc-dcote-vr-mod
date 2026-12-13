@@ -11,9 +11,11 @@
 #include "doorprobe.h"
 #include "handuse.h"
 #include "arms.h"
+#include "wheel.h"
 #include "lightmath.h"
 #include "albedo.h"
 #include "shadow.h"
+#include "skyprobe.h"
 #include <cstdio>
 #include <cstdarg>
 #include <cstring>
@@ -84,6 +86,7 @@ typedef void(__fastcall* Frustum_t)(void* self, void* edx);        // 0x434c30: 
 // Fase 4: estereo (cena desenhada duas vezes por frame, uma por olho)
 static int g_stereoOn = 1;             // [VR] Stereo
 static float g_worldScale = 100.0f;    // [VR] WorldScale: unidades do jogo por metro (translacao da cabeca/olhos)
+static int g_eyeCacheReset = 1;        // [VR] EyeCacheReset: entre os olhos, zera o cache de estados da engine como o Present faz
 static bool g_stereoHooks = false;     // hooks de cena/Present/texturas instalados
 static bool g_projStereo = false; static float g_projTanH = 1, g_projTanV = 1;
 static float g_playerTanH = 1, g_playerTanV = 1, g_usedTanH = 1, g_usedTanV = 1;   // projecao da camera do jogador (SetProjection) e a do ultimo ApplyHead   // projecao simetrica aplicada neste frame (H_SetProj)
@@ -108,6 +111,7 @@ static bool CutsceneActive() {
     int n = 0; __try { n = *(volatile int*)0x7aadf4; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
     return n > 0 && n < 64;
 }
+bool CutsceneNow() { return CutsceneActive(); }
 static bool PanelNow() {
     bool cut = g_panelCut && CutsceneActive(), menu = g_panelMenu && input::MenuActive();
     bool on = cut || menu;
@@ -519,6 +523,7 @@ static void ApplyHead(void* cam, unsigned totalUpdates) {
         arms::OnFrame(af); g_armsCam = cam;
     }
     LampFrame(st);
+    wheel::Frame(st);
     // estereo: guarda o referencial deste frame para desenhar cada olho em H_Scene
     if (g_stereoOn && g_stereoHooks && projStereo && st.eyesValid) {
         BodyFrame& b = g_frame; b.cam = cam; b.st = st; b.refYaw = refYaw; vr::RefPos(b.refPos); b.tanH = g_projTanH; b.tanV = g_projTanV;
@@ -599,6 +604,12 @@ static HRESULT __fastcall H_DevPresent(void* self, void* edx, void* a, void* b, 
                     dev->SetViewport(&vp0);
                 }
             }
+            // O Present da engine (pulado aqui) esquece o cache de texturas/estagios do device (self); sem isto so o 1o olho comeca com o cache vazio.
+            // Mesmos campos e valores do trecho final de 0x457040.
+            if (g_eyeCacheReset) {
+                BYTE* s = (BYTE*)self;
+                memset(s + 0x270, 0xff, 0x180 * 4); memset(s + 0x8ac, 0, 8 * 4); memset(s + 0xddc, 0, 6 * 4); memset(s + 0xdf4, 0, 4 * 4); memset(s + 0x148c, 0, 0x10 * 4);
+            }
             return 0;
         }
     }
@@ -607,17 +618,17 @@ static HRESULT __fastcall H_DevPresent(void* self, void* edx, void* a, void* b, 
 
 // ---------------------------------------------------------------- fase 8b: lanterna (so visual)
 // Estado: o usuario liga/desliga pelo clique do analogico ([Light] LanternButton); com arma de duas maos fica apagada (e o clique nao faz nada).
-static int g_lampCfg = 0, g_lampBtn = vr::BtnRStick; static bool g_lampUser = false, g_lampSeen = false, g_lampOn = false; static unsigned g_lampLast = 0; static int g_lampHand = 0;
+static int g_lampCfg = 0, g_lampBtn = -1; static bool g_lampUser = false, g_lampSeen = false, g_lampOn = false; static unsigned g_lampLast = 0; static int g_lampHand = 0;
 static float g_lampCone[2] = {20, 35}, g_lampRange = 10, g_lampOffset = 0.06f; static int g_lampModel = 1; static float g_lampUp = 0, g_lampFwd = 0, g_lampPalm = 0.025f;   // (m) deslocamento do modelo: cima da mao / frente (so o modelo; o feixe nao muda)
 //   // modelo deslocado (m) no eixo "cima" da mao; negativo = para baixo, para dentro do punho
 static unsigned g_passSerial = 0, g_lampPassDrawn = 0;   // 8c: contador de passadas estereo; ultima passada em que a lanterna foi desenhada na cena
-static unsigned LampPresses() { vr::Pad pd; return vr::GetPad(&pd) ? pd.presses[g_lampBtn] : g_lampLast; }
+static unsigned LampPresses() { vr::Pad pd; return g_lampBtn >= 0 && vr::GetPad(&pd) ? pd.presses[g_lampBtn] : g_lampLast; }
 // Fora do gameplay: cliques no menu nao ligam a lanterna depois.
 static void LampSync() { if (g_lampCfg) { g_lampLast = LampPresses(); g_lampSeen = true; } }
 static void LampFrame(const vr::Stereo& st) {
     if (!g_lampCfg) { g_lampOn = false; return; }
     vr::Pad pd;
-    if (vr::GetPad(&pd)) {
+    if (g_lampBtn >= 0 && vr::GetPad(&pd)) {
         const unsigned n = pd.presses[g_lampBtn]; if (!g_lampSeen) { g_lampLast = n; g_lampSeen = true; }
         const unsigned d = n - g_lampLast; g_lampLast = n;
         if (d && pd.focused && !input::MenuActive()) {
@@ -629,6 +640,12 @@ static void LampFrame(const vr::Stereo& st) {
     const bool on = g_lampUser && !arms::TwoHanded() && st.hand[g_lampHand].valid;
     if (on != g_lampOn) Log("Lanterna: feixe %s (mao %s, arma ID %d)", on ? "aceso" : "apagado", g_lampHand ? "direita" : "esquerda", arms::WeaponId());
     g_lampOn = on; arms::SetHold(on && g_lampModel ? g_lampHand : -1);
+}
+// Roda de armas (wheel.cpp): liga/desliga sem trocar a arma
+bool LanternOn() { return g_lampUser; }
+bool LanternToggle() {
+    if (g_lampCfg && !arms::TwoHanded()) { g_lampUser = !g_lampUser; vr::Haptic(arms::LeftHanded() ? 1 : 0, 0.35f, 0.05f); }
+    return g_lampUser;
 }
 // Constantes do feixe de cada olho (espaco do olho, unidades do jogo) + dados da projecao para ler o INTZ. Mesma amostra dos olhos.
 static void LampEyes(void* cam) {
@@ -697,6 +714,7 @@ static void __fastcall H_SceneRender(void* scene, void* edx, void* dev) {
         o_SceneRender(scene, edx, dev);
     }
     g_pass = 0;
+    skyprobe::EndFrame();
     LoadCam(cam, pView, save);
 }
 
@@ -747,7 +765,13 @@ static HRESULT(STDMETHODCALLTYPE* o_DP)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UIN
 static HRESULT STDMETHODCALLTYPE H_DIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT b, UINT mi, UINT nv, UINT si, UINT pc) {
     ++g_draws; DWORD c = D3DCULL_NONE;
     const bool mir = arms::MirroredDraw(); HRESULT hr; bool flipped = false;
-    if (!mir) hr = o_DIP(d, t, b, mi, nv, si, pc);
+    if (g_pass) skyprobe::Before(d, g_passEye);
+    DWORD skyCull = D3DCULL_NONE;
+    // Ceu so no olho direito: na 2a passada o device chega ao ceu com CULLMODE=CCW (o cache da engine acha que ja e NONE e nao reenvia);
+    // a cupula e vista por dentro, entao e toda descartada. Forca NONE so no desenho do ceu e devolve.
+    if (g_pass == 2 && !mir && SUCCEEDED(d->GetRenderState(D3DRS_CULLMODE, &skyCull)) && skyCull != D3DCULL_NONE && albedo::IsSky(d)) {
+        d->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE); hr = o_DIP(d, t, b, mi, nv, si, pc); d->SetRenderState(D3DRS_CULLMODE, skyCull);
+    } else if (!mir) hr = o_DIP(d, t, b, mi, nv, si, pc);
     else {
         const bool read = SUCCEEDED(d->GetRenderState(D3DRS_CULLMODE, &c)); arms::CullResult(!read ? 2 : c == D3DCULL_NONE ? 1 : 0);
         if (!read || c == D3DCULL_NONE) hr = o_DIP(d, t, b, mi, nv, si, pc);
@@ -756,6 +780,7 @@ static HRESULT STDMETHODCALLTYPE H_DIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, 
             hr = o_DIP(d, t, b, mi, nv, si, pc); d->SetRenderState(D3DRS_CULLMODE, c);
         }
     }
+    if (g_pass) skyprobe::After();
     // fase 8c: a lanterna entra na passada da cena logo depois do primeiro desenho dos bracos (mesmo depth e camera da mao); uma vez por passada
     if (g_pass && g_lampOn && g_lampPassDrawn != g_passSerial && arms::OwnDraw()) { g_lampPassDrawn = g_passSerial; vr::DrawLampInPass(d, g_passEye); }
     if (g_pass) albedo::AfterDraw(d, g_passSerial, g_passEye, true, flipped, t, b, mi, nv, si, pc);   // fase 8d-1/8e-2: cenario, NPCs e moveis repetidos no buffer de cor da textura
@@ -983,6 +1008,7 @@ static void Init(HMODULE self) {
     g_bodyYaw = (int)GetPrivateProfileIntA("VR", "BodyYaw", 1, ini.c_str());
     g_bodySign = (int)GetPrivateProfileIntA("VR", "BodySign", 1, ini.c_str());
     g_stereoOn = (int)GetPrivateProfileIntA("VR", "Stereo", 1, ini.c_str());
+    g_eyeCacheReset = (int)GetPrivateProfileIntA("VR", "EyeCacheReset", 1, ini.c_str());
     g_worldScale = (float)GetPrivateProfileIntA("VR", "WorldScale", 100, ini.c_str());
     g_bobMs = (int)GetPrivateProfileIntA("VR", "BobFilterMs", 0, ini.c_str());
     g_eyeOffCm = std::fmax(-60.0f, std::fmin(60.0f, (float)GetPrivateProfileIntA("VR", "EyeOffsetCm", 0, ini.c_str())));
@@ -992,7 +1018,7 @@ static void Init(HMODULE self) {
     { const int ms = std::max(20, (int)GetPrivateProfileIntA("VR", "RoomScaleMs", 80, ini.c_str())); g_rsGain = 1000.0f / ms;
       g_rsMax = std::max(2, (int)GetPrivateProfileIntA("VR", "RoomScaleMaxCm", 15, ini.c_str())) * g_worldScale / 100.0f; }
     g_lampCfg = (int)GetPrivateProfileIntA("Light", "Lantern", 1, ini.c_str());
-    { char b[32]; GetPrivateProfileStringA("Light", "LanternButton", "RStick", b, sizeof b, ini.c_str()); static const char* nm[vr::BtnCount] = {"A", "B", "X", "Y", "Menu", "LStick", "RStick", "LTrig", "RTrig", "LGrip", "RGrip"};
+    { char b[32]; GetPrivateProfileStringA("Light", "LanternButton", "", b, sizeof b, ini.c_str()); static const char* nm[vr::BtnCount] = {"A", "B", "X", "Y", "Menu", "LStick", "RStick", "LTrig", "RTrig", "LGrip", "RGrip"};
       for (int i = 0; i < vr::BtnCount; ++i) if (!_stricmp(b, nm[i])) g_lampBtn = i; }
     g_lampCone[0] = (float)GetPrivateProfileIntA("Light", "ConeInDeg", 20, ini.c_str()); g_lampCone[1] = (float)GetPrivateProfileIntA("Light", "ConeOutDeg", 35, ini.c_str());
     g_lampModel = (int)GetPrivateProfileIntA("Light", "LampModel", 1, ini.c_str());

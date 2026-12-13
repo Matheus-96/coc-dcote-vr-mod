@@ -228,6 +228,17 @@
   },
   {
    "section": "VR",
+   "key": "EyeCacheReset",
+   "tab": "Avançado",
+   "label": "Zerar cache de estados entre os olhos",
+   "tip": "1 = entre os dois olhos, zera o cache de estados do jogo como o Present faz (tentativa para o céu só no olho direito). 0 desliga.",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1
+  },
+  {
+   "section": "VR",
    "key": "AutoHeightReset",
    "tab": "Conforto",
    "label": "Recentrar altura ao voltar de menu",
@@ -409,9 +420,61 @@
    "key": "Y",
    "tab": "Controles",
    "label": "Botão Y",
-   "tip": "Destino do botão (bN ação do jogo, kXX tecla hex, mN mouse, vazio nada). Padrão b19 = Backspace.",
+   "tip": "Destino do botão (bN ação do jogo, kXX tecla hex, mN mouse, vazio nada). Padrão b19 = pular cena (Backspace). Em gameplay, o botão da roda de armas (WeaponWheel, padrão Y) abre a roda no lugar.",
    "default": "b19",
    "type": "str",
+   "depends": {
+    "key": "Controls.Enable",
+    "why": "Desabilitado: os controles precisam estar ligados.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Controls",
+   "key": "WeaponWheel",
+   "tab": "Controles",
+   "label": "Botão da roda de armas",
+   "tip": "Em gameplay, segurar este botão abre a roda de armas no lugar da mão: mova até o item e solte (no centro cancela). Toque rápido pula a cena e volta à última arma. Em cenas e menus vale o destino normal do botão.",
+   "default": "Y",
+   "type": "choice",
+   "options": [
+    [
+     "",
+     "Desligado"
+    ],
+    [
+     "Y",
+     "Y"
+    ],
+    [
+     "X",
+     "X"
+    ],
+    [
+     "A",
+     "A"
+    ],
+    [
+     "B",
+     "B"
+    ],
+    [
+     "LStick",
+     "Clique do analógico esquerdo"
+    ],
+    [
+     "RStick",
+     "Clique do analógico direito"
+    ],
+    [
+     "LGrip",
+     "Grip esquerdo"
+    ],
+    [
+     "RGrip",
+     "Grip direito"
+    ]
+   ],
    "depends": {
     "key": "Controls.Enable",
     "why": "Desabilitado: os controles precisam estar ligados.",
@@ -521,7 +584,7 @@
    "key": "RStick",
    "tab": "Controles",
    "label": "Clique do analógico direito",
-   "tip": "Destino do botão. Sobrando; com Hand=L liga/desliga a lanterna (LanternButton=RStick).",
+   "tip": "Destino do botão. Sobrando.",
    "default": "",
    "type": "str",
    "depends": {
@@ -1313,11 +1376,15 @@
    "section": "Light",
    "key": "LanternButton",
    "tab": "Lanterna",
-   "label": "Botão da lanterna",
-   "tip": "Botão Touch que liga/desliga a lanterna. RStick (clique do analógico direito) funciona com Hand=L.",
-   "default": "RStick",
+   "label": "Botão extra da lanterna",
+   "tip": "A lanterna é ligada pela roda de armas; aqui dá para dar a ela também um botão Touch.",
+   "default": "",
    "type": "choice",
    "options": [
+    [
+     "",
+     "Nenhum (só pela roda)"
+    ],
     [
      "RStick",
      "Clique do analógico direito"

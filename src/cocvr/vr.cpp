@@ -1,4 +1,5 @@
 #include "vr.h"
+#include "wheel.h"
 #include "panelray.h"
 #include "gamma_ps.h"
 #include "light_vs.h"
@@ -677,6 +678,7 @@ bool GammaPass(IDirect3DDevice9* dev, IDirect3DSurface9* dst, int eye) {
     if (aview || light3) { dev->SetTexture(1, nullptr); dev->SetTexture(3, nullptr); dev->SetTexture(4, nullptr); dev->SetTexture(5, nullptr); dev->SetTexture(6, nullptr); }   // o INTZ do buffer (e o mapa de sombras, e o 2o alvo) volta a ser depth na proxima passada
     if (ok && el.model && !g_lampInPass[eye]) DrawLampModel(dev, el);
     g_lampInPass[eye] = false;
+    if (ok) { dev->SetRenderTarget(0, dst); dev->SetViewport(&vp); wheel::Draw(dev, eye, g_eyeW, g_eyeH, el.tanH, el.tanV); }   // fase 10: roda por cima de tudo
     dev->SetRenderTarget(0, oldRt); dev->SetDepthStencilSurface(oldDs);
     if (oldRt) oldRt->Release(); if (oldDs) oldDs->Release();
     g_sb->Apply();

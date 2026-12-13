@@ -501,6 +501,13 @@ bool Consume(IDirect3DDevice9* dev, View* out) {
     return true;
 }
 
+bool IsSky(IDirect3DDevice9* d) {
+    IDirect3DVertexShader9* vs = nullptr; d->GetVertexShader(&vs);
+    if (!vs) return false;
+    const bool sky = Info(vs, false).name.find("Skydome") != std::string::npos; vs->Release();
+    return sky;
+}
+
 void PollKeys() {
     static bool down = false;
     if (!g_on) return;

@@ -397,10 +397,12 @@ void Solve(const Frame& f) {
 }
 
 // ---------------------------------------------------------------- hooks
+int g_curWeapon = -1; bool g_curShown = false; ULONGLONG g_curT = 0;
 typedef void(__fastcall* Void_t)(void*, void*); Void_t o_Arms = nullptr, o_Barrel = nullptr;
 void __fastcall H_Arms(void* self, void* edx) {
     o_Arms(self, edx);
-    __try { BYTE* am = *(BYTE**)((BYTE*)self + 4); g_root = am ? *(Node**)(am + 0x10) : nullptr; } __except (EXCEPTION_EXECUTE_HANDLER) { g_root = nullptr; }
+    __try { BYTE* am = *(BYTE**)((BYTE*)self + 4); g_root = am ? *(Node**)(am + 0x10) : nullptr;
+            if (am) { g_curWeapon = *(int*)(am + 0xa0); g_curShown = am[0x95] != 0; g_curT = GetTickCount64(); } } __except (EXCEPTION_EXECUTE_HANDLER) { g_root = nullptr; }
     g_hookT = GetTickCount64();
     if (g_have) { Frame f = g_f; vr::GetStereo(&f.st); Solve(f); }   // para a logica/tiro: pose mais nova, corpo do ultimo quadro
     armprobe::OnArmsUpdate(self);
@@ -473,6 +475,8 @@ bool LeftHanded() { return g_on && g_left; }
 bool Adjusting() { return g_on && g_adj; }
 void SetHold(int ctl) { g_holdCtl = ctl; }
 int GunHand() { return g_on && g_w.n ? (g_left ? 0 : 1) : -1; }
+bool CurrentWeapon(int* idx, bool* shown) {   // ArmsMain+0xa0 (indice em CoCWeapons) e +0x95 (arma erguida); false = sem leitura recente
+    if (!g_curT || GetTickCount64() - g_curT > 500) return false; *idx = g_curWeapon; *shown = g_curShown; return true; }
 int WeaponId() { return g_on && g_w.n ? g_weapon : -1; }
 bool TwoHanded() { if (!g_on || !g_w.n) return false; const int id = g_weapon; return !(id == 50 || id == 51 || id == 56 || id == 69); }   // 50 revolver, 51 coltsemi, 56 pe de cabra, 69 faca
 bool g_ownNow = false;

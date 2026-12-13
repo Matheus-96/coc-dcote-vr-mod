@@ -149,6 +149,23 @@ Rodada 11 (2026-12-13): GUI de configuração (fase 9), empacotamento.
 | Build | `scripts\build-gui.bat` → `build\gui\cocvr-config.exe` (precisa `pip install pyinstaller PySide6`) |
 | Entrega | `deploy.bat` copia o .exe para `Engine\scripts` junto do `cocvr.asi`; o `cocvr.ini` existente nunca é sobrescrito. A GUI acha o ini ao lado do .exe, pelo registro do GOG ou no caminho padrão. Perfis em `%APPDATA%\cocvr-config\profiles` |
 
+Rodada 12 (2026-12-13): roda de armas (fase 10). Substitui o ciclo de armas no Y (instalado, nunca aprovado).
+
+| Tema | Decisão |
+|---|---|
+| Abrir | Segurar Y no jogo; a roda surge na posição da mão, parada no ar, virada para o jogador |
+| Escolher | Mover a mão até o item e soltar; no centro cancela; vibração curta a cada item |
+| Itens | Armas possuídas, mãos vazias e lanterna, cada um em posição fixa |
+| Lanterna | Só liga/desliga, sem trocar a arma; apagada e não selecionável com arma de duas mãos |
+| Visual | Desenhado pelo mod, por cima do cenário: nomes primeiro, silhuetas depois; destacado maior e mais claro |
+| Tempo | O jogo continua correndo |
+| Toque no Y | Volta à última arma usada **e** envia pular cena (Backspace) sempre |
+| Cenas e menus | Sem roda; Y só pula a cena |
+| Idioma | Todo texto que o mod mostra dentro do jogo é em inglês (2026-12-13) |
+| Clique do analógico direito | Fica sem função (deixa de ser a lanterna) |
+
+Fato em aberto: o Y não pulou uma cena. O mapeamento (ação 19 = Backspace) confere com a tela de controles; [hipótese] a cena não foi reconhecida e o ciclo de armas consumiu o botão.
+
 Ambiente: Smart App Control desligado (`VerifiedAndReputablePolicyState` = 0); Defender ativo (pode exigir exclusão de pasta para a DLL do mod).
 
 Em aberto (dependem de fatos, não de preferência), com a regra de decisão já combinada:

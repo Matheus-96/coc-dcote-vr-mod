@@ -7,12 +7,13 @@ from dataclasses import dataclass
 # -- destinos de botao: bN / kXX / mN / vazio ---------------------------------
 BUTTON_KEYS = ["A", "B", "X", "Y", "LTrig", "RTrig", "LGrip", "RGrip", "RStickUp", "RStickDown", "LStick", "RStick"]
 
-# Nomes confirmados das acoes da tabela de teclas do jogo (ver comentario do cocvr.ini).
+# Nomes das acoes da tabela de teclas do jogo, conforme a tela "Key bindings" do jogo (ver comentario do cocvr.ini). Slots 25-32 = teclas 1-8 (a ligacao com cada arma nao foi confirmada).
 ACTIONS: dict[int, str] = {
-    4: "Usar", 7: "Tecla Z", 9: "Agachar", 10: "Pular", 12: "Mirar", 14: "Atirar", 16: "Recarregar",
-    17: "Tecla I", 18: "Tecla H", 19: "Backspace", 20: "Shift", 21: "Inclinar à esquerda (Q)",
-    22: "Inclinar à direita (E)", 23: "Tecla F", 24: "Shift (correr)",
-    **{25 + i: f"Tecla {i + 1}" for i in range(8)},
+    0: "Frente", 1: "Trás", 2: "Lateral esquerda", 3: "Lateral direita", 4: "Ação (usar)", 7: "Esconder/mostrar arma",
+    9: "Agachar", 10: "Pular", 12: "Mirar", 14: "Atirar", 16: "Recarregar", 17: "Inventário", 18: "Cura rápida",
+    19: "Pular cena", 20: "Furtivo (Shift)", 21: "Inclinar à esquerda", 22: "Inclinar à direita", 23: "Olhar lateral",
+    24: "Furtivo (segurando)",
+    **{25 + i: f"Slot de arma {i + 1}" for i in range(8)},
 }
 MAX_ACTION = 32
 

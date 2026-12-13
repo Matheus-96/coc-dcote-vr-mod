@@ -19,6 +19,7 @@ void AfterDraw(IDirect3DDevice9* d, unsigned serial, int eye, bool indexed, bool
 // normal (8e-4): 2o alvo, r = N.L da lanterna, a = 1 nos pixels de NPC com a normal do vertice; nulo sem o recurso (a luz usa a profundidade)
 struct View { IDirect3DTexture9* color; IDirect3DTexture9* depth; IDirect3DPixelShader9* ps; bool has; float eps; IDirect3DTexture9* normal; };
 bool Consume(IDirect3DDevice9* dev, View* out);   // out sempre preenchido (color/depth nulos sem buffer); true = vista de diagnostico ligada e pronta (out->ps valido)
+bool IsSky(IDirect3DDevice9* d);                   // o vs atual e o Skydome (diagnostico do ceu)
 void PollKeys();                                   // uma vez por quadro
 // Fase 8e-1 (sonda, so log): logo antes de cada passada. pass = 1 ou 2 (ordem no quadro); vista e projecao do jogo (row-vector, como o D3DX).
 void SetPassCamera(int pass, int eye, const float view[16], const float proj[16]);

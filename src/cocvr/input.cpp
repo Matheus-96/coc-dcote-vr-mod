@@ -9,6 +9,7 @@
 #include "input.h"
 #include "vr.h"
 #include "arms.h"
+#include "wheel.h"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -17,6 +18,7 @@
 
 void Log(const char* fmt, ...);
 bool PatchIat(const char* dll, const char* func, void* hook, void** orig);   // cocvr.cpp
+bool CutsceneNow();
 
 namespace input {
 namespace {
@@ -131,6 +133,8 @@ bool g_snapArmed = true; int g_snapPending = 0;     // contagens pendentes do pr
 // Analogico direito na vertical: cima/baixo disparam uma acao (padrao pular/agachar) uma vez por movimento; rearma no centro
 Target g_stickUp, g_stickDown; bool g_vertArmed = true; unsigned g_upCount = 0, g_downCount = 0;
 float g_turnRate = 0;                               // graus/s do giro suave neste momento (para a vinheta)
+// Acoes pedidas pela roda de armas (wheel.cpp): apertadas por 120 ms
+int g_pulseAct[2] = {}; double g_pulseT[2] = {-1, -1};
 
 const char* kBtnName[vr::BtnCount] = {"A", "B", "X", "Y", "Menu", "LStick", "RStick", "LTrig", "RTrig", "LGrip", "RGrip"};
 void Tick(const vr::Pad& p) {
@@ -142,6 +146,7 @@ void Tick(const vr::Pad& p) {
               if (tg.t == TBind && LookupBind(tg.v, &b)) snprintf(d, sizeof d, " (acao %d = %s %02x)", tg.v, b.dev ? "tecla" : "mouse", b.code & 0xff);
               Log("Controles: %s %s%s [%s]", kBtnName[i], p.btn[i] ? "apertou" : "soltou", d, gp ? "gameplay" : "menu"); }
       } }
+    { int acts[2]; const int n = wheel::Update(p, gp && !CutsceneNow(), t, acts); for (int i = 0; i < n; ++i) { g_pulseAct[i] = acts[i]; g_pulseT[i] = t; } }
     bool m = p.btn[vr::BtnMenu];
     if (m && !g_menuDown) { g_menuDown = true; g_menuT0 = t; g_menuFired = false; }
     if (m && !g_menuFired && t - g_menuT0 >= 0.8) { g_menuFired = true; vr::Recenter(); Log("Controles: recentrar (menu segurado)"); }
@@ -211,12 +216,14 @@ void Compute(Path& ps, bool mouseDev, bool turnHere, Want& w) {
     }
     for (int i = 0; i < vr::BtnCount; ++i) {
         if (i == vr::BtnMenu || !latch(i, act[i])) continue;
+        if (i == wheel::Button() && wheel::Owns()) continue;                                       // aperto da roda de armas (pulsos abaixo)
         if (!ps.latchGp[i] && i == vr::BtnA) { if (!mouseDev) w.keys[DIK_RETURN] = 0x80; }      // menus: A = Enter
         else if (!ps.latchGp[i] && i == vr::BtnB) { if (!mouseDev) w.keys[DIK_ESCAPE] = 0x80; } // menus: B = Esc
         else Apply(w, g_map[i], mouseDev);                                                       // gatilho direito = clique
     }
     if (gp) {
         if (use) Apply(w, {TBind, 4}, mouseDev);       // grip da mao num alvo (handuse.cpp)
+        for (int i = 0; i < 2; ++i) if (g_pulseT[i] > 0 && t - g_pulseT[i] < 0.12) Apply(w, {TBind, g_pulseAct[i]}, mouseDev);
         if (g_upCount != upPrev) Apply(w, g_stickUp, mouseDev);
         if (g_downCount != downPrev) Apply(w, g_stickDown, mouseDev);
         if (mouseDev && turnHere) {
@@ -380,6 +387,10 @@ void Init(const char* ini, bool bindTable) {
         if (arms::Enabled() && i == vr::BtnRGrip && g_map[i].t == TBind && g_map[i].v == 12) { g_map[i] = {TNone, 0}; strcpy(b, "(mirar: sem uso com os bracos nos controles)"); }
         desc += std::string(keys[i]) + "=" + b + " ";
     }
+    { char b[32]; GetPrivateProfileStringA("Controls", "WeaponWheel", "Y", b, sizeof b, ini); char* sc = strchr(b, ';'); if (sc) *sc = 0;
+      std::string n = b; while (!n.empty() && n.back() == ' ') n.pop_back(); size_t f = n.find_first_not_of(' '); n = f == std::string::npos ? "" : n.substr(f);
+      int wb = -1; for (int i = 0; i < vr::BtnCount; ++i) if (!_stricmp(n.c_str(), keys[i]) && i != vr::BtnMenu) wb = i;
+      wheel::Init(wb, bindTable); desc += std::string("WeaponWheel=") + (wb >= 0 ? keys[wb] : "(desligada)") + " "; }
     if (arms::LeftHanded()) { std::swap(g_map[vr::BtnLTrig], g_map[vr::BtnRTrig]); desc += "(Hand=L: gatilhos trocados) "; }
     g_dz = (int)GetPrivateProfileIntA("Controls", "Deadzone", 30, ini);
     g_turnMode = (int)GetPrivateProfileIntA("Controls", "TurnMode", 0, ini);

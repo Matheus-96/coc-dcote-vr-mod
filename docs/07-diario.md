@@ -810,3 +810,41 @@ Relato: o skybox só aparece no olho direito (1ª passada). Fatos: a sonda (log 
 
 ## 2026-12-13 — GUI de configuração: empacotamento (`cocvr-config.exe`)
 `scripts\build-gui.bat` gera `build\gui\cocvr-config.exe` (~49 MB, onefile). Abre e fica vivo com um ini de teste. `deploy.bat` copia o .exe para `Engine\scripts` e continua sem sobrescrever o `cocvr.ini`. Decisão na rodada 11 de `04`. Não testado: máquina sem Python (só esta, com Python).
+
+## 2026-12-13 — Nomes das ações (tela de controles do jogo) + ciclo de armas no Y, instalado, NÃO testado
+Pedido: incluir no helper de config e no mod as ações da tela "Key bindings" (`logs/controls.png`) e um ciclo de armas no Y.
+- Nomes (GUI `controls.py`, comentário do `cocvr.ini`): 0 frente, 1 trás, 2/3 lateral, 4 ação, 7 esconder/mostrar arma, 9 agachar, 10 pular, 12 mirar, 14 atirar, 16 recarregar, 17 inventário, 18 cura rápida, 19 pular cena, 20/24 furtivo, 21/22 inclinar, 23 olhar lateral. 7 (Esconder/mostrar arma) é por exclusão [hipótese]. A tela não lista ações de trocar arma: 25–32 ficam "Slot de arma N".
+- Mod (`input.cpp`): `[Controls] WeaponCycle=Y` (botão; vazio desliga) e `WeaponCycleOwned=1`. Em gameplay o botão não faz o destino normal; a cada toque aperta a próxima ação 25–32 (teclas 1–8, via tabela do jogo) cuja arma está no inventário (`0x42add0`, posse em `inv+(0x501+3·idx)·4`). Fora do gameplay (cenas) o Y segue `b19` = pular cena. Log: `ciclo de armas -> slot N`.
+- **[hipótese]** tecla N seleciona a arma de índice N em `CoCWeapons`; se a ordem for outra, `WeaponCycleOwned=0` (passa por todos os slots).
+- GUI: nova opção "Botão do ciclo de armas" + "só nas armas que você tem"; `EyeCacheReset` entrou no esquema (faltava). 35 testes ok. `cocvr-config.exe` NÃO regerado (estava aberto): fechar e rodar `scripts\build-gui.bat`. Backup: `build/backup/cocvr_ciclo_antes.*`.
+- Roteiro: (1) com 2+ armas, Y em gameplay troca para a próxima, em ciclo; (2) o slot pulado/vazio não trava; (3) Y em cutscene ainda pula; (4) log mostra os slots.
+
+## 2026-12-13 — Ciclo de armas (Y): 1º teste falhou; corrigido por realimentação (instalado, NÃO testado)
+Log do teste: a injeção chega (`tecla da acao 29 apertada` em teclado e mouse), mas **tecla ≠ índice da arma**: o usuário tem só a coltsemi (índice 5) e ela está na **tecla 3** (ação 27, mensagem `0x257`). A checagem de posse por índice pulou para o slot 5 (vazio). Agora: `WeaponCycleOwned` removido; Y aperta os slots 1–8 em sequência (0,4 s entre eles) até `ArmsMain+0xa0` mudar ou a arma ser erguida (`+0x95` 0→1); slots vazios não fazem nada. `arms::CurrentWeapon`. Log: `ciclo de armas: arma A -> B`. Com 1 arma só: percorre 8 slots e para ("nenhum slot trocou"). A ordem das teclas/mensagens `0x255..0x25c` por arma segue desconhecida.
+
+## 2026-12-13 — Fase 10: roda de armas (instalada, NÃO testada)
+Autorizada ("vamos iniciar a fase 10"). Substitui o ciclo de armas no Y. Decisões na rodada 12 de `04`; fatos do exe em `01` ("Seleção de arma"): teclas 1–8 → armas 1,2,5,3,4,6,7,8 (tecla 3 = coltsemi confere com o medido).
+- `wheel.cpp` (novo) + `wheelmath.h` (teste `tools/wheeltest`). Segurar Y ≥ 0,2 s abre no lugar da mão do botão (esquerda), em pé, virada para a cabeça; raio 15 cm, centro (< 4,5 cm) cancela; vibra a cada item. Só aparecem armas do inventário; "Mãos vazias" e "Lanterna" sempre (lanterna cinza com arma de duas mãos). Arma atual e lanterna ligada em amarelo. Desenhada depois do passe de gamma (não escurece nem é iluminada); sem gamma (`EyeGamma=0`) não aparece.
+- Toque no Y: ação 19 (pular cena) + última arma (acompanhada pelo mod). Cena/menu: Y vale o destino normal. O jogo não para.
+- Lanterna: sem botão (`[Light] LanternButton=` vazio). `[Controls] WeaponWheel=Y` no lugar de `WeaponCycle`. Ini instalado ajustado. Esquema da GUI atualizado; `cocvr-config.exe` NÃO regerado (estava aberto).
+- Backup: `build/backup/cocvr_roda_antes*` (o `.asi` anterior é o do ciclo com a correção do toque curto, feita em outra sessão).
+- Roteiro (F11 com `[ArmProbe] Enable=1` dá as armas): (1) segurar Y: a roda aparece na mão, nomes legíveis nos dois olhos; (2) cada item equipa o certo; (3) centro não muda nada; (4) mãos vazias guarda, escolher arma mostra; (5) lanterna liga/desliga sem trocar a arma, cinza com espingarda/rifle; (6) toque no Y volta à última arma; (7) toque no Y numa cena pula? Enviar `cocvr.log` (linhas `Roda:`).
+
+## 2026-12-13 — Fase 10: 1º teste no headset
+Usuário: "funcionou". Log: abrir, mãos vazias, pistola (coltsemi) e lanterna conferidos; inventário do teste só com a arma 5, logo as outras 7 armas não foram testadas. Relato: foi preciso apertar o Y com muita força; o Y é digital (`y/click`), sem limiar ajustável; usuário decidiu manter assim. `cocvr-config.exe` regerado e instalado. Sem commit.
+
+## 2026-12-13 — Céu só no olho direito: causa achada (cull), correção instalada, NÃO testada
+Log `Ceu:` (18:26): esq 0–670 mil pixels (quase 0) | dir ~1 milhão, sempre 5 desenhos em cada: o céu é enviado, mas descartado no olho esq. Diferença de estado no 1º desenho do céu (dir→esq): **`rs22` CULLMODE 1 (NONE) → 3 (CCW)**; tex/tss/sampler/viewport/depth iguais (rs154/155/160/166 = tamanho de ponto; rs24/25 = alpha test equivalente). A cúpula é vista por dentro: CCW a descarta. `EyeCacheReset=1` não resolveu: o cache de render states da engine é outro (`0x404840`: sombra em `+0xe04`, bits sujos em `+0x1130`, flag `+0x114c`), que o Present não zera.
+- Correção em `H_DIP`: na 2ª passada, se o vs é Skydome e CULLMODE≠NONE, força NONE só nesse desenho e devolve.
+- Roteiro: céu nos dois olhos em lugar aberto; log `Ceu:` esq ≈ dir; sem artefatos em outros desenhos. Backup: `build/backup/cocvr_ceu_cull_antes.asi`.
+
+## 2026-12-13 — Roda: nomes corrigidos e em inglês (instalado, NÃO testado)
+Os nomes dos índices 1–4, 6 e 7 vinham errados da fase 7a (a tecla 1 puxava o crowbar com o rótulo "Revólver"). Ordem certa em `01` ("Seleção de arma"). As posições na roda ficam por nome. Textos no jogo em inglês (rodada 12).
+
+## 2026-12-13 — Roda: Tommy <-> carabina não trocavam; silhuetas (instalado, NÃO testado)
+Relato: roda funcional, mas com a tommy gun não dá para pegar a carabina e vice-versa. Causa: a "correção" dos nomes (acima) trocou o índice das armas; o número passado a `0x4b49b0` não é o índice `CoCWeapons`. Log: tecla 7 grava `+0xa0`=6, tecla 1 grava 3, tecla 5 grava 2. A roda achava a carabina (6) já equipada ("nada a fazer"). Valia também para revólver/crowbar e espingarda/faca, além de posse, destaque amarelo e toque no Y. A numeração da 7a estava certa (`01` corrigido).
+- Silhuetas: `wheelart.h` (GDI, desenho próprio, 4x reduzido) com nome embaixo; caixa 9,2×4,6 cm, raio 18 cm. Prévia offline: `tools/wheeltest/preview.cpp`. Backup: `build/backup/cocvr_silhuetas_antes.asi`.
+- Roteiro (F11 com `[ArmProbe] Enable=1` dá as armas): (1) cada item equipa a arma do desenho; (2) tommy <-> carabina, revólver <-> crowbar, espingarda <-> faca trocam; (3) silhuetas e nomes legíveis nos dois olhos, destaque não cobre o vizinho; (4) toque no Y volta à última arma; (5) toque no Y numa cena pula?
+
+## 2026-12-13 — Fase 10 aprovada no headset
+Usuário: "parece tudo funcionar agora, está tudo certo". Log: tecla 6 grava 7 (carabina), tommy <-> carabina trocam; céu com pixels iguais nos dois olhos (`Ceu:` esq ≈ dir). Teclas 2 e 4 e o toque no Y em cena não aparecem no log deste teste. Commit.
