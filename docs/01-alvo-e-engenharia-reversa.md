@@ -294,3 +294,6 @@ Só leitura de strings, scripts e shaders; nada testado em execução. Os dados 
 | Brilho | Opção "Brightness" no menu; rampas `IoTables\GammaRampDark/Normal/Light.iot`; flashes de script `GAMMAFLASHBLACK/WHITE`; o patch HD aplica a rampa (`GameGamma=1`) e o mod a reaplica por olho (`gamma_ps.hlsl`, hook `0x4be240`) |
 | Neblina | `HfeFogManager`, por vértice; `SETROOMFOGDATA`, `BEGIN/ENDFOGOVERRIDE`; objetos `NOFOG_*` a ignoram |
 | Furtividade | `VISION RANGE MODIFIERS` → `<IlluminationModifier>0.5</IlluminationModifier>`; `PlayerMain` `LightingPropForAmbient 0.3`: a luz sobre o jogador muda o alcance de visão dos NPCs. Um passe de imagem do mod não entra nesse cálculo |
+
+## Escada de mão (análise estática, 2026-12-13)
+`CoCPositionControllerLadder` (vtable `0x6969a0`): velocidade = `0x54e080` (virtual `+0x3c`, mesma assinatura de `0x5471e0`). Direção = `0x53e030` (olhar pelo quaternion `PlayerMovement+0xa0`); só há movimento vertical com |z| > 0,7 (`0x6968e0`), vel = olhar × (frente − trás) × velocidade × 0,65. Abaixo disso `0x54df20` zera `vel.z`.

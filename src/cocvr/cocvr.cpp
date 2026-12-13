@@ -370,6 +370,37 @@ static void RoomScaleLog() {
     s = {};
 }
 
+// Escadas de mao: CoCPositionControllerLadder (velocidade = 0x54e080, mesma assinatura de 0x5471e0) so move na vertical se o
+// olhar do jogo (0x53e030, quaternion +0xa0) passar de ~44 graus (|z| > 0,7). O mod so leva o yaw da cabeca para +0xa0,
+// entao o olhar fica sempre nivelado. Aqui, e so durante essa chamada, cabeca inclinada alem de LadderPitchDeg vira olhar
+// inclinado; nivelada, vira olhar nivelado.
+typedef float*(__fastcall* LookDir_t)(void* self, void* edx);   // thiscall sem args: devolve this+0x94
+static LookDir_t o_LookDir;
+static PosVel_t o_LadderVel;
+static int g_ladderDeg = 25;             // [VR] LadderPitchDeg: 0 = desligado
+static bool g_inLadder = false;
+static const BYTE kLadderVel[] = {0x83,0xec,0x2c,0x53,0x56,0x57,0x8b,0xf9,0xe8,0x63,0x6e,0xff,0xff,0xf3,0x0f,0x10};
+static const BYTE kLookDir[] = {0x83,0xec,0x4c,0x56,0x8b,0xf1,0x8d,0x86,0xa0,0x00,0x00,0x00,0x50,0x8d,0x4c,0x24};
+static float* __fastcall H_LookDir(void* self, void* edx) {
+    float* d = o_LookDir(self, edx);
+    if (!g_inLadder || !d) return d;
+    vr::HeadPose h; if (!vr::GetHead(&h) || !h.valid) return d;
+    const float fz[3] = {0, 0, -1}; float f[3]; QRot(h.q, fz, f);
+    const float deg = std::asin(std::fmax(-1.0f, std::fmin(1.0f, f[1]))) * 57.2958f;
+    const float n = std::sqrt(d[0] * d[0] + d[1] * d[1]); if (n < 0.1f) return d;
+    // Cabeca nivelada = olhar nivelado: o pitch do mouse (invisivel no headset) nao pode decidir. Copia: nao mexe no do jogo.
+    const float z = std::fabs(deg) < g_ladderDeg ? 0.0f : deg < 0 ? -0.94f : 0.94f, k = std::sqrt(1 - z * z) / n;   // 0,94 = ~70 graus
+    static float out[3]; out[0] = d[0] * k; out[1] = d[1] * k; out[2] = z;
+    static int logs = 0; static float last = 0; if (z != last && logs < 30) { ++logs; Log("Escada: cabeca %.0f graus -> %s", deg, z < 0 ? "desce" : z > 0 ? "sobe" : "nivelado"); } last = z;
+    return out;
+}
+static int __fastcall H_LadderVel(void* self, void* edx, float* vel, float* dir) {
+    g_inLadder = !g_panelFrame && vr::Active();
+    const int r = o_LadderVel(self, edx, vel, dir);
+    g_inLadder = false;
+    return r;
+}
+
 // Depois do UpdateView original: troca a orientacao da camera pela da cabeca (corpo = yaw do jogo; cabeca = pose do headset
 // relativa ao yaw de referencia do recentrar), refaz a matriz de view (LookAtRH, igual ao jogo) e os planos do frustum.
 // Mundo do jogo: Z para cima, mao direita. OpenXR (x,y,z) -> corpo (x, -z, y): direita=X, frente=Y, cima=Z.
@@ -957,6 +988,16 @@ static void Init(HMODULE self) {
         if (r == MH_OK) r = MH_EnableHook((void*)0x5471e0);
         if (r != MH_OK) g_roomScale = 0;
         Log("Hook PhysicsControlled::Velocidade @0x5471e0 -> %s | RoomScale=%d RoomScaleMs=%.0f RoomScaleMaxCm=%.0f", MH_StatusToString(r), g_roomScale, 1000.0f / g_rsGain, g_rsMax * 100.0f / g_worldScale);
+    }
+    g_ladderDeg = (int)GetPrivateProfileIntA("VR", "LadderPitchDeg", 25, ini.c_str());
+    if (codeOk && g_vr && g_headTrack && g_ladderDeg > 0) {   // escadas: inclinar a cabeca decide subir/descer
+        if (!memcmp((void*)0x54e080, kLadderVel, sizeof kLadderVel) && !memcmp((void*)0x53e030, kLookDir, sizeof kLookDir)) {
+            MH_STATUS a = MH_CreateHook((void*)0x53e030, (void*)H_LookDir, (void**)&o_LookDir);
+            if (a == MH_OK) a = MH_EnableHook((void*)0x53e030);
+            MH_STATUS b = MH_CreateHook((void*)0x54e080, (void*)H_LadderVel, (void**)&o_LadderVel);
+            if (b == MH_OK) b = MH_EnableHook((void*)0x54e080);
+            Log("Hook Escada @0x54e080/0x53e030 -> %s/%s | LadderPitchDeg=%d", MH_StatusToString(b), MH_StatusToString(a), g_ladderDeg);
+        } else Log("Escada: prologo NAO confere, sem hook");
     }
     // estereo (opcional, cada um conferido): sem os tres primeiros o jogo segue mono
     if (codeOk && g_vr && g_stereoOn) {
