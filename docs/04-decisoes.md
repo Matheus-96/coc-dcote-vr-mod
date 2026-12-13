@@ -133,6 +133,14 @@ Rodada 8 (2026-12-12): sombras da lanterna e NPCs claros (fase 8e). Pedido do us
 | Etapas | **8e-1** sonda, só log: nome real dos vs; grupos Skinning/Movable; erro entre `matFinal` e mundo × vista-projeção do olho; como separar braços e lanterna dos NPCs; formatos `NULL`/INTZ 1024² aceitos no 9On12. **8e-2** NPCs e móveis no buffer (F4 compara com o antigo). **8e-3** mapa de sombras + PCF, com tecla própria para comparar. Nenhuma começa sem autorização |
 | Desempenho | Se cair dos 60 fps: mapa em 512², depois só os desenhos dentro do cone |
 
+Rodada 9 (2026-12-12): andar físico (room-scale). Relato: andando com o headset só a câmera se move; braços acompanham, mas colisão e "usar" ficam no corpo parado.
+
+| Tema | Decisão |
+|---|---|
+| Corpo | **Sempre** segue a cabeça (sem zona morta): o deslocamento horizontal da cabeça vira velocidade somada à do analógico em `0x5471e0`; a física do jogo faz a colisão |
+| Parede | A câmera **para na parede**: o desvio câmera−corpo fica limitado (`RoomScaleMaxCm=15`); o excesso é descartado |
+| Ordem | Direto, sem sonda; `[VR] RoomScale=1` (0 desliga), log "Andar fisico" a cada 5 s para calibrar |
+
 Ambiente: Smart App Control desligado (`VerifiedAndReputablePolicyState` = 0); Defender ativo (pode exigir exclusão de pasta para a DLL do mod).
 
 Em aberto (dependem de fatos, não de preferência), com a regra de decisão já combinada:

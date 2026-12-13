@@ -231,6 +231,10 @@ XML embutido: `UseReachArm` = 0, `DisableActionNodeDuration` = 0,3, `DefaultAdju
 - **Porta movida pelo jogador** (`+0x149` = 1, posto por abrir/fechar com char 0): `0x4fead0` (virtual `+0x70`, a cada quadro nos estados 2 e 3) puxa o jogador para o ponto `+0x74` ou `+0x78` a 2 × a distância por segundo (`+0x150`: 0/1 = qual ponto, 2 = não puxa); `0x4fec30` marca `+0x156`, zera `+0x194` do controlador de movimento (o analógico deixa de mover, `0x5471e0`) e desliga o corpo físico da porta (`+0x157` → `0x4fe0a0`). `0x4febd0(segundos)`, chamada de dentro do abrir/fechar, trava do mesmo jeito com prazo em `+0xc4`, mas **não** marca `+0x156`; o sinal comum é `+0x157` = 0. Basta um quadro com `+0x149` = 0 para `0x4fead0` pôr `+0x150` em 2 e não puxar mais. `0x4fec70` desfaz. Com `+0x149` = 0 (NPC, script) nada disso ocorre.
 - `0x564170(nó, quat)` grava a rotação local; `0x564c80(nó, 0)` refaz as matrizes dele e dos filhos.
 
+## Movimento do jogador e andar físico (estático, 2026-12-12)
+- `CoCPlayerMovement`: `0x541e30` Update → `0x53f4d0` (rotação) e `0x541660` (posição). A posição vem de uma pilha de controladores (`this+0x2c`, topo em `+0x20`); `0x5413d0` copia deles a posição (`+0x40`), olhos (`+0x64`) etc. Tipos: `PhysicsControlled`, `InputControlled`, `ConstrainToPlane`, `Interpolate(BySpeed)`, `Ladder`.
+- `CoCPositionControllerPhysicsControlled`: vtable `0x695ca8`. Virtual `+0x3c` = `0x5471e0(float* vel, float* dir)`: velocidade desejada a partir do analógico × velocidade (`0x53f5c0`) × `+0x190`, `z = 0`; com `+0x194` = 0 devolve zero (porta puxando). Chamada só por `0x546e40` (virtual `+0x08`), que soma o resultado ao corpo físico com `0x4411a0` (`+0x34 += v`, marca `+0xaa`); a integração com colisão fica em `0x4538b0`/`0x455a80` [hipótese: limite de aceleração `+0x3d4`]. Unidade de `vel` (u/s ou u/quadro) **não verificada**: o log "Andar fisico" do teste decide.
+
 ## Cutscenes (fase 5b; análise estática, 2026-12-12)
 | Endereço | O que é |
 |---|---|

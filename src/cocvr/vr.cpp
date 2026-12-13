@@ -758,6 +758,7 @@ bool GetStereo(Stereo* out) { std::lock_guard<std::mutex> l(g_poseMtx); *out = g
 bool StereoTan(float* h, float* v) { std::lock_guard<std::mutex> l(g_poseMtx); *h = g_tanH; *v = g_tanV; return g_tanH > 0 && g_tanV > 0; }
 float RefYaw() { return g_refYaw; }
 void RefPos(float o[3]) { std::lock_guard<std::mutex> l(g_poseMtx); memcpy(o, g_refPos, sizeof g_refPos); }
+void ShiftRefXZ(float dx, float dz) { std::lock_guard<std::mutex> l(g_poseMtx); g_refPos[0] += dx; g_refPos[2] += dz; }
 void SetGammaRamp(const D3DGAMMARAMP* r) {
     if (!r) return;
     if (!g_haveRamp) Log("VR: rampa de gamma do jogo capturada (vermelho 0/64/128/192/255 -> %u %u %u %u %u)", r->red[0], r->red[64], r->red[128], r->red[192], r->red[255]);

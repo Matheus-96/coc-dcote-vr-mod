@@ -44,6 +44,8 @@ bool StereoTan(float* tanH, float* tanV);
 float RefYaw();
 // Posicao da cabeca (LOCAL, metros) no ultimo recentrar: origem da translacao da cabeca (6DoF).
 void RefPos(float out[3]);
+// Andar fisico (RoomScale): a parte horizontal ja levada ao corpo do jogo sai da translacao da cabeca (metros, LOCAL).
+void ShiftRefXZ(float dx, float dz);
 // Fase 8b: feixe da lanterna de um olho, no espaco do olho (-Z frente), unidades do jogo. on = false: sem feixe.
 // tanH/tanV: projecao simetrica com que o frame foi desenhado; p22/p32: _33 e _43 da projecao (z linear = p32 / (d + p22)). Estes quatro valem mesmo com on = false (vista de profundidade).
 // Fase 8c: model = desenha a lanterna na mao; mp = palma, mx/my = eixos da mao (dir e o eixo da lanterna), tudo no espaco do olho; unit = unidades do jogo por metro; lensT = metros da palma ate a lente.

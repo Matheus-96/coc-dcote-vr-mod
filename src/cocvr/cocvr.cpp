@@ -73,6 +73,7 @@ static int g_bodyYaw = 1;              // [VR] BodyYaw: 1 = o corpo do jogador (
 static int g_bodySign = 1;             // [VR] BodySign: -1 inverte o sentido do yaw aplicado ao corpo (se andar for para o lado oposto)
 static bool g_bodyOk = false, g_calib = false; static float g_bodyHeading = 0, g_calibC = 0;   // heading (rad) da linha 0 da matriz do quaternion; c = heading da camera do jogo - heading do corpo
 static float g_bodyQ0[4];
+static void* g_rsMover = nullptr;      // andar fisico: CoCPlayerMovement (self do 0x53f4d0); so o controlador do topo da pilha dele (+0x2c) recebe
 typedef void(__fastcall* RotUpd_t)(void* self, void* edx); static RotUpd_t o_RotUpd;   // 0x53f4d0: PlayerMovement rotation controller -> +0xa0
 static int g_headNode = 1;             // [VR] HeadNode: 1 = tambem gira a matriz de mundo do no da camera (bracos/arma seguem a cabeca)
 static void* g_pNode = nullptr; static float g_nodeOrig[16], g_nodePatched[16]; static bool g_nodePatchedValid = false;
@@ -175,6 +176,7 @@ static void __fastcall H_RotRemove(void* self, void* edx, int idx) { RestoreBody
 static void __fastcall H_RotUpd(void* self, void* edx) {
     RestoreBody(self);
     o_RotUpd(self, edx);
+    g_rsMover = self;                                      // andar fisico: dono da pilha de controladores de posicao (+0x2c)
     if (!g_bodyYaw || !g_headTrack || !vr::Active()) return;
     float q[4]; if (!ReadFloats(self, 0xa0, q, 4)) return;
     float n = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]); if (n < 0.5f || n > 1.5f) return;
@@ -281,6 +283,93 @@ static void XrToGame(const BodyFrame& b, const float* v, float* o) {
     for (int i = 0; i < 3; ++i) o[i] = b.right[i] * x + b.fwd[i] * (-z) + b.up[i] * y;
 }
 
+// Andar fisico (RoomScale): o corpo do jogo segue a cabeca, com colisao do proprio jogo.
+// 0x5471e0 = virtual +0x3c de CoCPositionControllerPhysicsControlled (vtable 0x695ca8; thiscall, 2 args, ret 8): devolve em
+// vel[0..2] a velocidade desejada do jogador (z = 0); 0x546e40 a multiplica por 0x57fbc0 e a soma ao corpo fisico (0x4411a0 -> +0x34).
+// Somamos ali a velocidade que leva o corpo ate a cabeca (o = cabeca - referencia, horizontal, em u). No ApplyHead, o
+// deslocamento inteiro do corpo nos quadros com injecao sai da referencia (vr::ShiftRefXZ): olho = corpo + (cabeca - ref)
+// fica no lugar certo mesmo deslizando na parede ou passando do ponto. O que sobrar acima de g_rsMax e descartado: a
+// camera para na parede. Com o analogico andando nada e injetado nem descontado (so o limite vale).
+typedef int(__fastcall* PosVel_t)(void* self, void* edx, float* vel, float* dir);
+static PosVel_t o_PosVel;
+static int g_roomScale = 1;                       // [VR] RoomScale
+static float g_rsGain = 12.5f, g_rsMax = 15.0f;   // 1/s (de RoomScaleMs) e u (de RoomScaleMaxCm x WorldScale/100)
+static bool g_rsLive = false;                     // ApplyHead do ultimo quadro foi gameplay com base valida
+static float g_rsRight[3], g_rsFwd[3], g_rsRefYaw = 0;   // base do corpo do ultimo ApplyHead
+static bool g_rsInjected = false, g_rsStick = false;     // neste quadro: injetou / analogico movendo
+static struct { int frames, inj, stick, capped, notPlayer; float req, moved, used, drop, maxO, stickVel, stickSpd; int stickN; } g_rsSt{};
+static const BYTE kPosVel[] = {0x83,0xec,0x38,0x56,0x57,0x8b,0xf9,0xe8,0x04,0xdd,0xff,0xff,0xf3,0x0f,0x10,0x40};
+// vetor horizontal do OpenXR (metros) -> jogo (u) na base dada; e o inverso
+static void XrToGameH(const float* right, const float* fwd, float refYaw, float x, float z, float o[2]) {
+    const float ca = std::cos(-refYaw), sa = std::sin(-refYaw), xx = x * ca + z * sa, zz = -x * sa + z * ca;
+    for (int i = 0; i < 2; ++i) o[i] = (right[i] * xx + fwd[i] * (-zz)) * g_worldScale;
+}
+static void GameToXrH(const float* right, const float* fwd, float refYaw, const float c[2], float* x, float* z) {
+    const float xx = (c[0] * right[0] + c[1] * right[1]) / g_worldScale, zz = -(c[0] * fwd[0] + c[1] * fwd[1]) / g_worldScale;
+    const float ca = std::cos(refYaw), sa = std::sin(refYaw);
+    *x = xx * ca + zz * sa; *z = -xx * sa + zz * ca;
+}
+// deslocamento da cabeca ainda nao levado ao corpo, em u do jogo (horizontal)
+static bool HeadOffset(const float* right, const float* fwd, float refYaw, float o[2]) {
+    vr::HeadPose h; if (!vr::GetHead(&h) || !h.valid) return false;
+    float ref[3]; vr::RefPos(ref);
+    XrToGameH(right, fwd, refYaw, h.p[0] - ref[0], h.p[2] - ref[2], o); return true;
+}
+static bool IsPlayerController(void* self) {
+    if (!g_rsMover) return false;
+    __try {
+        char* stack = *(char**)((char*)g_rsMover + 0x2c); if (!stack) return false;
+        const int n = *(int*)(stack + 0x20); if (n <= 0 || n > 16) return false;
+        return *(void**)(stack + (n - 1) * 4) == self;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+static int __fastcall H_PosVel(void* self, void* edx, float* vel, float* dir) {
+    const int r = o_PosVel(self, edx, vel, dir);
+    if (!g_roomScale || !g_rsLive || g_panelFrame || !vr::Active() || !vel) return r;
+    if (!IsPlayerController(self)) { ++g_rsSt.notPlayer; return r; }
+    char canMove = 0; __try { canMove = *((char*)self + 0x194); } __except (EXCEPTION_EXECUTE_HANDLER) { return r; }
+    if (!canMove) return r;                                             // o jogo travou o movimento (porta puxando, script)
+    const float v2 = vel[0] * vel[0] + vel[1] * vel[1];
+    if (v2 > 1.0f) { g_rsStick = true; g_rsSt.stickVel += std::sqrt(v2); return r; }   // analogico: a cabeca espera
+    float o[2]; if (!HeadOffset(g_rsRight, g_rsFwd, g_rsRefYaw, o)) return r;
+    float v[2] = {o[0] * g_rsGain, o[1] * g_rsGain}, n = std::sqrt(v[0] * v[0] + v[1] * v[1]);
+    if (n < 0.5f) return r;                                             // parado (ruido do rastreio)
+    if (n > 300.0f) { v[0] *= 300.0f / n; v[1] *= 300.0f / n; n = 300.0f; }   // ate ~3 m/s
+    vel[0] += v[0]; vel[1] += v[1]; g_rsInjected = true; ++g_rsSt.inj; g_rsSt.req += n;
+    return r;
+}
+// No ApplyHead, antes de usar a referencia: desconta o que o corpo andou (pos = camera do jogo) e limita o restante.
+static void RoomScaleFrame(const float* pos, const float* right, const float* fwd, float refYaw) {
+    static float prev[2]; static bool havePrev = false, injPrev = false; static LARGE_INTEGER tPrev, fq;
+    LARGE_INTEGER t; QueryPerformanceCounter(&t); if (!fq.QuadPart) QueryPerformanceFrequency(&fq);
+    const float dt = havePrev ? (float)((double)(t.QuadPart - tPrev.QuadPart) / fq.QuadPart) : 0; tPrev = t;
+    const bool inj = g_rsInjected, stick = g_rsStick; g_rsInjected = g_rsStick = false;
+    const bool count = (inj || injPrev) && !stick; injPrev = inj;      // a fisica pode andar um quadro depois do pedido
+    memcpy(g_rsRight, right, sizeof g_rsRight); memcpy(g_rsFwd, fwd, sizeof g_rsFwd); g_rsRefYaw = refYaw; g_rsLive = true;
+    float d[2] = {pos[0] - prev[0], pos[1] - prev[1]}; const float dn = std::sqrt(d[0] * d[0] + d[1] * d[1]);
+    const bool dOk = havePrev && dn < 50.0f;                            // teleporte/carga: ignora
+    prev[0] = pos[0]; prev[1] = pos[1]; havePrev = true;
+    ++g_rsSt.frames;
+    if (stick) { ++g_rsSt.stick; if (dOk && dt > 0.001f) { g_rsSt.stickSpd += dn / dt; ++g_rsSt.stickN; } }   // unidade de vel: compara com stickVel
+    if (count && dOk && dn > 0) {                                       // tudo o que o corpo andou sai da referencia
+        float x, z; GameToXrH(right, fwd, refYaw, d, &x, &z); vr::ShiftRefXZ(x, z); g_rsSt.moved += dn; g_rsSt.used += dn;
+    } else if (dOk) g_rsSt.moved += dn;
+    float o[2]; if (!HeadOffset(right, fwd, refYaw, o)) return;
+    const float on = std::sqrt(o[0] * o[0] + o[1] * o[1]); g_rsSt.maxO = std::fmax(g_rsSt.maxO, on);
+    if (on <= g_rsMax) return;
+    const float drop = on - g_rsMax; ++g_rsSt.capped; g_rsSt.drop += drop;   // bloqueado: a camera para na parede
+    const float c[2] = {o[0] / on * drop, o[1] / on * drop}; float x, z;
+    GameToXrH(right, fwd, refYaw, c, &x, &z); vr::ShiftRefXZ(x, z);
+}
+static void RoomScaleLog() {
+    static DWORD last = GetTickCount(); const DWORD now = GetTickCount();
+    if (now - last < 5000) return; last = now;
+    auto& s = g_rsSt;
+    if (s.frames && (s.inj || s.capped || s.stickN || s.notPlayer)) Log("Andar fisico: %d quadros, injetou em %d (media %.0f u/s), outro controlador %d | corpo andou %.0f u, descontado %.0f u, cortado %.0f u (%d quadros no limite), maior desvio %.1f u | analogico em %d: vel do jogo %.1f, camera %.1f u/s",
+        s.frames, s.inj, s.inj ? s.req / s.inj : 0.0f, s.notPlayer, s.moved, s.used, s.drop, s.capped, s.maxO, s.stick, s.stick ? s.stickVel / s.stick : 0.0f, s.stickN ? s.stickSpd / s.stickN : 0.0f);
+    s = {};
+}
+
 // Depois do UpdateView original: troca a orientacao da camera pela da cabeca (corpo = yaw do jogo; cabeca = pose do headset
 // relativa ao yaw de referencia do recentrar), refaz a matriz de view (LookAtRH, igual ao jogo) e os planos do frustum.
 // Mundo do jogo: Z para cima, mao direita. OpenXR (x,y,z) -> corpo (x, -z, y): direita=X, frente=Y, cima=Z.
@@ -291,7 +380,7 @@ static void ApplyHead(void* cam, unsigned totalUpdates) {
     void* node = nullptr; if (!ReadFloats(cam, 0x120, (float*)&node, 1) || !node) return;
     vr::Stereo st; if (!vr::GetStereo(&st)) return;
     g_camSeen = true;
-    if (g_panelFrame) { arms::Release(); handuse::Release(); return; }                  // painel: camera do jogo intacta (cutscene/menu)
+    if (g_panelFrame) { g_rsLive = false; arms::Release(); handuse::Release(); return; }   // painel: camera do jogo intacta (cutscene/menu)
     const vr::HeadPose& h = st.head;
     float pos[3], f0[3], v;
     float u0[3]; if (!ReadFloats(cam, 0x04, pos, 3) || !ReadFloats(cam, 0x10, f0, 3) || !ReadFloats(cam, 0x28, u0, 3)) return;
@@ -327,6 +416,7 @@ static void ApplyHead(void* cam, unsigned totalUpdates) {
     const float fz[3] = {0, 0, -1}, uy[3] = {0, 1, 0}; float hf[3], hu[3];
     QRot(h.q, fz, hf); QRot(h.q, uy, hu);
     const float refYaw = vr::RefYaw();
+    if (g_roomScale) { RoomScaleFrame(pos, right, fwd, refYaw); RoomScaleLog(); }   // antes de qualquer uso da referencia neste quadro
     float a = -refYaw, ca = std::cos(a), sa = std::sin(a);
     float* hv[2] = {hf, hu};
     for (float* p : hv) { float x = p[0] * ca + p[2] * sa, z = -p[0] * sa + p[2] * ca; p[0] = x; p[2] = z; }
@@ -830,6 +920,9 @@ static void Init(HMODULE self) {
     g_eyeOffCm = std::fmax(-60.0f, std::fmin(60.0f, (float)GetPrivateProfileIntA("VR", "EyeOffsetCm", 0, ini.c_str())));
     g_panelCut = (int)GetPrivateProfileIntA("VR", "PanelCutscenes", 1, ini.c_str());
     g_panelMenu = (int)GetPrivateProfileIntA("VR", "PanelMenus", 1, ini.c_str());
+    g_roomScale = (int)GetPrivateProfileIntA("VR", "RoomScale", 1, ini.c_str());
+    { const int ms = std::max(20, (int)GetPrivateProfileIntA("VR", "RoomScaleMs", 80, ini.c_str())); g_rsGain = 1000.0f / ms;
+      g_rsMax = std::max(2, (int)GetPrivateProfileIntA("VR", "RoomScaleMaxCm", 15, ini.c_str())) * g_worldScale / 100.0f; }
     g_lampCfg = (int)GetPrivateProfileIntA("Light", "Lantern", 1, ini.c_str());
     { char b[32]; GetPrivateProfileStringA("Light", "LanternButton", "RStick", b, sizeof b, ini.c_str()); static const char* nm[vr::BtnCount] = {"A", "B", "X", "Y", "Menu", "LStick", "RStick", "LTrig", "RTrig", "LGrip", "RGrip"};
       for (int i = 0; i < vr::BtnCount; ++i) if (!_stricmp(b, nm[i])) g_lampBtn = i; }
@@ -848,14 +941,22 @@ static void Init(HMODULE self) {
         {0x53f4d0, kRotUpd, sizeof kRotUpd, (void*)H_RotUpd, (void**)&o_RotUpd, "PlayerRotation"},
         {0x53f770, kRotRemove, sizeof kRotRemove, (void*)H_RotRemove, (void**)&o_RotRemove, "PlayerRotationRemove"},
     };
+
     bool codeOk = true;
     for (auto& s : sites) if (memcmp((void*)s.va, s.expect, s.len)) { Log("Prologo de %s (0x%x) NAO confere: exe diferente do esperado, sem hooks de codigo", s.name, s.va); codeOk = false; }
+    if (!(codeOk && g_vr && g_headTrack && g_roomScale && !memcmp((void*)0x5471e0, kPosVel, sizeof kPosVel)) && g_roomScale) { Log("Andar fisico: prologo de 0x5471e0 NAO confere ou VR/HeadTrack desligado: RoomScale=0"); g_roomScale = 0; }
 
     if (MH_Initialize() != MH_OK) { Log("MH_Initialize falhou"); return; }
     if (codeOk) for (auto& s : sites) {
         MH_STATUS r = MH_CreateHook((void*)s.va, s.hook, s.orig);
         if (r == MH_OK) r = MH_EnableHook((void*)s.va);
         Log("Hook %s @0x%x -> %s", s.name, s.va, MH_StatusToString(r));
+    }
+    if (codeOk && g_roomScale) {   // andar fisico: corpo do jogo segue a cabeca
+        MH_STATUS r = MH_CreateHook((void*)0x5471e0, (void*)H_PosVel, (void**)&o_PosVel);
+        if (r == MH_OK) r = MH_EnableHook((void*)0x5471e0);
+        if (r != MH_OK) g_roomScale = 0;
+        Log("Hook PhysicsControlled::Velocidade @0x5471e0 -> %s | RoomScale=%d RoomScaleMs=%.0f RoomScaleMaxCm=%.0f", MH_StatusToString(r), g_roomScale, 1000.0f / g_rsGain, g_rsMax * 100.0f / g_worldScale);
     }
     // estereo (opcional, cada um conferido): sem os tres primeiros o jogo segue mono
     if (codeOk && g_vr && g_stereoOn) {
