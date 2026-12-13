@@ -32,7 +32,7 @@ SteamVR e Meta Quest Link não são necessários. Para compilar você mesmo, vej
 3. Abra o jogo uma vez sem VR, para criar as configurações, e feche.
 
 ### 2. Mod
-1. Baixe `coc-vr.zip` em [Releases](https://github.com/Matheus-96/coc-dcote-vr-mod/releases/latest) e extraia.
+1. Baixe o `cocvr-vX.Y.Z.zip` mais recente em [Releases](https://github.com/Matheus-96/coc-dcote-vr-mod/releases/latest) e extraia.
 2. Dê duplo clique em `instalar.bat`: ele acha o jogo e mantém seu `cocvr.ini`.
    Alternativa: copie a pasta `Engine` do zip por cima da raiz do jogo (sobrescreve o `cocvr.ini`).
 
@@ -59,9 +59,10 @@ O mod já vem com VR ligado e pedindo 120 Hz. Para mudar, abra `Engine\scripts\c
 | A | Usar (pelo olhar) |
 | B | Inventário |
 | X | Recarregar |
-| Y | Backspace |
+| Y | Segurar: roda de armas. Toque: última arma e pular cena |
+| Mão livre no cano (espingarda, Tommy gun, carabina) | Apoio com as duas mãos |
 | Clique do analógico esquerdo | Shift |
-| Clique do analógico direito | Lanterna (não funciona com arma de duas mãos) |
+| Clique do analógico direito | Captura de tela |
 | Menu | Toque: Esc. Segurar: recentralizar |
 
 Com `Hand=L`, os gatilhos trocam de lado. Os botões podem ser remapeados em `[Controls]` no `cocvr.ini`.
@@ -71,6 +72,7 @@ Nos menus, aponte o controle para o painel e aperte o gatilho.
 
 | Tecla | Função |
 |---|---|
+| F1 | Liga/desliga a mira de duas mãos |
 | F2 | Liga/desliga a normal suavizada dos personagens na luz da lanterna (comparar) |
 | F3 | Liga/desliga as sombras da lanterna |
 | F4 | Alterna a luz nova da lanterna |
@@ -78,6 +80,7 @@ Nos menus, aponte o controle para o painel e aperte o gatilho.
 | F6 | Com `Hand=L`: espelha os braços |
 | F7 | Ajusta a arma na mão (segure o grip esquerdo, mova e solte) |
 | F8 | Recentraliza |
+| F10 | Liga/desliga o facho da lanterna no ar |
 | F9 | Captura de tela em `Engine\scripts\prints` |
 | F11 | Teste: dá as armas e munição |
 | F12 | Liga/desliga o escurecimento |
@@ -102,7 +105,7 @@ cd coc-dcote-vr-mod
 .\scripts\build.bat        # mod (cocvr.asi)
 .\scripts\build-gui.bat    # GUI (cocvr-config.exe)
 .\scripts\deploy.bat       # instala direto no jogo
-.\scripts\package.bat      # gera dist\coc-vr.zip (o que vai na release)
+.\scripts\package.bat      X.Y.Z   # gera dist\cocvr-vX.Y.Z.zip (o que vai na release)
 ```
 
 Se o jogo ou o Build Tools estiverem em outra pasta, ajuste `GAME` em `scripts\deploy.bat` e `VS` em `scripts\build.bat`.

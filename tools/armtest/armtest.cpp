@@ -188,6 +188,8 @@ int main() {
             // mirar para o lado oposto da mao da arma (o braco de apoio cruza o corpo): continua preso, com a mira de duas maos
             g_tw.aim = true; { const V3 v0 = A2 - gunPt(); for (int k = 1; k <= 40; ++k) { const float th = -2.2f * k / 40, c = cosf(th), sn = sinf(th); put(supC, gunPt() + V3{v0.x * c - v0.y * sn, v0.x * sn + v0.y * c, v0.z}); step(2); } } step(30);   // arco em volta da mao da arma (distancia constante), da esquerda para a direita pela frente
             { const bool kept = g_tw.att; printf("7c[%s]: apoio cruzando o corpo: preso %d, ombro->ponto %.0f de %.0f\n", g_left ? "L" : "R", (int)kept, Len(g_tw.A - g_arm[0].sh0), g_arm[0].reach); if (!kept) { puts("7c: soltou ao mirar para o lado oposto"); ++tbad; } }
+            mount("cruzando o corpo");                                       // cano fora do plano de simetria: pega reflexao errada em Hand=L
+            { float p[3], d[3]; g_tw.grip = false; step(3); if (!LampRay(p, d)) { puts("8g: sem TwoHandGrip nao ha feixe"); ++tbad; } g_tw.grip = true; }
             g_tw.aim = false; put(supC, A2 + V3{0, 0, 8}); step(30);
             // fora do alcance do braco: nao prende
             put(supC, A2 + V3{0, 0, 8}); step(3); if (!g_tw.att) { puts("7c: nao prendeu de novo"); ++tbad; }

@@ -862,12 +862,15 @@ Pedido: "vamos implementar 7c". Decisões do grill no roadmap (7c).
 ## 2026-12-13 — Fase 7c aprovada no headset (espingarda)
 Usuário: "funcionou". Ajuste pedido: mão de apoio um pouco mais à frente → `[ArmsGrip] S48=6,0,0` (ini instalado e do repositório); aprovado. Falta estender a outras armas (`TwoHandWeapons`: 49 tommygun, 252 lightninggun, 53 rifle por último) e ajustar o `S<ID>` de cada uma. Backup: `build/backup/cocvr_7c_antes.*`.
 
-## 2026-12-13 — Fase 8g: lanterna em arma de duas mãos (compilada, NÃO instalada nem testada no headset)
+## 2026-12-13 — Fase 8g: lanterna em arma de duas mãos (instalada, NÃO testada no headset; backup `build/backup/cocvr_8g_antes.asi`)
 Pedido: "pode implementar 8g". Decisões na rodada 13.
 - `arms.cpp`: `CaptureLampMount` (depois de `PlaceWeapon`, antes de `MirrorTorso`): origem = ponto de apoio (`g_w.sup` + ajustes `W`/`S`), direção = cano; não depende de `TwoHandWeapons` (vale para a 252); `LampRay` devolve em LOCAL do OpenXR.
 - `cocvr.cpp`/`lightmath.h` (`ForEyeRay`): feixe com offset 0, sem modelo e sem punho de lanterna; sombras seguem o mesmo feixe. `wheel.cpp`: lanterna não fica mais cinza.
 - `armtest`: origem x apoio e direção x cano 0,000 (preso e solto, `Hand=R`/`L`). `lighttest` ok.
-- **Roteiro** (`scripts\deploy.bat`; F11 dá armas): espingarda, carabina, Tommy gun, lightning gun: (1) ligar pela roda (item não cinza); (2) feixe segue o cano, mão presa e solta; (3) nos dois olhos; (4) `Hand=L` e `R`; (5) trocar para revólver/mãos vazias: lanterna volta à mão livre.
+- **Roteiro** (`scripts\deploy.bat`; F11 dá armas): espingarda, carabina, Tommy gun, lightning gun: (1) ligar pela roda (item não cinza); (2) feixe segue o cano, mão presa e solta; (3) nos dois olhos; (4) `Hand=L` e `R`; (5) trocar para revólver/mãos vazias: lanterna volta à mão livre. (6) ver se o cano e a mão estouram de brilho (o feixe nasce no apoio). A lightning gun não tem cobertura offline (ponto de apoio nunca exercitado, pega por alça): é a mais provável de sair errada.
+
+## 2026-12-13 — Release v0.5.0
+Usuário pediu commit e release. O log do jogo (19:41) mostra o feixe no cano com carabina (53) e Tommy (49); espingarda e lightning gun não aparecem. `EyeOffsetCm` do ini do repositório volta a 0 (o 11 era ajuste pessoal). A v0.4.0 só existia como tag local; o conteúdo sai na v0.5.0.
 
 ## 2026-12-13 — Fase 7c: outras armas, botão de print, ajustes (aprovado no headset)
 - Apoio em espingarda (48), tommygun (49) e rifle (53). **Lightninggun (252) fora**: o ponto de encaixe fica ao lado da palma e a mira de duas mãos girava a arma, fazendo prender e soltar a cada ~50 ms. A mira de duas mãos agora gira a arma pelo menor arco até o ponto de encaixe cair na linha mão da arma → apoio.

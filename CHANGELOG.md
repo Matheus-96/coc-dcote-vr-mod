@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.5.0 (2026-12-13)
+
+Primeira release publicada desde a v0.3.0; inclui o que estava na v0.4.0.
+
+### Novo
+- **Roda de armas**: segurar **Y**, mover a mão até o item e soltar (armas, mãos vazias e lanterna). Toque no Y volta à última arma e pula cena.
+- **Mão de apoio** na espingarda, Tommy gun e carabina: aproximar a mão livre do cano prende; a mira vai da mão da arma à de apoio (**F1** alterna). A lightning gun fica só com a mão da arma.
+- **Lanterna com arma de duas mãos**: o feixe sai do ponto de apoio e segue o cano. Testada pouco no headset; a lightning gun não foi conferida.
+- **Print pelo controle**: clique do analógico direito (além de F9), `[VR] ShotButton`.
+- `instalar.bat` cria o atalho **Configurar CoC VR** na raiz do jogo.
+
+### Corrigido
+- Céu aparecia só no olho direito.
+
 ## v0.4.0 (2026-12-13)
 
 ### Novo
