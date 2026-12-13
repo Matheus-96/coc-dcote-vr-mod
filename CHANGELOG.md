@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.4.0 (2026-12-13)
+
+### Novo
+- **`cocvr-config.exe`, interface gráfica para o `cocvr.ini`** (fase 9): .exe único, sem Python. Edita o ini no lugar (comentários e ordem preservados), com controles por tipo (sliders, caixas, teclas, mapeamento de botões) e dicas por campo.
+- **Restaurar e backups:** padrão por campo, aba ou global. Antes do reset global grava `cocvr.ini.bak-AAAAMMDD-HHMMSS`. Opção de manter `[ArmsGrip]` e a altura dos olhos. Menu Backups lista e restaura as cópias.
+- **Perfis nomeados** (ex.: Padrão, Conforto máximo): salvar, carregar e apagar, em `%APPDATA%\cocvr-config\profiles`.
+- **Instalação em um passo:** o zip da release espelha a pasta do jogo e traz `instalar.bat` (acha o jogo pelo registro da GOG e **não sobrescreve** o `cocvr.ini` existente). Copiar a pasta `Engine` à mão também funciona.
+- Scripts: `build-gui.bat` (gera o .exe), `package.bat` (monta o zip), `deploy.bat` instala também a GUI.
+
+### Observações
+- O mod em si (`cocvr.asi`) é o mesmo da v0.3.0; só a GUI e a instalação mudaram.
+- O .exe da GUI foi testado só numa máquina com Python; o Windows pode mostrar o aviso do SmartScreen (binário sem assinatura).
+- README: instalação por release é o caminho principal; compilar virou opcional.
+
 ## v0.3.0 (2026-12-13)
 
 ### Novo
