@@ -152,3 +152,13 @@ Em aberto (dependem de fatos, não de preferência), com a regra de decisão já
 
 Achado extra (análise estática, 2026-12-11): `0x434fd0` = `UpdateView` (`0x434ca0`) + `0x434c30`; tem 3 chamadores (`0x428ae0`, `0x539ba0`, `0x587c40`). `0x434fe0` tem 16 chamadores (`0x426c00`, `0x428ae0`, `0x51d750`, `0x51d950`, `0x524b20`, `0x524eb0`, `0x539b10`, `0x539e60`, `0x53a7c0`, `0x587d50`, `0x5d8860`, `0x5e3ca0`, `0x60bf40`, `0x60cb10`, `0x60cbd0`, `0x60cd90`). A câmera é usada por muitos sistemas; a função "renderizar a cena do jogador" **não** foi identificada estaticamente. Seguir por análise dinâmica (hooks com log) na fase 1, não por mais leitura estática.
 
+
+
+Rodada 10 (2026-12-13): lanterna mais forte e facho no ar (fase 8f). Pedido: iluminava pouco, alcance curto, feixe pouco visível. Reverte "sem facho no ar" da rodada 6.
+
+| Tema | Decisão |
+|---|---|
+| Alcance e queda | `RangeM` 10→18. Queda `att^BeamFalloff` (antes `att²`; padrão 1,2), segura o brilho até mais longe; perto quase igual. `BeamLight` 40→50 |
+| Facho no ar | Ray-march por pixel no `light.hlsl` (olho→pixel, ou até o alcance no céu), cone×queda, leve fase (mais forte olhando ao longo do feixe), jitter por pixel. **Sem sombra** nesta versão (etapa futura se ficar bom) |
+| Custo | `BeamVolSteps` 8 (1–16), `BeamVol` 12 %, `BeamVolOn`; tecla **F10** (`BeamVolKey`) alterna e relê o ini. `light.hlsl` 435/512 instruções |
+| Validação | Só no headset; sem commit até aprovar |

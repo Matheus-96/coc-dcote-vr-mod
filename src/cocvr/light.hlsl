@@ -11,6 +11,7 @@
 // Fase 8e-3 (mapa de sombras da lanterna, s5 = INTZ gravado na 1a passada): c9-c12 = linhas da matriz espaco do olho -> recorte da lanterna;
 // c13: x = 1/tamanho do mapa, y = 1 com sombra, z = raio do PCF (texels), w = vies fixo (unidades); c14: x = _33, y = _43 da projecao da lanterna,
 // z = vies por distancia (unidades por unidade). A visibilidade multiplica a luz nos dois caminhos (buffer e feixe antigo).
+// Fase 8f: c15: x = expoente da queda (1 = linear), y = intensidade do facho no ar (0 = sem), z = amostras do facho (1..16), w = distancia maxima do facho / alcance (fade na metade final).
 // Fase 8e-4: s6 = 2o alvo do buffer (r = N.L da lanterna com a normal do vertice e o relevo, a = 1 nos NPCs); c8.w = 1 quando existe.
 sampler img : register(s0);
 sampler lut : register(s1);
@@ -34,6 +35,7 @@ float4 c11 : register(c11);
 float4 c12 : register(c12);
 float4 c13 : register(c13);
 float4 c14 : register(c14);
+float4 c15 : register(c15);
 
 void mainVS(float4 p : POSITION, out float4 o : POSITION) { o = p; }
 
@@ -74,7 +76,7 @@ float4 mainPS(float2 vpos : VPOS) : COLOR {
     float k = saturate((dot(V, c3.xyz) / dist - c2.w) * c3.w);
     k = k * k * (3.0 - 2.0 * k);
     float att = saturate(1.0 - dist * c1.w);
-    float f = k * att * att * c0.w * (d < 0.99999 ? 1.0 : 0.0);
+    float f = k * pow(att, c15.x) * c0.w * (d < 0.99999 ? 1.0 : 0.0);
     [branch] if (f > 0.0) f *= Shadow(P);
     float3 outc;
     float da = tex2Dlod(dalb, float4(uv, 0, 0)).r;
@@ -101,6 +103,27 @@ float4 mainPS(float2 vpos : VPOS) : COLOR {
         float3 os = saturate(l + (o - l) * c5.z);
         float3 lit = saturate(c4.rgb * (os * lift * c5.x + c4.w));
         outc = lerp(dk, max(lit, dk), f * c8.z);
+    }
+    // Fase 8f: facho no ar. Soma o feixe (cone x queda) ao longo do raio olho -> pixel (ou ate o alcance, no ceu); sem sombra.
+    [branch] if (c15.y > 0.0 && c0.w > 0.0) {
+        float3 rd = normalize(float3((2.0 * uv.x - 1.0) * c6.z, (1.0 - 2.0 * uv.y) * c6.w, -1.0));
+        float vmax = c15.w / c1.w;
+        float tmax = min(d < 0.99999 ? length(P) : 1e9, vmax);
+        float dt = tmax / c15.z;
+        float jit = frac(52.9829189 * frac(dot(floor(vpos), float2(0.06711056, 0.00583715))));
+        float acc = 0.0;
+        [loop] for (int i = 0; i < 16; ++i) {
+            if (i >= (int)c15.z) break;
+            float3 Q = rd * ((i + jit) * dt);
+            float3 W = Q - c2.xyz;
+            float wd = max(length(W), 0.001);
+            float wk = saturate((dot(W, c3.xyz) / wd - c2.w) * c3.w);
+            wk = wk * wk * (3.0 - 2.0 * wk);
+            float wa = saturate(1.0 - wd * c1.w);
+            acc += wk * wa * wa * saturate((vmax - length(Q)) * (2.0 / vmax));
+        }
+        float ph = 0.4 + 0.6 * pow(saturate(dot(rd, c3.xyz)), 2.0);
+        outc = saturate(outc + c4.rgb * (acc * dt * c1.w * c15.y * ph));
     }
     float g = saturate(zl * c1.z);
     return float4(lerp(outc, float3(g, g, g), c0.z), 1);

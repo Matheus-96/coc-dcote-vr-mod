@@ -57,7 +57,7 @@ int g_darkOn = 1, g_darkKey = VK_F12; float g_darkExp = 1.0f, g_darkKnee = 0.6f;
 // fase 8b: profundidade do jogo como textura INTZ (o jogo desenha nela) e feixe da lanterna por olho
 IDirect3DTexture9* g_gameDepth = nullptr; IDirect3DSurface9* g_gameDepthSurf = nullptr; bool g_depthView = false; int g_depthViewKey = VK_F11;
 // fase 8d-2: luz nova sobre a cor da textura (ps_3_0 + vs_3_0); BeamModel 0 = feixe aprovado da 8b/8c (gamma_ps), 1 = luz nova onde ha cenario gravado
-int g_beamModel = 1, g_beamModelKey = VK_F4, g_normalPx = 1; float g_beamLight = 0.40f, g_beamObj = 0.5f; std::string g_lightIni; bool g_light3Failed = false;
+int g_beamModel = 1, g_beamModelKey = VK_F4, g_normalPx = 1; float g_beamLight = 0.40f, g_beamObj = 0.5f, g_beamFall = 1.2f, g_beamVol = 0.12f; int g_beamVolSteps = 8, g_beamVolRange = 6, g_beamVolOn = 1, g_beamVolKey = VK_F10; std::string g_lightIni; bool g_light3Failed = false;
 IDirect3DVertexShader9* g_vs3 = nullptr; IDirect3DPixelShader9* g_ps3 = nullptr; IDirect3DVertexDeclaration9* g_decl3 = nullptr;
 EyeLight g_eyeLight[2] = {}; float g_beamTint[3] = {1.0f, 0.93f, 0.75f}, g_beamGain = 2.0f, g_beamFloor = 0.08f, g_beamLift = 0.0f, g_beamSat = 1.0f;
 D3DGAMMARAMP g_ramp; bool g_haveRamp = false, g_rampDirty = false, g_captureFailed = false; UINT g_eyeW = 0, g_eyeH = 0;
@@ -585,6 +585,9 @@ void DrawLampModel(IDirect3DDevice9* dev, const EyeLight& el, bool inPass = fals
 // Valores da luz nova; relidos do ini a cada F4 (ajuste sem reiniciar o jogo)
 void ReadLight3(const char* ini) {
     g_beamLight = GetPrivateProfileIntA("Light", "BeamLight", 40, ini) / 100.0f; g_beamObj = GetPrivateProfileIntA("Light", "BeamObj", 50, ini) / 100.0f;
+    g_beamFall = GetPrivateProfileIntA("Light", "BeamFalloff", 120, ini) / 100.0f; if (g_beamFall < 0.2f) g_beamFall = 0.2f;   // fase 8f
+    g_beamVol = GetPrivateProfileIntA("Light", "BeamVol", 12, ini) / 100.0f; g_beamVolSteps = (int)GetPrivateProfileIntA("Light", "BeamVolSteps", 8, ini); g_beamVolSteps = g_beamVolSteps < 1 ? 1 : g_beamVolSteps > 16 ? 16 : g_beamVolSteps;
+    g_beamVolRange = (int)GetPrivateProfileIntA("Light", "BeamVolRangeM", 6, ini);   // 8f: alcance do facho no ar (m)
     g_normalPx = (int)GetPrivateProfileIntA("Light", "NormalPx", 1, ini); if (g_normalPx < 1) g_normalPx = 1;
     static bool first = true; if (!first) shadow::ReadTuning(); first = false;   // F4 rele tambem o vies e a suavidade das sombras
 }
@@ -649,6 +652,8 @@ bool GammaPass(IDirect3DDevice9* dev, IDirect3DSurface9* dst, int eye) {
             if (shadow::ForEye(eye, S, s13, s14, &st)) dev->SetTexture(5, st);
             if (av.normal) dev->SetTexture(6, av.normal);
             dev->SetPixelShaderConstantF(9, S, 4); dev->SetPixelShaderConstantF(13, s13, 1); dev->SetPixelShaderConstantF(14, s14, 1);
+            const float c15[4] = {g_beamFall, g_beamVolOn ? g_beamVol : 0.0f, (float)g_beamVolSteps, std::fmin(1.0f, (float)g_beamVolRange / std::fmax(1.0f, (float)GetPrivateProfileIntA("Light", "RangeM", 18, g_lightIni.c_str())))};   // fase 8f
+            dev->SetPixelShaderConstantF(15, c15, 1);
             static int logged = 0; if (logged < 2) { ++logged; Log("Luz: luz nova (8d-2) no olho %d", eye); }
         }
     }
@@ -757,6 +762,7 @@ bool PanelPoint(int hand, float* u, float* v, int* pw, int* ph) {
 bool GetStereo(Stereo* out) { std::lock_guard<std::mutex> l(g_poseMtx); *out = g_cur; return g_cur.head.valid; }
 bool StereoTan(float* h, float* v) { std::lock_guard<std::mutex> l(g_poseMtx); *h = g_tanH; *v = g_tanV; return g_tanH > 0 && g_tanV > 0; }
 float RefYaw() { return g_refYaw; }
+void AddRefYaw(float rad) { g_refYaw = g_refYaw.load() + rad; }
 void RefPos(float o[3]) { std::lock_guard<std::mutex> l(g_poseMtx); memcpy(o, g_refPos, sizeof g_refPos); }
 void ShiftRefXZ(float dx, float dz) { std::lock_guard<std::mutex> l(g_poseMtx); g_refPos[0] += dx; g_refPos[2] += dz; }
 void SetGammaRamp(const D3DGAMMARAMP* r) {
@@ -833,6 +839,7 @@ bool Init(const char* ini) {
     g_depthViewKey = (int)GetPrivateProfileIntA("Light", "DepthViewKey", VK_F11, ini);
     g_beamTint[0] = GetPrivateProfileIntA("Light", "BeamR", 100, ini) / 100.0f; g_beamTint[1] = GetPrivateProfileIntA("Light", "BeamG", 93, ini) / 100.0f; g_beamTint[2] = GetPrivateProfileIntA("Light", "BeamB", 52, ini) / 100.0f;
     g_beamModel = (int)GetPrivateProfileIntA("Light", "BeamModel", 1, ini); g_beamModelKey = (int)GetPrivateProfileIntA("Light", "BeamModelKey", VK_F4, ini);
+    g_beamVolOn = (int)GetPrivateProfileIntA("Light", "BeamVolOn", 1, ini); g_beamVolKey = (int)GetPrivateProfileIntA("Light", "BeamVolKey", VK_F10, ini);
     g_lightIni = ini; ReadLight3(ini);
     g_beamGain = GetPrivateProfileIntA("Light", "BeamGain", 75, ini) / 100.0f; g_beamFloor = GetPrivateProfileIntA("Light", "BeamFloor", 1, ini) / 100.0f; g_beamLift = GetPrivateProfileIntA("Light", "BeamLift", 25, ini) / 100.0f; g_beamSat = GetPrivateProfileIntA("Light", "BeamSat", 140, ini) / 100.0f;
     g_dumpDir = ini; g_dumpDir = g_dumpDir.substr(0, g_dumpDir.find_last_of("\\/") + 1);
@@ -895,6 +902,7 @@ void OnPresent(IDirect3DDevice9* dev, const FrameInfo& fi) {
 
     albedo::PollKeys(); shadow::PollKeys();               // fase 8d-1: vista do buffer de cor da textura
     static bool bmDown = false;       // fase 8d-2: feixe aprovado <-> luz nova
+    if (g_beamVolKey) { static bool bvDown = false; const bool k = (GetAsyncKeyState(g_beamVolKey) & 0x8000) != 0; if (k && !bvDown) { g_beamVolOn = !g_beamVolOn; ReadLight3(g_lightIni.c_str()); Log("Luz: facho no ar %s (BeamVol=%.2f, %d amostras, BeamFalloff=%.2f)", g_beamVolOn ? "ligado" : "desligado", g_beamVol, g_beamVolSteps, g_beamFall); } bvDown = k; }
     if (g_beamModelKey) { const bool k = (GetAsyncKeyState(g_beamModelKey) & 0x8000) != 0; if (k && !bmDown) { g_beamModel = !g_beamModel; ReadLight3(g_lightIni.c_str()); Log("Luz: BeamModel=%d (%s) | relido do ini: BeamLight=%.2f BeamObj=%.2f NormalPx=%d", g_beamModel, g_beamModel ? "luz nova sobre a cor da textura" : "feixe aprovado da 8c", g_beamLight, g_beamObj, g_normalPx); } bmDown = k; }
     static bool dvDown = false;       // F11: mostra a profundidade lida em cinza (diagnostico da 8b)
     if (g_depthViewKey) { const bool k = (GetAsyncKeyState(g_depthViewKey) & 0x8000) != 0; if (k && !dvDown) { g_depthView = !g_depthView; Log("Luz: vista de profundidade %s", g_depthView ? (g_gameDepth ? "LIGADA" : "LIGADA (mas o jogo nao tem depth INTZ)") : "desligada"); } dvDown = k; }
