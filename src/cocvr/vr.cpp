@@ -725,9 +725,10 @@ bool WritePng(const char* path, const std::vector<unsigned char>& px, UINT w, UI
     fclose(f); return true;
 }
 // Atalho de print ([VR] ShotKey, padrao F9): grava o olho esquerdo (a imagem do headset, ja com gamma/escurecimento/lanterna) em prints\print_AAAAMMDD_HHMMSS.png ao lado do ini.
-int g_shotKey = VK_F9;
+int g_shotKey = VK_F9, g_shotBtn = BtnRStick;   // g_shotBtn: botao do controle que tambem tira o print (-1 = nenhum)
 void TakeShot(IDirect3DDevice9* dev) {
-    static bool down = false; const bool k = g_shotKey && (GetAsyncKeyState(g_shotKey) & 0x8000) != 0; const bool fire = k && !down; down = k;
+    static bool down = false; const bool k = g_shotKey && (GetAsyncKeyState(g_shotKey) & 0x8000) != 0; bool fire = k && !down; down = k;
+    { static unsigned last = 0; static bool have = false; Pad pad; if (g_shotBtn >= 0 && GetPad(&pad)) { if (have && pad.presses[g_shotBtn] != last) fire = true; last = pad.presses[g_shotBtn]; have = true; } }
     if (!fire) return;
     CreateDirectoryA((g_dumpDir + "prints").c_str(), nullptr);
     SYSTEMTIME t; GetLocalTime(&t); char path[300]; snprintf(path, sizeof path, "%sprints\\print_%04d%02d%02d_%02d%02d%02d.png", g_dumpDir.c_str(), t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
@@ -835,6 +836,8 @@ bool Init(const char* ini) {
     g_darkKey = (int)GetPrivateProfileIntA("Light", "DarkKey", VK_F12, ini);
     g_depthProbe = GetPrivateProfileIntA("Light", "DepthProbe", 1, ini) != 0;
     g_shotKey = (int)GetPrivateProfileIntA("VR", "ShotKey", VK_F9, ini);
+    { char b[32]; GetPrivateProfileStringA("VR", "ShotButton", "RStick", b, sizeof b, ini); static const char* nm[BtnCount] = {"A", "B", "X", "Y", "Menu", "LStick", "RStick", "LTrig", "RTrig", "LGrip", "RGrip"};
+      g_shotBtn = -1; for (int i = 0; i < BtnCount; ++i) if (!_stricmp(b, nm[i])) g_shotBtn = i; }
     g_lampBias = (float)GetPrivateProfileIntA("Light", "LampBiasCm", 1, ini); g_lampInPassCfg = (int)GetPrivateProfileIntA("Light", "LampInPass", 1, ini);
     g_lampLenCm = (float)GetPrivateProfileIntA("Light", "LampLenCm", 16, ini);
     g_lampDepth = (int)GetPrivateProfileIntA("Light", "LampDepth", 1, ini);

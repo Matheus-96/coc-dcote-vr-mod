@@ -27,6 +27,7 @@ R = [
 ("VR","StageState",AV,"Estado D3D12 do recurso",I,0,0,3,"","Estado D3D12 em que o recurso desembrulhado chega: 0 COMMON, 1 RENDER_TARGET, 2 PIXEL_SHADER_RESOURCE, 3 COPY_SOURCE.",None),
 
 ("VR","ShotKey",TK,"Tecla de print",V,120,0,255,"","Grava o olho esquerdo em prints\\print_DATA.png ao lado do ini (só em gameplay estéreo). Nenhuma = desliga.",None),
+("VR","ShotButton",C,"Botão de print",("choice",[["","Nenhum"],["RStick","Clique do analógico direito"],["LStick","Clique do analógico esquerdo"],["X","X"],["A","A"],["B","B"],["Y","Y"],["LGrip","Grip esquerdo"],["RGrip","Grip direito"]]),"RStick",None,None,"","Botão do controle que também grava o print (o olho esquerdo, em prints\\print_DATA.png). A tecla de print continua valendo.",None),
 ("VR","EyeCacheReset",AV,"Zerar cache de estados entre os olhos",B,1,0,1,"","1 = entre os dois olhos, zera o cache de estados do jogo como o Present faz (tentativa para o céu só no olho direito). 0 desliga.",None),
 ("VR","AutoHeightReset",CF,"Recentrar altura ao voltar de menu",B,1,0,1,"","1 = ao voltar de menu/pausa/cutscene, a altura atual da cabeça vira a referência (F8 ou Menu segurado recentram tudo).",None),
 ("VR","BobFilterMs",CF,"Suavizar balanço ao andar",I,0,0,1000,"ms","Balanço vertical da câmera ao andar. Maior que 0 desenha os olhos na altura suavizada (constante de tempo, ex. 150). 0 = sem filtro.",None),
@@ -75,6 +76,12 @@ R = [
 ("Arms","RealMuzzle",AR,"Tiro sai do cano",B,1,0,1,"","1 = o tiro sai do cano; 0 = origem calculada pelo jogo (plano do jogador).",("Enable",nz,"os braços precisam estar ligados")),
 ("Arms","Fingers",AR,"Dedos animados",B,1,0,1,"","1 = o grip fecha a mão e o gatilho dobra o indicador (na mão com arma vale a pose da animação).",("Enable",nz,"os braços precisam estar ligados")),
 ("Arms","AdjustKey",TK,"Tecla de ajuste da arma na mão",V,118,0,255,"","Liga o ajuste: segure o grip esquerdo e mova a arma; solte para gravar em [ArmsGrip]. Nenhuma = sem tecla.",None),
+("Arms","TwoHandGrip",AR,"Mão de apoio na arma de duas mãos",B,1,0,1,"","Aproximar a mão livre do ponto de encaixe da arma (prende a 12 cm, solta a 20 cm) fecha o punho e leva a mão para a arma. Presa, o grip dessa mão não interage com o mundo.",("Enable",nz,"os braços precisam estar ligados")),
+("Arms","TwoHandAim",AR,"Mira de duas mãos",B,1,0,1,"","Com a mão de apoio presa, o cano aponta da mão da arma para o controle de apoio. 0 = só a mão da arma mira.",("TwoHandGrip",nz,"a mão de apoio precisa estar ligada")),
+("Arms","TwoHandPoseWeapons",AR,"Armas com punho da animação (IDs)",S,"49",None,None,"","IDs de nó em que a mão de apoio usa a rotação da animação do jogo (punho natural, sem torcer) em vez da rotação do controle. Padrão: 49 (tommygun).",("TwoHandGrip",nz,"a mão de apoio precisa estar ligada")),
+("Arms","TwoHandKey",TK,"Tecla da mira de duas mãos",V,112,0,255,"","Alterna a mira de duas mãos em tempo real (padrão F1). Nenhuma = sem tecla.",None),
+("Arms","TwoHandWeapons",AR,"Armas com mão de apoio (IDs)",S,"48,49,53",None,None,"","IDs de nó separados por vírgula: 48 espingarda, 49 tommygun, 53 rifle. A lightninggun (252) ficou de fora de propósito.",("TwoHandGrip",nz,"a mão de apoio precisa estar ligada")),
+("ArmsGrip","S<ID>",AR,"Ponto de encaixe da mão de apoio (por arma)",S,"",None,None,"","S<ID do nó> = frente,direita,cima (u do modelo), somado ao ponto da animação do jogo. Padrões: S48=12,0,0 e S49=8,0,3.",None),
 ("ArmsGrip","W<ID>",AR,"Posição da arma na mão (por arma)",S,"",None,None,"","W<ID do nó> = frente,direita,cima (u do modelo), gravado pelo modo de ajuste. IDs: 48 espingarda, 49 tommygun, 50 revólver, 51 coltsemi, 53 rifle, 56 pé de cabra, 69 faca, 252 lightninggun.",None),
 
 ("HandUse","Enable",IN,"Interação pela mão",B,1,0,1,"","Mão perto do alvo + grip = \"usar\" do jogo (portas, itens, botões). Com arma, só a mão livre; sem arma, as duas. O botão A continua pelo olhar.",None),
@@ -106,7 +113,7 @@ R = [
 ("Light","ForceNoMSAA",LZ,"Sem MSAA",B,1,0,1,"","Cria o device sem MSAA (o depth multisample não é legível em shader; sem MSAA ele pode virar INTZ). Necessário para a profundidade INTZ.",None),
 ("Light","DepthINTZ",LZ,"Profundidade INTZ",B,1,0,1,"","O jogo desenha a profundidade numa textura INTZ. Precisa de \"Sem MSAA\". Base da luz nova e das sombras.",("ForceNoMSAA",nz,"precisa de \"Sem MSAA\" ligado")),
 ("Light","DepthViewKey",TK,"Tecla da vista de profundidade",V,0,0,255,"","Diagnóstico: cinza = distância; preto = perto, branco = 20 m ou mais. Nenhuma = sem tecla.",None),
-("Light","Lantern",LA,"Lanterna",B,1,0,1,"","Lanterna disponível. Não faz nada com arma de duas mãos.",None),
+("Light","Lantern",LA,"Lanterna",B,1,0,1,"","Lanterna disponível. Com arma de duas mãos o feixe sai do ponto de apoio, na direção do cano.",None),
 ("Light","LanternButton",LA,"Botão extra da lanterna",("choice",[["","Nenhum (só pela roda)"],["RStick","Clique do analógico direito"],["LStick","Clique do analógico esquerdo"],["A","A"],["B","B"],["X","X"],["Y","Y"],["LGrip","Grip esquerdo"],["RGrip","Grip direito"]]),"",None,None,"","A lanterna é ligada pela roda de armas; aqui dá para dar a ela também um botão Touch.",("Lantern",nz,"a lanterna precisa estar ligada")),
 ("Light","ConeInDeg",LA,"Cone: miolo pleno",I,13,1,90,"°","Meio-ângulo do miolo pleno do feixe.",("Lantern",nz,"a lanterna precisa estar ligada")),
 ("Light","ConeOutDeg",LA,"Cone: borda",I,25,1,90,"°","Meio-ângulo da borda do feixe.",("Lantern",nz,"a lanterna precisa estar ligada")),
@@ -168,6 +175,7 @@ def main():
         if hi is not None: e["max"] = hi
         if unit: e["unit"] = unit
         if key == "W<ID>": e["pattern"] = r"^W\d+$"
+        if key == "S<ID>": e["pattern"] = r"^S\d+$"
         if dep:
             k, cond, why = dep
             dd = {"key": k if "." in k else f"{sec}.{k}", "why": "Desabilitado: " + why + "."}

@@ -21,14 +21,18 @@ inline void Rot(const float q[4], const float v[3], float o[3]) {
 }
 // Feixe de um olho: olho (eq, ep) e controle (hp = palma, haimq = direcao apontada), tudo no espaco LOCAL do OpenXR em metros.
 // offsetM: o feixe nasce tantos metros a frente da palma. coneInDeg/coneOutDeg: meio-angulos; rangeM: alcance em metros.
-inline void ForEye(const float eq[4], const float ep[3], const float hp[3], const float haimq[4], float scale, float offsetM, float coneInDeg, float coneOutDeg, float rangeM, Beam* b) {
-    const float fz[3] = {0, 0, -1}; float aim[3], rel[3] = {hp[0] - ep[0], hp[1] - ep[1], hp[2] - ep[2]}, p[3];
-    Rot(haimq, fz, aim);
+// ForEyeRay: o mesmo com a direcao pronta (unitaria) em vez do quaternio; fase 8g usa com o cano da arma.
+inline void ForEyeRay(const float eq[4], const float ep[3], const float hp[3], const float aim[3], float scale, float offsetM, float coneInDeg, float coneOutDeg, float rangeM, Beam* b) {
+    float rel[3] = {hp[0] - ep[0], hp[1] - ep[1], hp[2] - ep[2]}, p[3];
     for (int i = 0; i < 3; ++i) rel[i] += aim[i] * offsetM;
     RotInv(eq, rel, p); RotInv(eq, aim, b->dir);
     for (int i = 0; i < 3; ++i) b->pos[i] = p[i] * scale;
     const float rad = 3.14159265f / 180;
     b->cosIn = std::cos(coneInDeg * rad); b->cosOut = std::cos(coneOutDeg * rad); b->invRange = 1.0f / (rangeM * scale);
+}
+inline void ForEye(const float eq[4], const float ep[3], const float hp[3], const float haimq[4], float scale, float offsetM, float coneInDeg, float coneOutDeg, float rangeM, Beam* b) {
+    const float fz[3] = {0, 0, -1}; float aim[3]; Rot(haimq, fz, aim);
+    ForEyeRay(eq, ep, hp, aim, scale, offsetM, coneInDeg, coneOutDeg, rangeM, b);
 }
 // Eixos da mao no espaco do olho (fase 8c): x = direita da mao, y = cima da mao (o eixo da lanterna e o dir do feixe). pos = palma, em unidades do jogo.
 inline void HandFrame(const float eq[4], const float ep[3], const float hp[3], const float haimq[4], float scale, float pos[3], float x[3], float y[3]) {

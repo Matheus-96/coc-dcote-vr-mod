@@ -618,8 +618,9 @@ static HRESULT __fastcall H_DevPresent(void* self, void* edx, void* a, void* b, 
 }
 
 // ---------------------------------------------------------------- fase 8b: lanterna (so visual)
-// Estado: o usuario liga/desliga pelo clique do analogico ([Light] LanternButton); com arma de duas maos fica apagada (e o clique nao faz nada).
+// Estado: o usuario liga/desliga pelo clique do analogico ([Light] LanternButton); com arma de duas maos (8g) o feixe sai do ponto de apoio, na direcao do cano, sem modelo.
 static int g_lampCfg = 0, g_lampBtn = -1; static bool g_lampUser = false, g_lampSeen = false, g_lampOn = false; static unsigned g_lampLast = 0; static int g_lampHand = 0;
+static bool g_lampTwo = false;   // 8g: arma de duas maos, feixe no cano (arms::LampRay)
 static float g_lampCone[2] = {20, 35}, g_lampRange = 10, g_lampOffset = 0.06f; static int g_lampModel = 1; static float g_lampUp = 0, g_lampFwd = 0, g_lampPalm = 0.025f;   // (m) deslocamento do modelo: cima da mao / frente (so o modelo; o feixe nao muda)
 //   // modelo deslocado (m) no eixo "cima" da mao; negativo = para baixo, para dentro do punho
 static unsigned g_passSerial = 0, g_lampPassDrawn = 0;   // 8c: contador de passadas estereo; ultima passada em que a lanterna foi desenhada na cena
@@ -633,19 +634,19 @@ static void LampFrame(const vr::Stereo& st) {
         const unsigned n = pd.presses[g_lampBtn]; if (!g_lampSeen) { g_lampLast = n; g_lampSeen = true; }
         const unsigned d = n - g_lampLast; g_lampLast = n;
         if (d && pd.focused && !input::MenuActive()) {
-            if (arms::TwoHanded()) Log("Lanterna: clique ignorado (arma de duas maos, ID %d)", arms::WeaponId());
-            else { g_lampUser = !g_lampUser; Log("Lanterna: %s", g_lampUser ? "LIGADA" : "desligada"); vr::Haptic(g_lampHand, 0.35f, 0.05f); }
+            { g_lampUser = !g_lampUser; Log("Lanterna: %s", g_lampUser ? "LIGADA" : "desligada"); vr::Haptic(g_lampHand, 0.35f, 0.05f); }
         }
     }
     g_lampHand = arms::LeftHanded() ? 1 : 0;      // a mao livre: a oposta da arma
-    const bool on = g_lampUser && !arms::TwoHanded() && st.hand[g_lampHand].valid;
-    if (on != g_lampOn) Log("Lanterna: feixe %s (mao %s, arma ID %d)", on ? "aceso" : "apagado", g_lampHand ? "direita" : "esquerda", arms::WeaponId());
-    g_lampOn = on; arms::SetHold(on && g_lampModel ? g_lampHand : -1);
+    g_lampTwo = arms::TwoHanded(); float mp[3], md[3];
+    const bool on = g_lampUser && (g_lampTwo ? arms::LampRay(mp, md) : st.hand[g_lampHand].valid);
+    if (on != g_lampOn) Log("Lanterna: feixe %s (%s, arma ID %d)", on ? "aceso" : "apagado", g_lampTwo ? "no cano" : g_lampHand ? "mao direita" : "mao esquerda", arms::WeaponId());
+    g_lampOn = on; arms::SetHold(on && g_lampModel && !g_lampTwo ? g_lampHand : -1);
 }
 // Roda de armas (wheel.cpp): liga/desliga sem trocar a arma
 bool LanternOn() { return g_lampUser; }
 bool LanternToggle() {
-    if (g_lampCfg && !arms::TwoHanded()) { g_lampUser = !g_lampUser; vr::Haptic(arms::LeftHanded() ? 1 : 0, 0.35f, 0.05f); }
+    if (g_lampCfg) { g_lampUser = !g_lampUser; vr::Haptic(arms::LeftHanded() ? 1 : 0, 0.35f, 0.05f); }
     return g_lampUser;
 }
 // Constantes do feixe de cada olho (espaco do olho, unidades do jogo) + dados da projecao para ler o INTZ. Mesma amostra dos olhos.
@@ -655,10 +656,13 @@ static void LampEyes(void* cam) {
     static bool logged = false; if (!logged && p22 != 0) { logged = true; Log("Luz: projecao _33=%.6f _43=%.4f -> near %.2f far %.1f", p22, p32, p32 / p22, p32 / (p22 + 1)); }
     for (int e = 0; e < 2; ++e) {
         vr::EyeLight el{}; el.tanH = g_frame.tanH; el.tanV = g_frame.tanV; el.p22 = p22; el.p32 = p32;
-        if (g_lampOn) {
+        float tp[3], td[3];
+        if (g_lampOn && (!g_lampTwo || arms::LampRay(tp, td))) {
             lightmath::Beam b; const vr::HandPose& h = g_frame.st.hand[g_lampHand]; const vr::EyeView& ev = g_frame.st.eye[e];
-            lightmath::ForEye(ev.q, ev.p, h.p, h.aimQ, g_worldScale, g_lampOffset, g_lampCone[0], g_lampCone[1], g_lampRange, &b);
-            if (g_lampModel) { el.model = true; el.unit = g_worldScale; el.lensT = g_lampOffset + g_lampFwd; lightmath::HandFrame(ev.q, ev.p, h.p, h.aimQ, g_worldScale, el.mp, el.mx, el.my);
+            float mp[3], md[3]; const bool mount = g_lampTwo && arms::LampRay(mp, md);
+            if (mount) lightmath::ForEyeRay(ev.q, ev.p, mp, md, g_worldScale, 0, g_lampCone[0], g_lampCone[1], g_lampRange, &b);
+            else lightmath::ForEye(ev.q, ev.p, h.p, h.aimQ, g_worldScale, g_lampOffset, g_lampCone[0], g_lampCone[1], g_lampRange, &b);
+            if (g_lampModel && !g_lampTwo) { el.model = true; el.unit = g_worldScale; el.lensT = g_lampOffset + g_lampFwd; lightmath::HandFrame(ev.q, ev.p, h.p, h.aimQ, g_worldScale, el.mp, el.mx, el.my);
                 const float side = (g_lampHand == 1 ? -1.0f : 1.0f) * g_lampPalm;   // normal da palma: mao direita olha para a esquerda do controle (-x), a esquerda para a direita
                 for (int j = 0; j < 3; ++j) el.mp[j] += (el.my[j] * g_lampUp + el.mx[j] * side) * g_worldScale; }
             el.on = true; memcpy(el.pos, b.pos, sizeof el.pos); memcpy(el.dir, b.dir, sizeof el.dir); el.cosIn = b.cosIn; el.cosOut = b.cosOut; el.invRange = b.invRange;

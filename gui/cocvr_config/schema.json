@@ -228,6 +228,53 @@
   },
   {
    "section": "VR",
+   "key": "ShotButton",
+   "tab": "Controles",
+   "label": "Botão de print",
+   "tip": "Botão do controle que também grava o print (o olho esquerdo, em prints\\print_DATA.png). A tecla de print continua valendo.",
+   "default": "RStick",
+   "type": "choice",
+   "options": [
+    [
+     "",
+     "Nenhum"
+    ],
+    [
+     "RStick",
+     "Clique do analógico direito"
+    ],
+    [
+     "LStick",
+     "Clique do analógico esquerdo"
+    ],
+    [
+     "X",
+     "X"
+    ],
+    [
+     "A",
+     "A"
+    ],
+    [
+     "B",
+     "B"
+    ],
+    [
+     "Y",
+     "Y"
+    ],
+    [
+     "LGrip",
+     "Grip esquerdo"
+    ],
+    [
+     "RGrip",
+     "Grip direito"
+    ]
+   ]
+  },
+  {
+   "section": "VR",
    "key": "EyeCacheReset",
    "tab": "Avançado",
    "label": "Zerar cache de estados entre os olhos",
@@ -946,6 +993,87 @@
    "max": 255
   },
   {
+   "section": "Arms",
+   "key": "TwoHandGrip",
+   "tab": "Braços/Armas",
+   "label": "Mão de apoio na arma de duas mãos",
+   "tip": "Aproximar a mão livre do ponto de encaixe da arma (prende a 12 cm, solta a 20 cm) fecha o punho e leva a mão para a arma. Presa, o grip dessa mão não interage com o mundo.",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "depends": {
+    "key": "Arms.Enable",
+    "why": "Desabilitado: os braços precisam estar ligados.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Arms",
+   "key": "TwoHandAim",
+   "tab": "Braços/Armas",
+   "label": "Mira de duas mãos",
+   "tip": "Com a mão de apoio presa, o cano aponta da mão da arma para o controle de apoio. 0 = só a mão da arma mira.",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "depends": {
+    "key": "Arms.TwoHandGrip",
+    "why": "Desabilitado: a mão de apoio precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Arms",
+   "key": "TwoHandPoseWeapons",
+   "tab": "Braços/Armas",
+   "label": "Armas com punho da animação (IDs)",
+   "tip": "IDs de nó em que a mão de apoio usa a rotação da animação do jogo (punho natural, sem torcer) em vez da rotação do controle. Padrão: 49 (tommygun).",
+   "default": "49",
+   "type": "str",
+   "depends": {
+    "key": "Arms.TwoHandGrip",
+    "why": "Desabilitado: a mão de apoio precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Arms",
+   "key": "TwoHandKey",
+   "tab": "Teclas",
+   "label": "Tecla da mira de duas mãos",
+   "tip": "Alterna a mira de duas mãos em tempo real (padrão F1). Nenhuma = sem tecla.",
+   "default": 112,
+   "type": "vk",
+   "min": 0,
+   "max": 255
+  },
+  {
+   "section": "Arms",
+   "key": "TwoHandWeapons",
+   "tab": "Braços/Armas",
+   "label": "Armas com mão de apoio (IDs)",
+   "tip": "IDs de nó separados por vírgula: 48 espingarda, 49 tommygun, 53 rifle. A lightninggun (252) ficou de fora de propósito.",
+   "default": "48,49,53",
+   "type": "str",
+   "depends": {
+    "key": "Arms.TwoHandGrip",
+    "why": "Desabilitado: a mão de apoio precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "ArmsGrip",
+   "key": "S<ID>",
+   "tab": "Braços/Armas",
+   "label": "Ponto de encaixe da mão de apoio (por arma)",
+   "tip": "S<ID do nó> = frente,direita,cima (u do modelo), somado ao ponto da animação do jogo. Padrões: S48=12,0,0 e S49=8,0,3.",
+   "default": "",
+   "type": "str",
+   "pattern": "^S\\d+$"
+  },
+  {
    "section": "ArmsGrip",
    "key": "W<ID>",
    "tab": "Braços/Armas",
@@ -1366,7 +1494,7 @@
    "key": "Lantern",
    "tab": "Lanterna",
    "label": "Lanterna",
-   "tip": "Lanterna disponível. Não faz nada com arma de duas mãos.",
+   "tip": "Lanterna disponível. Com arma de duas mãos o feixe sai do ponto de apoio, na direção do cano.",
    "default": 1,
    "type": "bool",
    "min": 0,

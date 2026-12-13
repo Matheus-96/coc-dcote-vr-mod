@@ -45,11 +45,10 @@ void Track() {
     g_prev = g_cur; g_cur = i;
 }
 void Refresh() {
-    const bool two = arms::TwoHanded();
     for (int i = 0; i < wheelmath::kItems; ++i) {
         const int w = kItem[i].weapon;
         g_have[i] = w < 0 || Owned(w);
-        g_can[i] = g_have[i] && !(w == kLamp && two);
+        g_can[i] = g_have[i];
     }
 }
 int Select() {                                       // item escolhido -> acao do jogo (0 = nenhuma)

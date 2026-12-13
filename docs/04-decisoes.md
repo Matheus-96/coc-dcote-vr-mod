@@ -187,3 +187,15 @@ Rodada 10 (2026-12-13): lanterna mais forte e facho no ar (fase 8f). Pedido: ilu
 | Facho no ar | Ray-march por pixel no `light.hlsl` (olho→pixel, ou até o alcance no céu), cone×queda, leve fase (mais forte olhando ao longo do feixe), jitter por pixel. **Sem sombra** nesta versão (etapa futura se ficar bom) |
 | Custo | `BeamVolSteps` 8 (1–16), `BeamVol` 12 %, `BeamVolOn`; tecla **F10** (`BeamVolKey`) alterna e relê o ini. `light.hlsl` 435/512 instruções |
 | Validação | Só no headset; sem commit até aprovar |
+
+Rodada 13 (2026-12-13): lanterna em arma de duas mãos (fase 8g, depois da 7c). Reverte, para quando for implementada, o "apaga com arma de duas mãos" das rodadas 6 e 12. Implementada em 2026-12-13, não testada no headset.
+
+| Tema | Decisão |
+|---|---|
+| Armas | Duas mãos (espingarda, carabina, Tommy gun, lightning gun) podem ter a lanterna acesa. Uma mão e mãos vazias: sem mudança |
+| Quando | Só depois da 7c implementada e aprovada nas quatro armas; até lá vale a regra atual |
+| Mão de apoio | A lanterna funciona com a mão de apoio presa ou solta |
+| Direção | A do cano (mira de duas mãos quando presa; da mão da arma quando solta) |
+| Origem | Ponto de apoio da arma (vem da animação do jogo), sem chave de ajuste no ini. Atravessar parede é aceito |
+| Modelo | Só o feixe: a lanterna não é desenhada na arma |
+| Liga/desliga | Mesmo estado das armas de uma mão; o item da roda deixa de ficar cinza |

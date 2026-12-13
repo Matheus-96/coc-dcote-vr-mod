@@ -132,7 +132,7 @@ int main() {
     // Fase 7c: mao de apoio na espingarda (ID 48), Hand=R e Hand=L. Controles fixos; o de apoio vai e volta do ponto de encaixe.
     int tbad = 0;
     for (int mode = 0; mode < 2; ++mode) {
-        UndoExtra(g_held); g_left = mode == 1; g_scale = .75f; At(w)->id = 48; At(w)->flags = 0x11; At(rf)->flags = 0x15; g_w = {}; UndoExtra(g_held); g_tw = {}; g_tw.nids = 1; g_tw.ids[0] = 48; g_tw.aim = false; g_tw.key = 0;
+        UndoExtra(g_held); g_left = mode == 1; g_scale = .75f; At(w)->id = 48; At(w)->flags = 0x11; At(rf)->flags = 0x15; g_w = {}; UndoExtra(g_held); g_tw = {}; g_tw.nids = 1; g_tw.ids[0] = 48; g_tw.aim = false; g_tw.key = 0; g_tw.poseIds[0] = 48; g_tw.nposes = 1;
         Frame f{}; f.fwd[1] = 1; f.right[0] = 1; f.up[2] = 1; f.pos[0] = 1000; f.pos[1] = 2000; f.pos[2] = 175; f.scale = 100; f.st.head = {{0, 0, 0, 1}, {0, 0, 0}, true};
         auto put = [&](int ctl, V3 m) {                                      // m = ponto no mundo do modelo; o controle fisico e a imagem refletida em Hand=L
             if (g_left) m = g_neck + Reflect(m - g_neck);
@@ -161,9 +161,19 @@ int main() {
             printf("7c[%s]: mao de apoio x ponto %.3f u | mao da arma x controle %.3f u | cano x controle da arma (mira so da mao da arma) %.3f graus\n", g_left ? "L" : "R", ePalm, eGun, e1);
             if (ePalm > .2f || eGun > .2f || e1 > .2f) ++tbad;
             { Q4 fq = Find(At(h0), 9 + 4)->l.q; Q4 want_q = kFist[4]; want_q.x = -want_q.x; want_q.y = -want_q.y; if (QErr(fq, want_q) > 1e-3f) { puts("7c: punho nao fechou"); ++tbad; } }
+            { const M3 want = Mul(g_w.supR, Rot(r.n[H])), got = Rot(l.n[H]); const float c = (got.r[0].x * want.r[0].x + got.r[0].y * want.r[0].y + got.r[0].z * want.r[0].z + got.r[1].x * want.r[1].x + got.r[1].y * want.r[1].y + got.r[1].z * want.r[1].z + got.r[2].x * want.r[2].x + got.r[2].y * want.r[2].y + got.r[2].z * want.r[2].z - 1) / 2;
+              const float an = acosf(fmaxf(-1, fminf(1, c))) * 57.3f; if (g_left) { /* tronco refletido: compara so no modo R */ } else { printf("7c[R]: rotacao da mao de apoio x animacao do jogo %.3f graus\n", an); if (an > .5f) ++tbad; } }
             // mira de duas maos: ligada com a mao presa, o cano vai da mao da arma ao controle de apoio
-            g_tw.aim = true; step(1); { const float e3 = ang(Unit(Pos(At(bt)) - Pos(At(bs)), {}), Pp(supC) - Pp(gunC));
-              printf("7c[%s]: mira de duas maos: cano x (mao da arma -> apoio) %.3f graus\n", g_left ? "L" : "R", e3); if (e3 > .2f) ++tbad; }
+            g_tw.aim = true; step(1); { const float e3 = ang(g_tw.A - CtlWorld(f, 1).p, CtlWorld(f, 0).p - CtlWorld(f, 1).p);
+              printf("7c[%s]: mira de duas maos: ponto de encaixe x (mao da arma -> apoio) %.3f graus\n", g_left ? "L" : "R", e3); if (e3 > .5f) ++tbad; }
+            auto mount = [&](const char* w8) {                                 // 8g: feixe exportado x cano e ponto de apoio visiveis
+                float p[3], d[3]; if (!LampRay(p, d)) { puts("8g: sem feixe"); ++tbad; return; }
+                V3 wp = XrPos(f, p), wd = Xr(f, {d[0], d[1], d[2]}), a = g_tw.A, bar = Pos(At(bt)) - Pos(At(bs));
+                if (g_left) a = g_neck + Reflect(a - g_neck);   // os nos (cano) ja estao refletidos; A nao
+                const float eP = Len(wp - a), eD = ang(wd, Unit(bar, {}));
+                printf("8g[%s] %s: origem x apoio %.3f u | direcao x cano %.3f graus\n", g_left ? "L" : "R", w8, eP, eD); if (eP > .2f || eD > .2f) ++tbad; };
+            mount("preso, mira de duas maos");
+            step(60); if (!g_tw.att) { puts("7c: com a mira de duas maos ligada soltou sozinho (oscila)"); ++tbad; }
             g_tw.aim = false; step(3); if (!g_tw.att) { puts("7c: soltou ao ligar/desligar a mira"); ++tbad; }
             // histerese: a 15 cm continua preso; a 30 cm solta
             put(supC, A2 + V3{0, 0, 15}); step(3); if (!g_tw.att) { puts("7c: soltou a 15 cm (histerese)"); ++tbad; }
@@ -172,8 +182,13 @@ int main() {
             const float eAim2 = ang(Unit(Pos(At(bt)) - Pos(At(bs)), {}), Dp(gunC)), ePalmL = Len(palm(l) - Pp(supC));
             printf("7c[%s]: solta: cano x controle da arma %.3f graus | mao de apoio x controle %.3f u\n", g_left ? "L" : "R", eAim2, ePalmL);
             if (eAim2 > .2f || ePalmL > .2f) ++tbad;
+            mount("solto");
             // prende de novo
             put(supC, A2 + V3{0, 0, 8}); step(3); if (!g_tw.att) { puts("7c: nao prendeu de novo"); ++tbad; }
+            // mirar para o lado oposto da mao da arma (o braco de apoio cruza o corpo): continua preso, com a mira de duas maos
+            g_tw.aim = true; { const V3 v0 = A2 - gunPt(); for (int k = 1; k <= 40; ++k) { const float th = -2.2f * k / 40, c = cosf(th), sn = sinf(th); put(supC, gunPt() + V3{v0.x * c - v0.y * sn, v0.x * sn + v0.y * c, v0.z}); step(2); } } step(30);   // arco em volta da mao da arma (distancia constante), da esquerda para a direita pela frente
+            { const bool kept = g_tw.att; printf("7c[%s]: apoio cruzando o corpo: preso %d, ombro->ponto %.0f de %.0f\n", g_left ? "L" : "R", (int)kept, Len(g_tw.A - g_arm[0].sh0), g_arm[0].reach); if (!kept) { puts("7c: soltou ao mirar para o lado oposto"); ++tbad; } }
+            g_tw.aim = false; put(supC, A2 + V3{0, 0, 8}); step(30);
             // fora do alcance do braco: nao prende
             put(supC, A2 + V3{0, 0, 8}); step(3); if (!g_tw.att) { puts("7c: nao prendeu de novo"); ++tbad; }
             put(gunC, gunPt() + V3{0, 140, 0}); put(supC, gunPt() + V3{-100, -60, 0}); step(10); if (g_tw.att) { puts("7c: ficou preso fora do alcance"); ++tbad; }

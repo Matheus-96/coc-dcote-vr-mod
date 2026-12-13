@@ -12,6 +12,8 @@ bool LeftHanded();                                 // [Arms] Hand=L em uso (vali
 bool Adjusting();                                  // modo de ajuste da arma (F7) ligado
 void SetHold(int ctl);                             // fase 8c: controle (0 esq, 1 dir) cuja mao segura a lanterna: dedos fechados em volta do cabo; -1 = nenhum
 int SupportHand();                                 // fase 7c: controle (0 esq, 1 dir) da mao de apoio presa na arma de duas maos; -1 = nenhum
+// fase 8g: origem e direcao (LOCAL do OpenXR, metros) do feixe na arma de duas maos: ponto de apoio e cano; false = sem leitura neste quadro
+bool LampRay(float pos[3], float dir[3]);
 int GunHand();                                     // controle que segura a arma agora: 0 esquerdo, 1 direito, -1 sem arma
 bool CurrentWeapon(int* idx, bool* shown);       // arma atual do jogo (indice em CoCWeapons) e se esta erguida; false = sem leitura recente
 int WeaponId();                                    // ID do no da arma em maos, -1 sem arma

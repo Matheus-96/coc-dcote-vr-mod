@@ -861,3 +861,17 @@ Pedido: "vamos implementar 7c". Decisões do grill no roadmap (7c).
 
 ## 2026-12-13 — Fase 7c aprovada no headset (espingarda)
 Usuário: "funcionou". Ajuste pedido: mão de apoio um pouco mais à frente → `[ArmsGrip] S48=6,0,0` (ini instalado e do repositório); aprovado. Falta estender a outras armas (`TwoHandWeapons`: 49 tommygun, 252 lightninggun, 53 rifle por último) e ajustar o `S<ID>` de cada uma. Backup: `build/backup/cocvr_7c_antes.*`.
+
+## 2026-12-13 — Fase 8g: lanterna em arma de duas mãos (compilada, NÃO instalada nem testada no headset)
+Pedido: "pode implementar 8g". Decisões na rodada 13.
+- `arms.cpp`: `CaptureLampMount` (depois de `PlaceWeapon`, antes de `MirrorTorso`): origem = ponto de apoio (`g_w.sup` + ajustes `W`/`S`), direção = cano; não depende de `TwoHandWeapons` (vale para a 252); `LampRay` devolve em LOCAL do OpenXR.
+- `cocvr.cpp`/`lightmath.h` (`ForEyeRay`): feixe com offset 0, sem modelo e sem punho de lanterna; sombras seguem o mesmo feixe. `wheel.cpp`: lanterna não fica mais cinza.
+- `armtest`: origem x apoio e direção x cano 0,000 (preso e solto, `Hand=R`/`L`). `lighttest` ok.
+- **Roteiro** (`scripts\deploy.bat`; F11 dá armas): espingarda, carabina, Tommy gun, lightning gun: (1) ligar pela roda (item não cinza); (2) feixe segue o cano, mão presa e solta; (3) nos dois olhos; (4) `Hand=L` e `R`; (5) trocar para revólver/mãos vazias: lanterna volta à mão livre.
+
+## 2026-12-13 — Fase 7c: outras armas, botão de print, ajustes (aprovado no headset)
+- Apoio em espingarda (48), tommygun (49) e rifle (53). **Lightninggun (252) fora**: o ponto de encaixe fica ao lado da palma e a mira de duas mãos girava a arma, fazendo prender e soltar a cada ~50 ms. A mira de duas mãos agora gira a arma pelo menor arco até o ponto de encaixe cair na linha mão da arma → apoio.
+- `[ArmsGrip] S48=12,0,0`, `S49=8,0,3` (usuário). `TwoHandPoseWeapons=49`: a mão de apoio da tommygun usa a rotação da animação do jogo (leitura errada do pedido: o usuário falava de outra coisa; ficou instalado).
+- Soltava ao mirar para o lado oposto: o braço de apoio cruzava o corpo e passava do alcance (115 soltas "braço não alcança", ombro→ponto 58–60 de 63). Agora só solta por alcance a 2,5× (`kReachRelease`); o ombro acompanha. O log de soltura traz distância e alcance.
+- `[VR] ShotButton=RStick`: clique do analógico direito tira o print (além de F9). GUI: novas opções da 7c e do print; `default.ini` embutido regenerado do ini do repositório (`EyeOffsetCm=0`).
+- Faltam: rifle é filho da mão esquerda e só foi visto de relance (aprovado pelo usuário); carabina/tommy sem teste de recarga e troca com a mão presa.
