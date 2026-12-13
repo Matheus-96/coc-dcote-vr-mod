@@ -9,5 +9,5 @@ INSTALAR (escolha um):
      (C:\GOG Games\Call of Cthulhu - DCotE), aceitando mesclar.
      Atencao: isso sobrescreve o cocvr.ini; guarde o seu antes se mudou valores.
 
-CONFIGURAR: abra Engine\scripts\cocvr-config.exe (ou o do jogo) e ajuste.
-DESINSTALAR: apague cocvr.asi, torch.obj, cocvr.ini e cocvr-config.exe de Engine\scripts.
+CONFIGURAR: atalho "Configurar CoC VR" na pasta do jogo (criado pelo instalar.bat), ou Engine\scripts\cocvr-config.exe.
+DESINSTALAR: apague o atalho "Configurar CoC VR" da raiz e cocvr.asi, torch.obj, cocvr.ini e cocvr-config.exe de Engine\scripts.

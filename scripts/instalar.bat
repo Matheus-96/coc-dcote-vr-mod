@@ -16,9 +16,10 @@ copy /Y "%SRC%\cocvr.asi" "%DST%\" >nul || goto :erro
 copy /Y "%SRC%\torch.obj" "%DST%\" >nul || goto :erro
 copy /Y "%SRC%\cocvr-config.exe" "%DST%\" >nul || goto :erro
 if not exist "%DST%\cocvr.ini" (copy "%SRC%\cocvr.ini" "%DST%\" >nul && echo cocvr.ini novo criado) else echo cocvr.ini existente mantido
+powershell -NoProfile -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('%GAME%\Configurar CoC VR.lnk'); $s.TargetPath='%DST%\cocvr-config.exe'; $s.WorkingDirectory='%DST%'; $s.Save()" && echo Atalho criado: Configurar CoC VR
 echo.
 echo Instalado em "%DST%".
-echo Para ajustar: abra cocvr-config.exe nessa pasta.
+echo Para ajustar: atalho "Configurar CoC VR" na pasta do jogo.
 pause & exit /b 0
 :erro
 echo Falha ao copiar. Feche o jogo e tente de novo.
