@@ -20,48 +20,24 @@ Projeto pessoal em desenvolvimento, sem vínculo com os detentores do jogo. O re
 | 2 | **HD Patch 1.3** (`CoCHD_Setup.exe`) | [BockwurstWilly/CoC-DCotE-HD-Patch](https://github.com/BockwurstWilly/CoC-DCotE-HD-Patch/releases/tag/v1.3) | Carrega o mod (ASI loader), widescreen, trava em 60 fps |
 | 3 | **Virtual Desktop** no Quest | Loja Meta (pago) | Liga o Quest ao PC |
 | 4 | **Virtual Desktop Streamer** no PC | [vrdesktop.net](https://www.vrdesktop.net) | Fornece o OpenXR 32-bit |
-| 5 | **Visual Studio Build Tools 2026**, carga "Desenvolvimento para desktop com C++" (MSVC x86, Windows SDK, CMake) | [visualstudio.microsoft.com](https://visualstudio.microsoft.com/downloads/) | Compilar o mod |
-| 6 | **Git** | [git-scm.com](https://git-scm.com) | Baixar o mod e as dependências |
+| 5 | [Visual C++ Redistributable **x86**](https://aka.ms/vc14/vc_redist.x86.exe) | Microsoft | Runtime do mod |
 
-OpenXR SDK e MinHook são baixados sozinhos na primeira compilação (precisa de internet). SteamVR e Meta Quest Link não são necessários.
+SteamVR e Meta Quest Link não são necessários. Para compilar você mesmo, veja [Compilar (opcional)](#compilar-opcional).
 
-## Instalação rápida (sem compilar)
-
-1. Faça o passo 1 abaixo (jogo + HD Patch).
-2. Instale o [Visual C++ Redistributable **x86**](https://aka.ms/vc14/vc_redist.x86.exe).
-3. Baixe o zip em [Releases](https://github.com/Matheus-96/coc-dcote-vr-mod/releases/latest), extraia e dê duplo clique em `instalar.bat` (acha o jogo e mantém seu `cocvr.ini`). Alternativa: copiar a pasta `Engine` do zip por cima da raiz do jogo (sobrescreve o `cocvr.ini`). Para gerar o zip: `scripts\build.bat`, `scripts\build-gui.bat`, `scripts\package.bat` → `dist\coc-vr.zip`.
-4. Siga o passo 4.
-
-Os itens 5 e 6 da tabela só são necessários para compilar.
-
-## Passo a passo
+## Instalação
 
 ### 1. Jogo
 1. Instale o jogo pela GOG. A pasta padrão usada aqui é `C:\GOG Games\Call of Cthulhu - DCotE`.
 2. Instale o HD Patch 1.3.
 3. Abra o jogo uma vez sem VR, para criar as configurações, e feche.
 
-### 2. Compilar e instalar o mod
-No terminal (PowerShell):
-
-```powershell
-git clone https://github.com/Matheus-96/coc-dcote-vr-mod.git
-cd coc-dcote-vr-mod
-.\scripts\build.bat
-.\scripts\deploy.bat
-```
-
-Se o jogo ou o Build Tools estiverem em outra pasta, ajuste antes o caminho em `scripts\deploy.bat` (`GAME`) e `scripts\build.bat` (`VS`).
+### 2. Mod
+1. Baixe `coc-vr.zip` em [Releases](https://github.com/Matheus-96/coc-dcote-vr-mod/releases/latest) e extraia.
+2. Dê duplo clique em `instalar.bat`: ele acha o jogo e mantém seu `cocvr.ini`.
+   Alternativa: copie a pasta `Engine` do zip por cima da raiz do jogo (sobrescreve o `cocvr.ini`).
 
 ### 3. Configurar (opcional)
-O mod já vem com VR ligado e pedindo 120 Hz. Para mudar, edite `C:\GOG Games\Call of Cthulhu - DCotE\Engine\scripts\cocvr.ini`. Canhotos:
-
-```ini
-[Arms]
-Hand=L
-```
-
-O `deploy.bat` não sobrescreve um `cocvr.ini` já instalado.
+O mod já vem com VR ligado e pedindo 120 Hz. Para mudar, abra `Engine\scripts\cocvr-config.exe` (ou edite o `cocvr.ini` à mão). Canhotos: `Hand=L` em `[Arms]`.
 
 ### 4. Jogar
 1. No PC, abra o Virtual Desktop Streamer.
@@ -114,7 +90,22 @@ Nos menus, aponte o controle para o painel e aperte o gatilho.
 - **Nada acontece / sem log:** confira se o HD Patch está instalado (`Engine\dinput8.dll`) e se `cocvr.asi` está em `Engine\scripts`.
 - **Exe diferente:** o mod só altera o código do exe GOG 1.0(A). SHA-1 original `84AD74871D8F1BCB3B647271E08963C7B24B48A6`; com o HD Patch, muda apenas o cabeçalho.
 - **Acima de 60 fps** o jogo quebra (portas, scripts). Mantenha a trava do HD Patch.
-- **Desinstalar:** apague `cocvr.asi` e `cocvr.ini` de `Engine\scripts`.
+- **Desinstalar:** apague `cocvr.asi`, `torch.obj`, `cocvr.ini` e `cocvr-config.exe` de `Engine\scripts`.
+
+## Compilar (opcional)
+
+Só para quem quer alterar o código. Precisa de **Visual Studio Build Tools 2026** (carga "Desenvolvimento para desktop com C++": MSVC x86, Windows SDK, CMake), **Git** e, para a GUI, **Python 3** com `pip install PySide6 pyinstaller`. OpenXR SDK e MinHook são baixados na primeira compilação.
+
+```powershell
+git clone https://github.com/Matheus-96/coc-dcote-vr-mod.git
+cd coc-dcote-vr-mod
+.\scripts\build.bat        # mod (cocvr.asi)
+.\scripts\build-gui.bat    # GUI (cocvr-config.exe)
+.\scripts\deploy.bat       # instala direto no jogo
+.\scripts\package.bat      # gera dist\coc-vr.zip (o que vai na release)
+```
+
+Se o jogo ou o Build Tools estiverem em outra pasta, ajuste `GAME` em `scripts\deploy.bat` e `VS` em `scripts\build.bat`.
 
 ## Desenvolvimento
 
