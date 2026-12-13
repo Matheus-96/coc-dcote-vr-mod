@@ -141,6 +141,14 @@ Rodada 9 (2026-12-12): andar físico (room-scale). Relato: andando com o headset
 | Parede | A câmera **para na parede**: o desvio câmera−corpo fica limitado (`RoomScaleMaxCm=15`); o excesso é descartado |
 | Ordem | Direto, sem sonda; `[VR] RoomScale=1` (0 desliga), log "Andar fisico" a cada 5 s para calibrar |
 
+Rodada 11 (2026-12-13): GUI de configuração (fase 9), empacotamento.
+
+| Tema | Decisão |
+|---|---|
+| Formato | **.exe único** (PyInstaller `--onefile --windowed`, PySide6), sem Python na máquina de destino. `schema.json` e `default.ini` embutidos |
+| Build | `scripts\build-gui.bat` → `build\gui\cocvr-config.exe` (precisa `pip install pyinstaller PySide6`) |
+| Entrega | `deploy.bat` copia o .exe para `Engine\scripts` junto do `cocvr.asi`; o `cocvr.ini` existente nunca é sobrescrito. A GUI acha o ini ao lado do .exe, pelo registro do GOG ou no caminho padrão. Perfis em `%APPDATA%\cocvr-config\profiles` |
+
 Ambiente: Smart App Control desligado (`VerifiedAndReputablePolicyState` = 0); Defender ativo (pode exigir exclusão de pasta para a DLL do mod).
 
 Em aberto (dependem de fatos, não de preferência), com a regra de decisão já combinada:

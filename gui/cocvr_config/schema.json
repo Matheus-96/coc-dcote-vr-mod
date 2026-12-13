@@ -1,0 +1,2134 @@
+{
+ "tabs": [
+  "Geral/Display",
+  "Controles",
+  "Conforto",
+  "Braços/Armas",
+  "Interação",
+  "Lanterna",
+  "Luz/Sombras",
+  "Teclas",
+  "Avançado"
+ ],
+ "entries": [
+  {
+   "section": "General",
+   "key": "Log",
+   "tab": "Avançado",
+   "label": "Gravar log",
+   "tip": "1 = grava o cocvr.log ao lado do ini (útil para diagnóstico).",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1
+  },
+  {
+   "section": "General",
+   "key": "FovOverride",
+   "tab": "Avançado",
+   "label": "Forçar FOV vertical",
+   "tip": "Maior que 0 força o FOV vertical em toda chamada de SetProjection (prova do gancho). 0 = não mexe.",
+   "default": 0,
+   "type": "int",
+   "min": 0,
+   "max": 180,
+   "unit": "°"
+  },
+  {
+   "section": "General",
+   "key": "ExProbe",
+   "tab": "Avançado",
+   "label": "Experimento da ponte D3D9→OpenXR",
+   "tip": "Experimento da fase 2: 0 = desligado, 2 = textura compartilhada no device normal, 3 = D3D9On12 com QueryInterface/GetD3D12Device. Não mude sem motivo.",
+   "default": 3,
+   "type": "int",
+   "min": 0,
+   "max": 3
+  },
+  {
+   "section": "VR",
+   "key": "Enable",
+   "tab": "Geral/Display",
+   "label": "Ligar VR",
+   "tip": "Liga a ponte VR (tela virtual no Quest 2). Sem headset conectado o jogo segue plano.",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1
+  },
+  {
+   "section": "VR",
+   "key": "Stereo",
+   "tab": "Geral/Display",
+   "label": "Estéreo (um desenho por olho)",
+   "tip": "1 = a cena é desenhada uma vez por olho; 0 = volta ao modo janela monoscópico.",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "depends": {
+    "key": "VR.Enable",
+    "why": "Desabilitado: a VR precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "VR",
+   "key": "ScreenWidthCm",
+   "tab": "Geral/Display",
+   "label": "Largura da tela virtual",
+   "tip": "Largura da tela virtual (cinema) mostrada no headset.",
+   "default": 320,
+   "type": "int",
+   "min": 50,
+   "max": 2000,
+   "unit": "cm",
+   "depends": {
+    "key": "VR.Enable",
+    "why": "Desabilitado: a VR precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "VR",
+   "key": "ScreenDistCm",
+   "tab": "Geral/Display",
+   "label": "Distância da tela virtual",
+   "tip": "Distância entre você e a tela virtual.",
+   "default": 200,
+   "type": "int",
+   "min": 30,
+   "max": 2000,
+   "unit": "cm",
+   "depends": {
+    "key": "VR.Enable",
+    "why": "Desabilitado: a VR precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "VR",
+   "key": "RefreshRate",
+   "tab": "Geral/Display",
+   "label": "Taxa de atualização",
+   "tip": "Taxa pedida ao headset (0 = não mexe). Alvo: 120.",
+   "default": 120,
+   "type": "int",
+   "min": 0,
+   "max": 120,
+   "unit": "Hz",
+   "depends": {
+    "key": "VR.Enable",
+    "why": "Desabilitado: a VR precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "VR",
+   "key": "WorldScale",
+   "tab": "Geral/Display",
+   "label": "Escala do mundo",
+   "tip": "Unidades do jogo por metro, para a translação da cabeça/olhos (1 unidade ≈ 1 cm).",
+   "default": 100,
+   "type": "int",
+   "min": 10,
+   "max": 1000,
+   "unit": "un/m",
+   "depends": {
+    "key": "VR.Enable",
+    "why": "Desabilitado: a VR precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "VR",
+   "key": "EyeGamma",
+   "tab": "Geral/Display",
+   "label": "Gamma do jogo em cada olho",
+   "tip": "1 = aplica a rampa de gamma do jogo em cada olho (como o patch HD faz no Present).",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "depends": {
+    "key": "VR.Enable",
+    "why": "Desabilitado: a VR precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "VR",
+   "key": "PanelCutscenes",
+   "tab": "Geral/Display",
+   "label": "Painel nas cutscenes",
+   "tip": "1 = mostra uma tela de cinema nas cutscenes que tomam a câmera.",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "depends": {
+    "key": "VR.Enable",
+    "why": "Desabilitado: a VR precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "VR",
+   "key": "PanelMenus",
+   "tab": "Geral/Display",
+   "label": "Painel nos menus",
+   "tip": "1 = mostra uma tela de cinema nos menus com cursor (pausa, inventário, diário).",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "depends": {
+    "key": "VR.Enable",
+    "why": "Desabilitado: a VR precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "VR",
+   "key": "PanelCurved",
+   "tab": "Geral/Display",
+   "label": "Painel curvo",
+   "tip": "1 = painel curvo (cilindro OpenXR, mesma largura/distância da tela virtual); 0 = plano.",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "depends": {
+    "key": "VR.PanelMenus",
+    "why": "Desabilitado: o painel de menus (ou de cutscenes) precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "VR",
+   "key": "StageState",
+   "tab": "Avançado",
+   "label": "Estado D3D12 do recurso",
+   "tip": "Estado D3D12 em que o recurso desembrulhado chega: 0 COMMON, 1 RENDER_TARGET, 2 PIXEL_SHADER_RESOURCE, 3 COPY_SOURCE.",
+   "default": 0,
+   "type": "int",
+   "min": 0,
+   "max": 3
+  },
+  {
+   "section": "VR",
+   "key": "ShotKey",
+   "tab": "Teclas",
+   "label": "Tecla de print",
+   "tip": "Grava o olho esquerdo em prints\\print_DATA.png ao lado do ini (só em gameplay estéreo). Nenhuma = desliga.",
+   "default": 120,
+   "type": "vk",
+   "min": 0,
+   "max": 255
+  },
+  {
+   "section": "VR",
+   "key": "AutoHeightReset",
+   "tab": "Conforto",
+   "label": "Recentrar altura ao voltar de menu",
+   "tip": "1 = ao voltar de menu/pausa/cutscene, a altura atual da cabeça vira a referência (F8 ou Menu segurado recentram tudo).",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1
+  },
+  {
+   "section": "VR",
+   "key": "BobFilterMs",
+   "tab": "Conforto",
+   "label": "Suavizar balanço ao andar",
+   "tip": "Balanço vertical da câmera ao andar. Maior que 0 desenha os olhos na altura suavizada (constante de tempo, ex. 150). 0 = sem filtro.",
+   "default": 0,
+   "type": "int",
+   "min": 0,
+   "max": 1000,
+   "unit": "ms"
+  },
+  {
+   "section": "VR",
+   "key": "EyeOffsetCm",
+   "tab": "Conforto",
+   "label": "Altura dos olhos",
+   "tip": "PgUp/PgDn ajustam ao vivo no jogo e gravam aqui ao soltar. Jogando de pé, ajuste até a altura ficar certa.",
+   "default": 0,
+   "type": "int",
+   "min": -60,
+   "max": 60,
+   "unit": "cm"
+  },
+  {
+   "section": "VR",
+   "key": "RoomScale",
+   "tab": "Conforto",
+   "label": "Andar físico (room-scale)",
+   "tip": "1 = o corpo do jogo (colisão, alcance de usar, gatilhos) segue a cabeça quando você anda pela sala; 0 = só a câmera se move.",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1
+  },
+  {
+   "section": "VR",
+   "key": "RoomScaleMs",
+   "tab": "Conforto",
+   "label": "Tempo do corpo alcançar a cabeça",
+   "tip": "Menor = mais rápido, mas pode tremer.",
+   "default": 80,
+   "type": "int",
+   "min": 10,
+   "max": 1000,
+   "unit": "ms",
+   "depends": {
+    "key": "VR.RoomScale",
+    "why": "Desabilitado: o andar físico precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "VR",
+   "key": "RoomScaleMaxCm",
+   "tab": "Conforto",
+   "label": "Afastamento máximo da câmera",
+   "tip": "Quanto a câmera pode se afastar do corpo antes de parar: contra parede/móvel a imagem para aqui.",
+   "default": 15,
+   "type": "int",
+   "min": 0,
+   "max": 100,
+   "unit": "cm",
+   "depends": {
+    "key": "VR.RoomScale",
+    "why": "Desabilitado: o andar físico precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "VR",
+   "key": "LadderPitchDeg",
+   "tab": "Conforto",
+   "label": "Inclinação para escadas",
+   "tip": "Olhar para baixo/cima além destes graus e empurrar o analógico para a frente desce/sobe a escada de mão. 0 = desliga.",
+   "default": 25,
+   "type": "int",
+   "min": 0,
+   "max": 89,
+   "unit": "°"
+  },
+  {
+   "section": "VR",
+   "key": "ScriptedTurn",
+   "tab": "Conforto",
+   "label": "Zerar giro da cabeça em cenas",
+   "tip": "Se o jogo gira o corpo sozinho (cena, close) com o analógico direito parado, o yaw da cabeça é zerado (como recentrar).",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1
+  },
+  {
+   "section": "VR",
+   "key": "ScriptedTurnDeg",
+   "tab": "Conforto",
+   "label": "Giro mínimo da cena",
+   "tip": "Graus que o corpo precisa girar sozinho para valer como giro scriptado.",
+   "default": 6,
+   "type": "int",
+   "min": 1,
+   "max": 180,
+   "unit": "°",
+   "depends": {
+    "key": "VR.ScriptedTurn",
+    "why": "Desabilitado: o giro scriptado precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Controls",
+   "key": "Enable",
+   "tab": "Controles",
+   "label": "Controles Touch",
+   "tip": "Liga a injeção dos controles Touch no DirectInput (só com VR ligada). 0 = desliga.",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "depends": {
+    "key": "VR.Enable",
+    "why": "Desabilitado: a VR precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Controls",
+   "key": "A",
+   "tab": "Controles",
+   "label": "Botão A",
+   "tip": "Destino do botão. bN = ação N da tabela de teclas do jogo, kXX = tecla DirectInput em hex, mN = botão do mouse (0 esq., 1 dir.), vazio = nada. Ex.: b4 = usar.",
+   "default": "b4",
+   "type": "str",
+   "depends": {
+    "key": "Controls.Enable",
+    "why": "Desabilitado: os controles precisam estar ligados.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Controls",
+   "key": "B",
+   "tab": "Controles",
+   "label": "Botão B",
+   "tip": "Destino do botão (bN ação do jogo, kXX tecla hex, mN mouse, vazio nada). Padrão b17 = I.",
+   "default": "b17",
+   "type": "str",
+   "depends": {
+    "key": "Controls.Enable",
+    "why": "Desabilitado: os controles precisam estar ligados.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Controls",
+   "key": "X",
+   "tab": "Controles",
+   "label": "Botão X",
+   "tip": "Destino do botão (bN ação do jogo, kXX tecla hex, mN mouse, vazio nada). Padrão b16 = recarregar.",
+   "default": "b16",
+   "type": "str",
+   "depends": {
+    "key": "Controls.Enable",
+    "why": "Desabilitado: os controles precisam estar ligados.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Controls",
+   "key": "Y",
+   "tab": "Controles",
+   "label": "Botão Y",
+   "tip": "Destino do botão (bN ação do jogo, kXX tecla hex, mN mouse, vazio nada). Padrão b19 = Backspace.",
+   "default": "b19",
+   "type": "str",
+   "depends": {
+    "key": "Controls.Enable",
+    "why": "Desabilitado: os controles precisam estar ligados.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Controls",
+   "key": "LTrig",
+   "tab": "Controles",
+   "label": "Gatilho esquerdo",
+   "tip": "Destino do botão (bN ação do jogo, kXX tecla hex, mN mouse, vazio nada). Com Hand=L os destinos de LTrig e RTrig trocam de lado.",
+   "default": "b18",
+   "type": "str",
+   "depends": {
+    "key": "Controls.Enable",
+    "why": "Desabilitado: os controles precisam estar ligados.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Controls",
+   "key": "RTrig",
+   "tab": "Controles",
+   "label": "Gatilho direito",
+   "tip": "Destino do botão (bN ação do jogo, kXX tecla hex, mN mouse, vazio nada). Padrão b14 = atirar.",
+   "default": "b14",
+   "type": "str",
+   "depends": {
+    "key": "Controls.Enable",
+    "why": "Desabilitado: os controles precisam estar ligados.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Controls",
+   "key": "LGrip",
+   "tab": "Controles",
+   "label": "Grip esquerdo",
+   "tip": "Destino do botão (bN ação do jogo, kXX tecla hex, mN mouse, vazio nada). Vazio = nada.",
+   "default": "",
+   "type": "str",
+   "depends": {
+    "key": "Controls.Enable",
+    "why": "Desabilitado: os controles precisam estar ligados.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Controls",
+   "key": "RGrip",
+   "tab": "Controles",
+   "label": "Grip direito",
+   "tip": "Destino do botão (bN ação do jogo, kXX tecla hex, mN mouse, vazio nada). Padrão b12 = mirar.",
+   "default": "b12",
+   "type": "str",
+   "depends": {
+    "key": "Controls.Enable",
+    "why": "Desabilitado: os controles precisam estar ligados.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Controls",
+   "key": "RStickUp",
+   "tab": "Controles",
+   "label": "Analógico direito para cima",
+   "tip": "Dispara uma vez; volte ao centro para repetir. Na vertical o analógico não gira. Padrão b10 = pular.",
+   "default": "b10",
+   "type": "str",
+   "depends": {
+    "key": "Controls.Enable",
+    "why": "Desabilitado: os controles precisam estar ligados.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Controls",
+   "key": "RStickDown",
+   "tab": "Controles",
+   "label": "Analógico direito para baixo",
+   "tip": "Dispara uma vez; volte ao centro para repetir. Padrão b9 = agachar.",
+   "default": "b9",
+   "type": "str",
+   "depends": {
+    "key": "Controls.Enable",
+    "why": "Desabilitado: os controles precisam estar ligados.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Controls",
+   "key": "LStick",
+   "tab": "Controles",
+   "label": "Clique do analógico esquerdo",
+   "tip": "Destino do botão (bN ação do jogo, kXX tecla hex, mN mouse, vazio nada). Padrão b24 = Shift (correr).",
+   "default": "b24",
+   "type": "str",
+   "depends": {
+    "key": "Controls.Enable",
+    "why": "Desabilitado: os controles precisam estar ligados.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Controls",
+   "key": "RStick",
+   "tab": "Controles",
+   "label": "Clique do analógico direito",
+   "tip": "Destino do botão. Sobrando; com Hand=L liga/desliga a lanterna (LanternButton=RStick).",
+   "default": "",
+   "type": "str",
+   "depends": {
+    "key": "Controls.Enable",
+    "why": "Desabilitado: os controles precisam estar ligados.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Controls",
+   "key": "Deadzone",
+   "tab": "Controles",
+   "label": "Zona morta dos analógicos",
+   "tip": "Abaixo disso o analógico é ignorado.",
+   "default": 30,
+   "type": "int",
+   "min": 0,
+   "max": 90,
+   "unit": "%",
+   "depends": {
+    "key": "Controls.Enable",
+    "why": "Desabilitado: os controles precisam estar ligados.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Controls",
+   "key": "TurnMode",
+   "tab": "Controles",
+   "label": "Modo de giro",
+   "tip": "Giro no analógico direito: suave ou em degraus.",
+   "default": 0,
+   "type": "choice",
+   "options": [
+    [
+     "0",
+     "Suave"
+    ],
+    [
+     "1",
+     "Em degraus"
+    ]
+   ],
+   "min": 0,
+   "max": 1,
+   "depends": {
+    "key": "Controls.Enable",
+    "why": "Desabilitado: os controles precisam estar ligados.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Controls",
+   "key": "TurnSpeed",
+   "tab": "Controles",
+   "label": "Velocidade do giro suave",
+   "tip": "Graus por segundo do giro suave.",
+   "default": 120,
+   "type": "int",
+   "min": 10,
+   "max": 720,
+   "unit": "°/s",
+   "depends": {
+    "key": "Controls.TurnMode",
+    "why": "Desabilitado: o modo de giro precisa ser Suave.",
+    "equals": "0"
+   }
+  },
+  {
+   "section": "Controls",
+   "key": "SnapDeg",
+   "tab": "Controles",
+   "label": "Tamanho do degrau",
+   "tip": "Graus de cada degrau no giro em degraus.",
+   "default": 30,
+   "type": "int",
+   "min": 5,
+   "max": 180,
+   "unit": "°",
+   "depends": {
+    "key": "Controls.TurnMode",
+    "why": "Desabilitado: o modo de giro precisa ser Em degraus.",
+    "equals": "1"
+   }
+  },
+  {
+   "section": "Controls",
+   "key": "TurnCountsPerDeg",
+   "tab": "Avançado",
+   "label": "Contagens do mouse por grau",
+   "tip": "Contagens do mouse por grau de giro (medido: ~22,7 no 1º teste).",
+   "default": 22.7,
+   "type": "float",
+   "min": 1,
+   "max": 200
+  },
+  {
+   "section": "Controls",
+   "key": "TurnAutoCalib",
+   "tab": "Avançado",
+   "label": "Autocalibrar o giro",
+   "tip": "1 = corrige TurnCountsPerDeg pelo giro medido do corpo.",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1
+  },
+  {
+   "section": "Controls",
+   "key": "CursorSpeed",
+   "tab": "Controles",
+   "label": "Velocidade do cursor nos menus",
+   "tip": "Velocidade do cursor movido pelo analógico direito nos menus.",
+   "default": 900,
+   "type": "int",
+   "min": 100,
+   "max": 5000,
+   "unit": "px/s",
+   "depends": {
+    "key": "Controls.PointCursor",
+    "why": "Desabilitado: só vale quando o cursor não está apontado pelo controle.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Controls",
+   "key": "PointCursor",
+   "tab": "Controles",
+   "label": "Cursor apontado pelo controle",
+   "tip": "Cursor dos menus apontado pelo controle (raio contra o painel). Com raio válido o analógico direito não move o cursor. Gatilho = clique.",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1
+  },
+  {
+   "section": "Controls",
+   "key": "PointSmooth",
+   "tab": "Controles",
+   "label": "Suavização do ponto",
+   "tip": "100 = sem suavizar; menor = mais macio e mais atrasado.",
+   "default": 60,
+   "type": "int",
+   "min": 5,
+   "max": 100,
+   "unit": "%",
+   "depends": {
+    "key": "Controls.PointCursor",
+    "why": "Desabilitado: o cursor apontado precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Controls",
+   "key": "Vignette",
+   "tab": "Conforto",
+   "label": "Vinheta ao girar",
+   "tip": "Vinheta de conforto ao girar. 0 = desligada.",
+   "default": 0,
+   "type": "int",
+   "min": 0,
+   "max": 100,
+   "unit": "%"
+  },
+  {
+   "section": "Controls",
+   "key": "VignetteOnMove",
+   "tab": "Conforto",
+   "label": "Vinheta também ao andar",
+   "tip": "1 = a vinheta também aparece ao andar.",
+   "default": 0,
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "depends": {
+    "key": "Controls.Vignette",
+    "why": "Desabilitado: a vinheta ao girar precisa ser maior que 0.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Arms",
+   "key": "Enable",
+   "tab": "Braços/Armas",
+   "label": "Braços presos aos controles",
+   "tip": "Braços do jogo presos aos controles Touch (IK). A arma aponta para onde o controle direito aponta. 0 = braços/mira como antes (cabeça).",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1
+  },
+  {
+   "section": "Arms",
+   "key": "Hand",
+   "tab": "Braços/Armas",
+   "label": "Mão da arma",
+   "tip": "R ou L = canhoto (modelo refletido; os destinos de LTrig e RTrig trocam de lado). Com L, F6 alterna refletido/normal.",
+   "default": "R",
+   "type": "choice",
+   "options": [
+    [
+     "R",
+     "Direita"
+    ],
+    [
+     "L",
+     "Esquerda (canhoto)"
+    ]
+   ],
+   "depends": {
+    "key": "Arms.Enable",
+    "why": "Desabilitado: os braços precisam estar ligados.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Arms",
+   "key": "ScalePct",
+   "tab": "Braços/Armas",
+   "label": "Tamanho dos braços e da arma",
+   "tip": "Em 100 o modelo do jogo tem ~1,6× o tamanho de um braço real.",
+   "default": 75,
+   "type": "int",
+   "min": 30,
+   "max": 150,
+   "unit": "%",
+   "depends": {
+    "key": "Arms.Enable",
+    "why": "Desabilitado: os braços precisam estar ligados.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Arms",
+   "key": "ArmLengthPct",
+   "tab": "Braços/Armas",
+   "label": "Comprimento do braço",
+   "tip": "Comprimento do braço e do antebraço, sem mudar grossura nem mão. Menor = cotovelo dobra menos.",
+   "default": 88,
+   "type": "int",
+   "min": 50,
+   "max": 150,
+   "unit": "%",
+   "depends": {
+    "key": "Arms.Enable",
+    "why": "Desabilitado: os braços precisam estar ligados.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Arms",
+   "key": "HandPitch",
+   "tab": "Braços/Armas",
+   "label": "Inclinação extra da mão",
+   "tip": "Inclinação extra da mão/arma em relação ao controle (+ = cano para cima).",
+   "default": 0,
+   "type": "int",
+   "min": -90,
+   "max": 90,
+   "unit": "°",
+   "depends": {
+    "key": "Arms.Enable",
+    "why": "Desabilitado: os braços precisam estar ligados.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Arms",
+   "key": "PalmOffset",
+   "tab": "Braços/Armas",
+   "label": "Punho → palma",
+   "tip": "Distância punho→palma no modelo (u ≈ cm): desliza a mão ao longo do controle.",
+   "default": 8,
+   "type": "int",
+   "min": -30,
+   "max": 60,
+   "unit": "cm",
+   "depends": {
+    "key": "Arms.Enable",
+    "why": "Desabilitado: os braços precisam estar ligados.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Arms",
+   "key": "ShoulderDown",
+   "tab": "Braços/Armas",
+   "label": "Ombro: para baixo",
+   "tip": "Posição da base do pescoço em relação aos olhos, para baixo (u ≈ cm).",
+   "default": 22,
+   "type": "int",
+   "min": 0,
+   "max": 60,
+   "unit": "cm",
+   "depends": {
+    "key": "Arms.Enable",
+    "why": "Desabilitado: os braços precisam estar ligados.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Arms",
+   "key": "ShoulderBack",
+   "tab": "Braços/Armas",
+   "label": "Ombro: para trás",
+   "tip": "Posição da base do pescoço em relação aos olhos, para trás (u ≈ cm). A largura dos ombros vem do modelo.",
+   "default": 14,
+   "type": "int",
+   "min": 0,
+   "max": 60,
+   "unit": "cm",
+   "depends": {
+    "key": "Arms.Enable",
+    "why": "Desabilitado: os braços precisam estar ligados.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Arms",
+   "key": "RealMuzzle",
+   "tab": "Braços/Armas",
+   "label": "Tiro sai do cano",
+   "tip": "1 = o tiro sai do cano; 0 = origem calculada pelo jogo (plano do jogador).",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "depends": {
+    "key": "Arms.Enable",
+    "why": "Desabilitado: os braços precisam estar ligados.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Arms",
+   "key": "Fingers",
+   "tab": "Braços/Armas",
+   "label": "Dedos animados",
+   "tip": "1 = o grip fecha a mão e o gatilho dobra o indicador (na mão com arma vale a pose da animação).",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "depends": {
+    "key": "Arms.Enable",
+    "why": "Desabilitado: os braços precisam estar ligados.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Arms",
+   "key": "AdjustKey",
+   "tab": "Teclas",
+   "label": "Tecla de ajuste da arma na mão",
+   "tip": "Liga o ajuste: segure o grip esquerdo e mova a arma; solte para gravar em [ArmsGrip]. Nenhuma = sem tecla.",
+   "default": 118,
+   "type": "vk",
+   "min": 0,
+   "max": 255
+  },
+  {
+   "section": "ArmsGrip",
+   "key": "W<ID>",
+   "tab": "Braços/Armas",
+   "label": "Posição da arma na mão (por arma)",
+   "tip": "W<ID do nó> = frente,direita,cima (u do modelo), gravado pelo modo de ajuste. IDs: 48 espingarda, 49 tommygun, 50 revólver, 51 coltsemi, 53 rifle, 56 pé de cabra, 69 faca, 252 lightninggun.",
+   "default": "",
+   "type": "str",
+   "pattern": "^W\\d+$"
+  },
+  {
+   "section": "HandUse",
+   "key": "Enable",
+   "tab": "Interação",
+   "label": "Interação pela mão",
+   "tip": "Mão perto do alvo + grip = \"usar\" do jogo (portas, itens, botões). Com arma, só a mão livre; sem arma, as duas. O botão A continua pelo olhar.",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1
+  },
+  {
+   "section": "HandUse",
+   "key": "ReachCm",
+   "tab": "Interação",
+   "label": "Alcance da mão",
+   "tip": "Porta de girar: até a linha da maçaneta; o resto: até o ponto de ação.",
+   "default": 20,
+   "type": "int",
+   "min": 5,
+   "max": 100,
+   "unit": "cm",
+   "depends": {
+    "key": "HandUse.Enable",
+    "why": "Desabilitado: a interação pela mão precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "HandUse",
+   "key": "HapticPct",
+   "tab": "Interação",
+   "label": "Vibração",
+   "tip": "Intensidade da vibração ao entrar no alcance e em porta trancada. 0 = sem vibração.",
+   "default": 60,
+   "type": "int",
+   "min": 0,
+   "max": 100,
+   "unit": "%",
+   "depends": {
+    "key": "HandUse.Enable",
+    "why": "Desabilitado: a interação pela mão precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "HandUse",
+   "key": "ExamineNodes",
+   "tab": "Interação",
+   "label": "Grip examina objetos",
+   "tip": "1 = o grip também aciona os pontos de \"examinar\" (notas, quadros, objetos); 0 = só o botão A.",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "depends": {
+    "key": "HandUse.Enable",
+    "why": "Desabilitado: a interação pela mão precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "HandUse",
+   "key": "ExamineCm",
+   "tab": "Interação",
+   "label": "Alcance de examinar",
+   "tip": "Distância máxima para examinar com o grip.",
+   "default": 30,
+   "type": "int",
+   "min": 5,
+   "max": 150,
+   "unit": "cm",
+   "depends": {
+    "key": "HandUse.ExamineNodes",
+    "why": "Desabilitado: o grip em objetos precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "HandUse",
+   "key": "WalkDoors",
+   "tab": "Interação",
+   "label": "Abrir porta andando",
+   "tip": "Andar contra uma porta de girar fechada e destrancada a abre (analógico bem empurrado; devagar não abre).",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "depends": {
+    "key": "HandUse.Enable",
+    "why": "Desabilitado: a interação pela mão precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "HandUse",
+   "key": "WalkCm",
+   "tab": "Interação",
+   "label": "Distância para abrir andando",
+   "tip": "Distância até a porta.",
+   "default": 60,
+   "type": "int",
+   "min": 10,
+   "max": 200,
+   "unit": "cm",
+   "depends": {
+    "key": "HandUse.WalkDoors",
+    "why": "Desabilitado: abrir porta andando precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "HandUse",
+   "key": "HoldDoors",
+   "tab": "Interação",
+   "label": "Porta segue a mão",
+   "tip": "Fase 7e (testada, preterida): a porta de girar segue a mão enquanto o grip estiver apertado; ao soltar, termina para o lado mais próximo. Toque rápido abre/fecha inteira.",
+   "default": 0,
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "depends": {
+    "key": "HandUse.Enable",
+    "why": "Desabilitado: a interação pela mão precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "DoorProbe",
+   "key": "Enable",
+   "tab": "Avançado",
+   "label": "Sonda de portas (só log)",
+   "tip": "Sonda de interação (antes da fase 7d), SÓ LOG: pontos de ação e portas. Encoste o controle na maçaneta e aperte o grip = linha MARCA no log.",
+   "default": 0,
+   "type": "bool",
+   "min": 0,
+   "max": 1
+  },
+  {
+   "section": "DoorProbe",
+   "key": "RangeCm",
+   "tab": "Avançado",
+   "label": "Alcance da sonda",
+   "tip": "Só registra pontos a esta distância do olho.",
+   "default": 250,
+   "type": "int",
+   "min": 10,
+   "max": 2000,
+   "unit": "cm",
+   "depends": {
+    "key": "DoorProbe.Enable",
+    "why": "Desabilitado: a sonda precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "DoorProbe",
+   "key": "ReachCm",
+   "tab": "Avançado",
+   "label": "Alcance previsto da mão",
+   "tip": "Alcance da mão previsto para a 7d.",
+   "default": 15,
+   "type": "int",
+   "min": 5,
+   "max": 100,
+   "unit": "cm",
+   "depends": {
+    "key": "DoorProbe.Enable",
+    "why": "Desabilitado: a sonda precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "DoorProbe",
+   "key": "MaxLines",
+   "tab": "Avançado",
+   "label": "Máximo de linhas no log",
+   "tip": "Limite de linhas gravadas pela sonda.",
+   "default": 3000,
+   "type": "int",
+   "min": 10,
+   "max": 100000,
+   "depends": {
+    "key": "DoorProbe.Enable",
+    "why": "Desabilitado: a sonda precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "ArmProbe",
+   "key": "Enable",
+   "tab": "Avançado",
+   "label": "Sonda dos braços (só log)",
+   "tip": "Fase 7a: SÓ LOG, não altera o jogo. F10 = marca no log + despejo da árvore de ossos.",
+   "default": 0,
+   "type": "bool",
+   "min": 0,
+   "max": 1
+  },
+  {
+   "section": "ArmProbe",
+   "key": "DumpSec",
+   "tab": "Avançado",
+   "label": "Intervalo entre despejos",
+   "tip": "Segundos entre despejos da árvore de ossos.",
+   "default": 10,
+   "type": "int",
+   "min": 1,
+   "max": 600,
+   "unit": "s",
+   "depends": {
+    "key": "ArmProbe.Enable",
+    "why": "Desabilitado: a sonda precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "ArmProbe",
+   "key": "MaxDumps",
+   "tab": "Avançado",
+   "label": "Máximo de despejos",
+   "tip": "Limite de despejos da sonda.",
+   "default": 12,
+   "type": "int",
+   "min": 1,
+   "max": 1000,
+   "depends": {
+    "key": "ArmProbe.Enable",
+    "why": "Desabilitado: a sonda precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "ArmProbe",
+   "key": "MaxShots",
+   "tab": "Avançado",
+   "label": "Máximo de fotos",
+   "tip": "Limite de capturas da sonda.",
+   "default": 60,
+   "type": "int",
+   "min": 1,
+   "max": 1000,
+   "depends": {
+    "key": "ArmProbe.Enable",
+    "why": "Desabilitado: a sonda precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "ArmProbe",
+   "key": "MaxDiffLines",
+   "tab": "Avançado",
+   "label": "Máximo de linhas de diferença",
+   "tip": "Limite de linhas de diferença no log.",
+   "default": 3000,
+   "type": "int",
+   "min": 10,
+   "max": 100000,
+   "depends": {
+    "key": "ArmProbe.Enable",
+    "why": "Desabilitado: a sonda precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "ArmProbe",
+   "key": "GiveWeaponsKey",
+   "tab": "Teclas",
+   "label": "Tecla: dar armas (teste)",
+   "tip": "Teste: dá as armas do jogador e a munição de cada. Nenhuma = desliga.",
+   "default": 122,
+   "type": "vk",
+   "min": 0,
+   "max": 255,
+   "depends": {
+    "key": "ArmProbe.Enable",
+    "why": "Desabilitado: a sonda dos braços precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "ArmProbe",
+   "key": "GiveAmmo",
+   "tab": "Avançado",
+   "label": "Munição do teste",
+   "tip": "Munição dada por arma pela tecla de teste.",
+   "default": 60,
+   "type": "int",
+   "min": 0,
+   "max": 999,
+   "depends": {
+    "key": "ArmProbe.Enable",
+    "why": "Desabilitado: a sonda dos braços precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "Darken",
+   "tab": "Luz/Sombras",
+   "label": "Escurecimento",
+   "tip": "Curva que esmaga sombras e meios-tons e preserva os claros, aplicada no passe de gamma dos olhos.",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1
+  },
+  {
+   "section": "Light",
+   "key": "DarkStrength",
+   "tab": "Luz/Sombras",
+   "label": "Força do escurecimento",
+   "tip": "Expoente da curva = 1 + força/100 (0 = nada, 100 = quadrática, 200 = cúbica).",
+   "default": 150,
+   "type": "int",
+   "min": 0,
+   "max": 300,
+   "unit": "%",
+   "depends": {
+    "key": "Light.Darken",
+    "why": "Desabilitado: o escurecimento precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "DarkKnee",
+   "tab": "Luz/Sombras",
+   "label": "Ponto de corte",
+   "tip": "Em % da luminância: acima dele a imagem fica intacta.",
+   "default": 40,
+   "type": "int",
+   "min": 0,
+   "max": 100,
+   "unit": "%",
+   "depends": {
+    "key": "Light.Darken",
+    "why": "Desabilitado: o escurecimento precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "DarkKey",
+   "tab": "Teclas",
+   "label": "Tecla do escurecimento",
+   "tip": "Liga/desliga o escurecimento para comparar. Nenhuma = sem tecla.",
+   "default": 123,
+   "type": "vk",
+   "min": 0,
+   "max": 255,
+   "depends": {
+    "key": "Light.Darken",
+    "why": "Desabilitado: o escurecimento precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "DepthProbe",
+   "tab": "Avançado",
+   "label": "Sonda de profundidade (log)",
+   "tip": "Só log, uma vez no primeiro frame: a profundidade é legível no D3D9 sobre 9On12?",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1
+  },
+  {
+   "section": "Light",
+   "key": "ForceNoMSAA",
+   "tab": "Luz/Sombras",
+   "label": "Sem MSAA",
+   "tip": "Cria o device sem MSAA (o depth multisample não é legível em shader; sem MSAA ele pode virar INTZ). Necessário para a profundidade INTZ.",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1
+  },
+  {
+   "section": "Light",
+   "key": "DepthINTZ",
+   "tab": "Luz/Sombras",
+   "label": "Profundidade INTZ",
+   "tip": "O jogo desenha a profundidade numa textura INTZ. Precisa de \"Sem MSAA\". Base da luz nova e das sombras.",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "depends": {
+    "key": "Light.ForceNoMSAA",
+    "why": "Desabilitado: precisa de \"Sem MSAA\" ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "DepthViewKey",
+   "tab": "Teclas",
+   "label": "Tecla da vista de profundidade",
+   "tip": "Diagnóstico: cinza = distância; preto = perto, branco = 20 m ou mais. Nenhuma = sem tecla.",
+   "default": 0,
+   "type": "vk",
+   "min": 0,
+   "max": 255
+  },
+  {
+   "section": "Light",
+   "key": "Lantern",
+   "tab": "Lanterna",
+   "label": "Lanterna",
+   "tip": "Lanterna disponível. Não faz nada com arma de duas mãos.",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1
+  },
+  {
+   "section": "Light",
+   "key": "LanternButton",
+   "tab": "Lanterna",
+   "label": "Botão da lanterna",
+   "tip": "Botão Touch que liga/desliga a lanterna. RStick (clique do analógico direito) funciona com Hand=L.",
+   "default": "RStick",
+   "type": "choice",
+   "options": [
+    [
+     "RStick",
+     "Clique do analógico direito"
+    ],
+    [
+     "LStick",
+     "Clique do analógico esquerdo"
+    ],
+    [
+     "A",
+     "A"
+    ],
+    [
+     "B",
+     "B"
+    ],
+    [
+     "X",
+     "X"
+    ],
+    [
+     "Y",
+     "Y"
+    ],
+    [
+     "LGrip",
+     "Grip esquerdo"
+    ],
+    [
+     "RGrip",
+     "Grip direito"
+    ]
+   ],
+   "depends": {
+    "key": "Light.Lantern",
+    "why": "Desabilitado: a lanterna precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "ConeInDeg",
+   "tab": "Lanterna",
+   "label": "Cone: miolo pleno",
+   "tip": "Meio-ângulo do miolo pleno do feixe.",
+   "default": 13,
+   "type": "int",
+   "min": 1,
+   "max": 90,
+   "unit": "°",
+   "depends": {
+    "key": "Light.Lantern",
+    "why": "Desabilitado: a lanterna precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "ConeOutDeg",
+   "tab": "Lanterna",
+   "label": "Cone: borda",
+   "tip": "Meio-ângulo da borda do feixe.",
+   "default": 25,
+   "type": "int",
+   "min": 1,
+   "max": 90,
+   "unit": "°",
+   "depends": {
+    "key": "Light.Lantern",
+    "why": "Desabilitado: a lanterna precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "RangeM",
+   "tab": "Lanterna",
+   "label": "Alcance",
+   "tip": "Alcance do feixe.",
+   "default": 14,
+   "type": "int",
+   "min": 1,
+   "max": 60,
+   "unit": "m",
+   "depends": {
+    "key": "Light.Lantern",
+    "why": "Desabilitado: a lanterna precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "OffsetCm",
+   "tab": "Lanterna",
+   "label": "Feixe à frente da palma",
+   "tip": "Quanto o feixe nasce à frente da palma.",
+   "default": 9,
+   "type": "int",
+   "min": 0,
+   "max": 50,
+   "unit": "cm",
+   "depends": {
+    "key": "Light.Lantern",
+    "why": "Desabilitado: a lanterna precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "LampModel",
+   "tab": "Lanterna",
+   "label": "Modelo da lanterna na mão",
+   "tip": "Modelo da lanterna na mão (desenhado pelo mod; a lente fica na origem do feixe).",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "depends": {
+    "key": "Light.Lantern",
+    "why": "Desabilitado: a lanterna precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "LampLenCm",
+   "tab": "Lanterna",
+   "label": "Comprimento da lanterna",
+   "tip": "Modelo torch.obj ao lado do ini; sem o arquivo usa um cilindro.",
+   "default": 16,
+   "type": "int",
+   "min": 3,
+   "max": 60,
+   "unit": "cm",
+   "depends": {
+    "key": "Light.LampModel",
+    "why": "Desabilitado: o modelo da lanterna precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "LampUpMm",
+   "tab": "Lanterna",
+   "label": "Deslocar para cima",
+   "tip": "Desloca o modelo no eixo \"cima\" da mão (negativo = para baixo, para dentro do punho).",
+   "default": 0,
+   "type": "int",
+   "min": -200,
+   "max": 200,
+   "unit": "mm",
+   "depends": {
+    "key": "Light.LampModel",
+    "why": "Desabilitado: o modelo da lanterna precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "LampFwdMm",
+   "tab": "Lanterna",
+   "label": "Deslocar para a frente",
+   "tip": "Desloca o modelo para a frente, para a cabeça sair do punho.",
+   "default": 0,
+   "type": "int",
+   "min": -200,
+   "max": 200,
+   "unit": "mm",
+   "depends": {
+    "key": "Light.LampModel",
+    "why": "Desabilitado: o modelo da lanterna precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "LampPalmMm",
+   "tab": "Lanterna",
+   "label": "Afastar da palma",
+   "tip": "Afasta a lanterna da palma, em direção ao centro do grip (negativo = para dentro da palma).",
+   "default": 25,
+   "type": "int",
+   "min": -100,
+   "max": 100,
+   "unit": "mm",
+   "depends": {
+    "key": "Light.LampModel",
+    "why": "Desabilitado: o modelo da lanterna precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "LampHandTilt",
+   "tab": "Lanterna",
+   "label": "Inclinação do punho",
+   "tip": "0 = mão como o controle (polegar para cima); 90 = furo do punho na direção do feixe, dedos para baixo.",
+   "default": 50,
+   "type": "int",
+   "min": 0,
+   "max": 90,
+   "unit": "°",
+   "depends": {
+    "key": "Light.LampModel",
+    "why": "Desabilitado: o modelo da lanterna precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "LampBiasCm",
+   "tab": "Lanterna",
+   "label": "Viés de profundidade",
+   "tip": "Aproxima a lanterna do olho no teste de profundidade (só o z): maior = aparece mais por cima da mão.",
+   "default": 1,
+   "type": "int",
+   "min": 0,
+   "max": 20,
+   "unit": "cm",
+   "depends": {
+    "key": "Light.LampModel",
+    "why": "Desabilitado: o modelo da lanterna precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "LampInPass",
+   "tab": "Lanterna",
+   "label": "Desenhar dentro da cena",
+   "tip": "1 = desenhada dentro da passada da cena, logo depois dos braços; 0 = depois da cena (fallback).",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "depends": {
+    "key": "Light.LampModel",
+    "why": "Desabilitado: o modelo da lanterna precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "LampDepth",
+   "tab": "Lanterna",
+   "label": "Braço cobre a lanterna",
+   "tip": "1 = o braço do jogo cobre a lanterna; 0 = sempre por cima.",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "depends": {
+    "key": "Light.LampModel",
+    "why": "Desabilitado: o modelo da lanterna precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "BeamR",
+   "tab": "Lanterna",
+   "label": "Cor do feixe: R",
+   "tip": "Vermelho do feixe, em % do canal.",
+   "default": 100,
+   "type": "int",
+   "min": 0,
+   "max": 200,
+   "unit": "%",
+   "depends": {
+    "key": "Light.Lantern",
+    "why": "Desabilitado: a lanterna precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "BeamG",
+   "tab": "Lanterna",
+   "label": "Cor do feixe: G",
+   "tip": "Verde do feixe, em % do canal.",
+   "default": 93,
+   "type": "int",
+   "min": 0,
+   "max": 200,
+   "unit": "%",
+   "depends": {
+    "key": "Light.Lantern",
+    "why": "Desabilitado: a lanterna precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "BeamB",
+   "tab": "Lanterna",
+   "label": "Cor do feixe: B",
+   "tip": "Azul do feixe, em % do canal.",
+   "default": 52,
+   "type": "int",
+   "min": 0,
+   "max": 200,
+   "unit": "%",
+   "depends": {
+    "key": "Light.Lantern",
+    "why": "Desabilitado: a lanterna precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "BeamGain",
+   "tab": "Lanterna",
+   "label": "Ganho do feixe antigo",
+   "tip": "Ganho sobre a cor da cena.",
+   "default": 75,
+   "type": "int",
+   "min": 0,
+   "max": 300,
+   "unit": "%",
+   "depends": {
+    "key": "Light.Lantern",
+    "why": "Desabilitado: a lanterna precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "BeamFloor",
+   "tab": "Lanterna",
+   "label": "Piso de luz",
+   "tip": "O mínimo que o feixe acende, para cantos que o jogo desenha quase pretos.",
+   "default": 1,
+   "type": "int",
+   "min": 0,
+   "max": 100,
+   "unit": "%",
+   "depends": {
+    "key": "Light.Lantern",
+    "why": "Desabilitado: a lanterna precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "BeamLift",
+   "tab": "Lanterna",
+   "label": "Realce das sombras",
+   "tip": "0 = só ganho (cinza chapado em cantos escuros); 50 = a luz sobe as sombras preservando matiz e textura.",
+   "default": 25,
+   "type": "int",
+   "min": 0,
+   "max": 100,
+   "unit": "%",
+   "depends": {
+    "key": "Light.Lantern",
+    "why": "Desabilitado: a lanterna precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "BeamSat",
+   "tab": "Lanterna",
+   "label": "Saturação no feixe",
+   "tip": "100 = igual; mais = mais colorido.",
+   "default": 140,
+   "type": "int",
+   "min": 0,
+   "max": 300,
+   "unit": "%",
+   "depends": {
+    "key": "Light.Lantern",
+    "why": "Desabilitado: a lanterna precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "Albedo",
+   "tab": "Luz/Sombras",
+   "label": "Buffer de cor da textura (albedo)",
+   "tip": "Repete os desenhos do cenário estático num buffer próprio. Precisa de Profundidade INTZ. 0 = desliga (custo zero).",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "depends": {
+    "key": "Light.DepthINTZ",
+    "why": "Desabilitado: precisa de \"Profundidade INTZ\" ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "AlbedoShaders",
+   "tab": "Avançado",
+   "label": "Shaders do cenário (soma)",
+   "tip": "1 BackgroundDiffuseLmap, 2 …LmapDetail, 4 BackgroundDiffuse, 8 …Detail.",
+   "default": 15,
+   "type": "int",
+   "min": 0,
+   "max": 15,
+   "depends": {
+    "key": "Light.Albedo",
+    "why": "Desabilitado: o buffer de albedo precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "AlbedoObjects",
+   "tab": "Luz/Sombras",
+   "label": "Objetos no buffer (soma)",
+   "tip": "1 = NPCs, 2 = móveis; braços e arma nunca. 0 = só o cenário.",
+   "default": 3,
+   "type": "int",
+   "min": 0,
+   "max": 3,
+   "depends": {
+    "key": "Light.Albedo",
+    "why": "Desabilitado: o buffer de albedo precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "NpcNormal",
+   "tab": "Luz/Sombras",
+   "label": "Normal de vértice nos NPCs",
+   "tip": "NPCs usam a normal suavizada do vértice + o relevo do próprio modelo na luz da lanterna (sem facetas); 0 = normal pela profundidade.",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "depends": {
+    "key": "Light.Albedo",
+    "why": "Desabilitado: o buffer de albedo precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "NpcNormalKey",
+   "tab": "Teclas",
+   "label": "Tecla da normal de vértice",
+   "tip": "Liga/desliga a normal de vértice dos NPCs para comparar. Nenhuma = sem tecla.",
+   "default": 113,
+   "type": "vk",
+   "min": 0,
+   "max": 255,
+   "depends": {
+    "key": "Light.NpcNormal",
+    "why": "Desabilitado: a normal de vértice precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "AlbedoViewKey",
+   "tab": "Teclas",
+   "label": "Tecla da vista do albedo",
+   "tip": "Vista do buffer nos olhos. Cor = textura gravada; azul escuro = caminho antigo. Nenhuma = sem tecla.",
+   "default": 116,
+   "type": "vk",
+   "min": 0,
+   "max": 255,
+   "depends": {
+    "key": "Light.Albedo",
+    "why": "Desabilitado: o buffer de albedo precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "AlbedoProbe",
+   "tab": "Avançado",
+   "label": "Sonda do albedo (log)",
+   "tip": "Só log: as duas passadas de um quadro agrupadas por shader/estado, e os formatos do mapa de sombras na criação do device.",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1
+  },
+  {
+   "section": "Light",
+   "key": "AlbedoEpsPpm",
+   "tab": "Avançado",
+   "label": "Tolerância de profundidade",
+   "tip": "Tolerância (milionésimos) da comparação entre a profundidade do buffer e a final do jogo.",
+   "default": 1,
+   "type": "int",
+   "min": 0,
+   "max": 1000,
+   "unit": "ppm",
+   "depends": {
+    "key": "Light.Albedo",
+    "why": "Desabilitado: o buffer de albedo precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "BeamModel",
+   "tab": "Luz/Sombras",
+   "label": "Luz nova da lanterna",
+   "tip": "Luz nova sobre a cor da textura (precisa do buffer de albedo); 0 = só o feixe antigo (Cor/Ganho do feixe).",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "depends": {
+    "key": "Light.Albedo",
+    "why": "Desabilitado: o buffer de albedo precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "BeamModelKey",
+   "tab": "Teclas",
+   "label": "Tecla da luz nova",
+   "tip": "Alterna a luz nova 0/1. Nenhuma = sem tecla.",
+   "default": 115,
+   "type": "vk",
+   "min": 0,
+   "max": 255,
+   "depends": {
+    "key": "Light.BeamModel",
+    "why": "Desabilitado: a luz nova precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "BeamLight",
+   "tab": "Luz/Sombras",
+   "label": "Brilho da luz nova",
+   "tip": "Cor da textura × cone × queda × ângulo × cor do feixe × este valor, somado à imagem escurecida.",
+   "default": 38,
+   "type": "int",
+   "min": 0,
+   "max": 300,
+   "unit": "%",
+   "depends": {
+    "key": "Light.BeamModel",
+    "why": "Desabilitado: a luz nova precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "BeamObj",
+   "tab": "Luz/Sombras",
+   "label": "Feixe antigo fora do buffer",
+   "tip": "Força do feixe antigo nos pixels fora do buffer (braços, arma, água, partículas…).",
+   "default": 50,
+   "type": "int",
+   "min": 0,
+   "max": 300,
+   "unit": "%",
+   "depends": {
+    "key": "Light.BeamModel",
+    "why": "Desabilitado: a luz nova precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "BeamFalloff",
+   "tab": "Luz/Sombras",
+   "label": "Queda do feixe",
+   "tip": "Expoente da queda por distância, em centésimos (200 = quadrática; 100 = linear; menor = segura o brilho até mais longe).",
+   "default": 120,
+   "type": "int",
+   "min": 50,
+   "max": 400,
+   "depends": {
+    "key": "Light.BeamModel",
+    "why": "Desabilitado: a luz nova precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "BeamVolOn",
+   "tab": "Luz/Sombras",
+   "label": "Facho visível no ar",
+   "tip": "Só com a luz nova.",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "depends": {
+    "key": "Light.BeamModel",
+    "why": "Desabilitado: a luz nova precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "BeamVol",
+   "tab": "Luz/Sombras",
+   "label": "Intensidade do facho no ar",
+   "tip": "Intensidade do facho visível no ar.",
+   "default": 9,
+   "type": "int",
+   "min": 0,
+   "max": 100,
+   "unit": "%",
+   "depends": {
+    "key": "Light.BeamVolOn",
+    "why": "Desabilitado: o facho no ar precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "BeamVolSteps",
+   "tab": "Luz/Sombras",
+   "label": "Amostras do facho",
+   "tip": "Amostras por pixel (1..16): mais = mais liso e mais pesado.",
+   "default": 8,
+   "type": "int",
+   "min": 1,
+   "max": 16,
+   "depends": {
+    "key": "Light.BeamVolOn",
+    "why": "Desabilitado: o facho no ar precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "BeamVolRangeM",
+   "tab": "Luz/Sombras",
+   "label": "Alcance do facho no ar",
+   "tip": "Distância máxima do facho no ar (fade na metade final). Não passa do alcance da lanterna.",
+   "default": 6,
+   "type": "int",
+   "min": 1,
+   "max": 60,
+   "unit": "m",
+   "depends": {
+    "key": "Light.BeamVolOn",
+    "why": "Desabilitado: o facho no ar precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "BeamVolKey",
+   "tab": "Teclas",
+   "label": "Tecla do facho no ar",
+   "tip": "Alterna o facho no ar e relê estes valores do ini. Nenhuma = sem tecla.",
+   "default": 121,
+   "type": "vk",
+   "min": 0,
+   "max": 255,
+   "depends": {
+    "key": "Light.BeamVolOn",
+    "why": "Desabilitado: o facho no ar precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "NormalPx",
+   "tab": "Luz/Sombras",
+   "label": "Distância dos vizinhos (normal)",
+   "tip": "Vizinhos usados para achar o ângulo da superfície; mais = normal mais lisa, contornos piores.",
+   "default": 1,
+   "type": "int",
+   "min": 1,
+   "max": 8,
+   "unit": "px",
+   "depends": {
+    "key": "Light.BeamModel",
+    "why": "Desabilitado: a luz nova precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "Shadows",
+   "tab": "Luz/Sombras",
+   "label": "Sombras da lanterna",
+   "tip": "Mapa de sombras gravado na 1ª passada; projetam cenário, NPCs e móveis, nunca braços/arma. Só com a luz nova e o albedo.",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "depends": {
+    "key": "Light.BeamModel",
+    "why": "Desabilitado: a luz nova precisa estar ligada.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "ShadowKey",
+   "tab": "Teclas",
+   "label": "Tecla das sombras",
+   "tip": "Liga/desliga as sombras para comparar; ao ligar, relê os valores do ini. Nenhuma = sem tecla.",
+   "default": 114,
+   "type": "vk",
+   "min": 0,
+   "max": 255,
+   "depends": {
+    "key": "Light.Shadows",
+    "why": "Desabilitado: as sombras precisam estar ligadas.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "ShadowSize",
+   "tab": "Luz/Sombras",
+   "label": "Resolução do mapa de sombras",
+   "tip": "Lado do mapa; menor = mais rápido e borda mais borrada.",
+   "default": 1024,
+   "type": "choice",
+   "options": [
+    [
+     "512",
+     "512"
+    ],
+    [
+     "1024",
+     "1024"
+    ],
+    [
+     "2048",
+     "2048"
+    ]
+   ],
+   "min": 512,
+   "max": 2048,
+   "unit": "texels",
+   "depends": {
+    "key": "Light.Shadows",
+    "why": "Desabilitado: as sombras precisam estar ligadas.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "ShadowSoftPx",
+   "tab": "Luz/Sombras",
+   "label": "Suavidade da borda",
+   "tip": "100 = 1 texel entre amostras do PCF 4×4; mais = borda mais larga.",
+   "default": 100,
+   "type": "int",
+   "min": 0,
+   "max": 500,
+   "unit": "1/100 texel",
+   "depends": {
+    "key": "Light.Shadows",
+    "why": "Desabilitado: as sombras precisam estar ligadas.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "ShadowBiasMm",
+   "tab": "Luz/Sombras",
+   "label": "Viés fixo",
+   "tip": "Sobe se aparecer \"acne\" (listras/pontilhado na própria superfície); desce se a sombra se soltar do pé do objeto.",
+   "default": 30,
+   "type": "int",
+   "min": 0,
+   "max": 500,
+   "unit": "mm",
+   "depends": {
+    "key": "Light.Shadows",
+    "why": "Desabilitado: as sombras precisam estar ligadas.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "ShadowSlope",
+   "tab": "Luz/Sombras",
+   "label": "Viés por distância",
+   "tip": "Viés proporcional ao tamanho do texel na distância: mesmo efeito do anterior, mais forte longe.",
+   "default": 150,
+   "type": "int",
+   "min": 0,
+   "max": 1000,
+   "unit": "1/100",
+   "depends": {
+    "key": "Light.Shadows",
+    "why": "Desabilitado: as sombras precisam estar ligadas.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Light",
+   "key": "ShadowRasterSlope",
+   "tab": "Luz/Sombras",
+   "label": "Viés inclinado na gravação",
+   "tip": "D3DRS_SLOPESCALEDEPTHBIAS: ajuda em superfícies rasantes.",
+   "default": 100,
+   "type": "int",
+   "min": 0,
+   "max": 1000,
+   "unit": "1/100",
+   "depends": {
+    "key": "Light.Shadows",
+    "why": "Desabilitado: as sombras precisam estar ligadas.",
+    "nonzero": true
+   }
+  }
+ ]
+}

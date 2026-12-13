@@ -799,3 +799,14 @@ Relato: em lugar aberto o facho parecia névoa (o raio ia até o alcance todo). 
 
 ## 2026-12-13 — Giro scriptado do corpo (cena do corpo pendurado), aprovado no headset
 Relato: com o jogador fisicamente virado, a rotação scriptada da cena saía errada (a câmera ia para "alvo + yaw da cabeça"). Sonda `CamDrive` (log, `CamDriveLog=0` por padrão): nessas cenas a câmera do jogo = corpo + D nosso (ext=0), o jogo gira o **corpo** (sem cutscene/painel; `SetProjection` sobe a ~100–118/s e a posição salta). Correção `ScriptedTurn`: com o analógico direito parado >400 ms e o corpo girando >6° (`ScriptedTurnDeg`), a referência de yaw acompanha a cabeça (D=0, `vr::AddRefYaw`) até 500 ms sem giro. Aprovado pelo usuário. Não verificado: conversa com NPC (não houve teste), outros giros do jogo com analógico parado (escada, empurrão).
+
+## 2026-12-13 — Céu só no olho direito: correção provável + diagnóstico (instalado, NÃO testado)
+Relato: o skybox só aparece no olho direito (1ª passada). Fatos: a sonda (log de 13/12, 16:50) mostra o desenho `vs=Skydome` nas **duas** passadas, com 415 desenhos em cada: não é o jogo deixando de enviar o céu (naquele local). `GammaPass` já salva e restaura o device (`D3DSBT_ALL`). Diferença conhecida entre os olhos: a 1ª passada pula o `Present`, e `0x457040` zera o cache de texturas/estágios do device depois do Present real. Causa **[hipótese]**.
+- `H_DevPresent` (1ª passada) zera os mesmos campos de `self` (`[VR] EyeCacheReset=1`, padrão no código; 0 desliga).
+- `skyprobe.cpp` (novo): a cada 90 quadros estéreo, conta por olho os pixels do céu (occlusion query) e lista os estados do device que diferem. Log `Ceu:`.
+- Roteiro: (1) lugar aberto com céu, olhar para ele ~10 s, fechando um olho de cada vez: aparece nos dois? (2) F9 olhando o céu (grava o olho esquerdo); (3) lanterna, sombras, NPCs e menus como antes; 60 fps. Enviar `cocvr.log`. Leitura do log se continuar: esq ≈ 0 e dir > 0 = desenho rejeitado (ver vpMin/MaxZ, rs7, rs23, rs52, rs152, depth); pixels parecidos com diferença em tex0/tss0/rs168/rs27/`vsc` além de c0–c3 = desenhado preto ou transparente; pixels parecidos sem diferença relevante = algo apaga o céu depois (a contagem não mede a cor final).
+- Se o céu aparecer nos dois: repetir com `EyeCacheReset=0` para confirmar a causa antes do commit.
+- Backup antes de instalar: `build/backup/cocvr_ceu_antes.*`.
+
+## 2026-12-13 — GUI de configuração: empacotamento (`cocvr-config.exe`)
+`scripts\build-gui.bat` gera `build\gui\cocvr-config.exe` (~49 MB, onefile). Abre e fica vivo com um ini de teste. `deploy.bat` copia o .exe para `Engine\scripts` e continua sem sobrescrever o `cocvr.ini`. Decisão na rodada 11 de `04`. Não testado: máquina sem Python (só esta, com Python).

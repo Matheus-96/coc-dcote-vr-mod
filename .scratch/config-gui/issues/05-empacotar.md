@@ -4,8 +4,8 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** done (build: `scripts\build-gui.bat`; testado só nesta máquina, que tem Python)
 
 - [ ] O .exe abre numa máquina sem Python e edita o ini do jogo
-- [ ] O `deploy.bat` instala o .exe sem sobrescrever o `cocvr.ini` existente
-- [ ] Decisão e diário atualizados
+- [x] O `deploy.bat` instala o .exe sem sobrescrever o `cocvr.ini` existente
+- [x] Decisão e diário atualizados

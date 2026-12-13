@@ -4,11 +4,11 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done (PySide6 6.12.1 tem wheel para Python 3.14; rodar: `python -m cocvr_config` em gui/)
 
-- [ ] Existe wheel do PySide6 para o Python 3.14 (senão, registrar a alternativa)
-- [ ] Ida e volta do ini preserva comentários, ordem e chaves desconhecidas (teste)
-- [ ] Teste falha se alguma chave do `src/cocvr/cocvr.ini` não estiver no esquema
-- [ ] Valores fora da faixa são limitados
-- [ ] Tooltip em todos os itens
-- [ ] Relê o ini ao ganhar foco; aviso com o jogo aberto
+- [x] Existe wheel do PySide6 para o Python 3.14 (senão, registrar a alternativa)
+- [x] Ida e volta do ini preserva comentários, ordem e chaves desconhecidas (teste)
+- [x] Teste falha se alguma chave do `src/cocvr/cocvr.ini` não estiver no esquema
+- [x] Valores fora da faixa são limitados
+- [x] Tooltip em todos os itens
+- [x] Relê o ini ao ganhar foco; aviso com o jogo aberto

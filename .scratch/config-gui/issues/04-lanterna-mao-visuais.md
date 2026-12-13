@@ -4,8 +4,8 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done (ConeView, ColorSwatch, HandSelector em gui/cocvr_config/widgets.py; teste em gui/tests/test_gui.py)
 
-- [ ] Mexer nos sliders do cone redesenha a vista na hora
-- [ ] A amostra de cor segue `BeamR/G/B`
-- [ ] O seletor grava `Hand=R` ou `Hand=L`
+- [x] Mexer nos sliders do cone redesenha a vista na hora
+- [x] A amostra de cor segue `BeamR/G/B`
+- [x] O seletor grava `Hand=R` ou `Hand=L`

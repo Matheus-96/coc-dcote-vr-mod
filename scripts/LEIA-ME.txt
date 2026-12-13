@@ -1,0 +1,13 @@
+coc-vr - mod VR para Call of Cthulhu: Dark Corners of the Earth (GOG 1.0(A))
+
+Pre-requisitos: HD Patch 1.3 instalado, Virtual Desktop (Streamer no PC),
+Visual C++ Redistributable x86 (https://aka.ms/vc14/vc_redist.x86.exe).
+
+INSTALAR (escolha um):
+  A) Duplo clique em instalar.bat (acha o jogo sozinho e NAO sobrescreve seu cocvr.ini).
+  B) Copie a pasta "Engine" desta pasta para a raiz do jogo
+     (C:\GOG Games\Call of Cthulhu - DCotE), aceitando mesclar.
+     Atencao: isso sobrescreve o cocvr.ini; guarde o seu antes se mudou valores.
+
+CONFIGURAR: abra Engine\scripts\cocvr-config.exe (ou o do jogo) e ajuste.
+DESINSTALAR: apague cocvr.asi, torch.obj, cocvr.ini e cocvr-config.exe de Engine\scripts.

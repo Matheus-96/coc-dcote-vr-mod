@@ -29,7 +29,7 @@ OpenXR SDK e MinHook são baixados sozinhos na primeira compilação (precisa de
 
 1. Faça o passo 1 abaixo (jogo + HD Patch).
 2. Instale o [Visual C++ Redistributable **x86**](https://aka.ms/vc14/vc_redist.x86.exe).
-3. Baixe o zip em [Releases](https://github.com/Matheus-96/coc-dcote-vr-mod/releases/latest) e extraia na pasta do jogo (a que contém `Engine`).
+3. Baixe o zip em [Releases](https://github.com/Matheus-96/coc-dcote-vr-mod/releases/latest), extraia e dê duplo clique em `instalar.bat` (acha o jogo e mantém seu `cocvr.ini`). Alternativa: copiar a pasta `Engine` do zip por cima da raiz do jogo (sobrescreve o `cocvr.ini`). Para gerar o zip: `scripts\build.bat`, `scripts\build-gui.bat`, `scripts\package.bat` → `dist\coc-vr.zip`.
 4. Siga o passo 4.
 
 Os itens 5 e 6 da tabela só são necessários para compilar.
