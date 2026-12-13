@@ -514,6 +514,7 @@ static void ApplyHead(void* cam, unsigned totalUpdates) {
             hok[k] = st.hand[k].valid; XrToGame(b, d, o); for (int i = 0; i < 3; ++i) hw[k][i] = eyePos[i] + o[i] * g_worldScale;
         }
         doorprobe::OnFrame(eyePos, hw, hok);
+        { const int sh = arms::SupportHand(); if (sh >= 0) hok[sh] = false; }   // 7c: mao de apoio presa na arma nao interage com o mundo
         handuse::Body hb; memcpy(hb.pos, eyePos, sizeof eyePos); memcpy(hb.fwd, fwd, sizeof fwd); memcpy(hb.right, right, sizeof right);
         handuse::OnFrame(hw, hok, arms::GunHand(), arms::Adjusting(), hb);
     }

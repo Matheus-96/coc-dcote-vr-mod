@@ -848,3 +848,16 @@ Relato: roda funcional, mas com a tommy gun não dá para pegar a carabina e vic
 
 ## 2026-12-13 — Fase 10 aprovada no headset
 Usuário: "parece tudo funcionar agora, está tudo certo". Log: tecla 6 grava 7 (carabina), tommy <-> carabina trocam; céu com pixels iguais nos dois olhos (`Ceu:` esq ≈ dir). Teclas 2 e 4 e o toque no Y em cena não aparecem no log deste teste. Commit.
+
+## 2026-12-13 — Fase 7c: mão de apoio na arma de duas mãos, protótipo com a espingarda (ID 48), compilado, NÃO instalado nem testado no headset
+Pedido: "vamos implementar 7c". Decisões do grill no roadmap (7c).
+- `arms.cpp`: `TwoHandPrep/TwoHandAttach`. Ponto de encaixe = onde a animação do jogo põe a mão esquerda em relação à direita (`g_w.sup`, no espaço da mão da arma, fixado junto com `g_w.rel`) + ajuste `[ArmsGrip] S<ID>=frente,direita,cima`. Prende a 12 cm do ponto, solta a 20 cm; também solta (e não prende) se ombro→ponto passa do alcance sem esticar (prende a ≤95%, solta a >100%). Mistura de 150 ms (`w`) da posição do controle para o ponto, do aim para a mira de duas mãos, e dos dedos para punho fechado (kFist).
+- Mira de duas mãos: direção do cano = mão da arma → controle de apoio, roll do controle da arma; só com `w>0`. Orientação da mão de apoio: continua a do controle (não travada na arma) [simplificação].
+- Ordem do IK mudou: mão da arma → `WeaponOff` (inclui o modo F7) → `TwoHandAttach` → mão de apoio → `PlaceWeapon(off, ok)`. As duas mãos são independentes, o resultado do IK anterior não muda (armtest segue passando).
+- Presa, o grip da mão de apoio não interage: `arms::SupportHand()` zera o `ok` dela em `handuse::OnFrame` (`cocvr.cpp`). Vibra ao prender e ao soltar.
+- Ini `[Arms]`: `TwoHandGrip=1`, `TwoHandAim=1`, `TwoHandKey=112` (F1 alterna a mira de duas mãos), `TwoHandWeapons=48` (só a espingarda no protótipo). **O ini instalado não tem as chaves** (valem os padrões). Log: `Bracos: apoio preso/solto`, a cada 2 s o desvio entre a mira de duas mãos e a só da mão da arma.
+- `armtest`: nova seção 7c com `Hand=R` e `Hand=L` (prende perto, mão no ponto, cano até o apoio, punho, histerese 15/30 cm, solta, prende de novo, fora do alcance não prende): 0 casos ruins. Não prova: que o ponto da animação cai na guarda-mão, o visual dos dedos, a sensação.
+- **Roteiro** (instalar com `scripts\deploy.bat`; F11 dá armas): (1) pegar a espingarda; aproximar a mão livre do cano: vibra e a mão vai ao ponto; (2) afastar >20 cm: solta; (3) F1 alterna a mira de duas mãos; (4) tiro acerta onde o cano aponta; (5) o braço de apoio não se contorce; (6) grip na mão presa não dispara "usar"; (7) com `Hand=L` e `Hand=R`. Se o ponto cair fora da guarda-mão: ajustar `S48` no ini (e dizer onde errou).
+
+## 2026-12-13 — Fase 7c aprovada no headset (espingarda)
+Usuário: "funcionou". Ajuste pedido: mão de apoio um pouco mais à frente → `[ArmsGrip] S48=6,0,0` (ini instalado e do repositório); aprovado. Falta estender a outras armas (`TwoHandWeapons`: 49 tommygun, 252 lightninggun, 53 rifle por último) e ajustar o `S<ID>` de cada uma. Backup: `build/backup/cocvr_7c_antes.*`.

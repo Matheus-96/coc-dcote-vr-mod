@@ -4,7 +4,8 @@
 #include <cstdio>
 void Log(const char* f, ...) { va_list a; va_start(a, f); vprintf(f, a); va_end(a); puts(""); }
 static vr::Stereo g_s;
-namespace vr { bool GetStereo(Stereo* o) { *o = g_s; return true; } }
+static int g_haptics = 0;
+namespace vr { bool GetStereo(Stereo* o) { *o = g_s; return true; } void Haptic(int, float, float) { ++g_haptics; } }
 namespace armprobe { bool Enabled() { return false; } void OnArmsUpdate(void*) {} void OnBarrel(void*, void*) {} }
 using namespace arms;
 static void __fastcall Prop(Node* n, void*, int f) {          // 0x564c80: mundo = local x pai, recursivo
@@ -128,8 +129,60 @@ int main() {
     }
     printf("Hand=R: clarao fora do cano: conta do jogo media %.0f max %.0f graus, corrigida max %.3f | chumbos x cano max %.3f graus\n", g_sum / g_cnt, g_flash[0], g_flash[1], g_pellet);
     if (g_flash[1] > .2f || g_pellet > .2f) ++bad;
+    // Fase 7c: mao de apoio na espingarda (ID 48), Hand=R e Hand=L. Controles fixos; o de apoio vai e volta do ponto de encaixe.
+    int tbad = 0;
+    for (int mode = 0; mode < 2; ++mode) {
+        UndoExtra(g_held); g_left = mode == 1; g_scale = .75f; At(w)->id = 48; At(w)->flags = 0x11; At(rf)->flags = 0x15; g_w = {}; UndoExtra(g_held); g_tw = {}; g_tw.nids = 1; g_tw.ids[0] = 48; g_tw.aim = false; g_tw.key = 0;
+        Frame f{}; f.fwd[1] = 1; f.right[0] = 1; f.up[2] = 1; f.pos[0] = 1000; f.pos[1] = 2000; f.pos[2] = 175; f.scale = 100; f.st.head = {{0, 0, 0, 1}, {0, 0, 0}, true};
+        auto put = [&](int ctl, V3 m) {                                      // m = ponto no mundo do modelo; o controle fisico e a imagem refletida em Hand=L
+            if (g_left) m = g_neck + Reflect(m - g_neck);
+            const V3 d = m - V3{f.pos[0], f.pos[1], f.pos[2]}; auto& p = f.st.hand[ctl]; p.p[0] = Dot(d, {1, 0, 0}) / 100; p.p[1] = Dot(d, {0, 0, 1}) / 100; p.p[2] = -Dot(d, {0, 1, 0}) / 100;
+            p.aimQ[0] = p.aimQ[1] = p.aimQ[2] = 0; p.aimQ[3] = 1; p.valid = true; };
+        auto step = [&](int n) { for (int i = 0; i < n; ++i) { g_hookT = GetTickCount64(); OnFrame(f); Prop(At(root), nullptr, 1); Sleep(6); } };
+        const int gunC = g_left ? 0 : 1, supC = 1 - gunC;                    // controle fisico de cada papel
+        auto gunPt = [&]() { return V3{f.pos[0] + 12, f.pos[1] + 30, f.pos[2] - 32}; };
+        put(gunC, gunPt()); put(supC, gunPt() + V3{-60, 30, 0}); step(2); put(gunC, gunPt()); put(supC, gunPt() + V3{-60, 30, 0}); step(3); Sleep(400); step(5);
+        const bool settled = g_w.settled; if (!settled) { puts("7c: arma nao assentou"); ++tbad; }
+        const int sv = SupportHand(); if (g_tw.att || sv != -1) { puts("7c: preso sem estar perto"); ++tbad; }
+        // perto: 8 cm do ponto de encaixe
+        V3 A = g_tw.A; put(supC, A + V3{0, 0, 8}); step(3); const bool att = g_tw.att;
+        printf("7c[%s]: ponto de encaixe (%.1f %.1f %.1f) controle em %.1f %.1f %.1f | alcance %.0f de %.0f | preso %d\n", g_left ? "L" : "R", A.x, A.y, A.z, A.x, A.y, A.z + 8, Len(A - g_arm[0].sh0), g_arm[0].reach, att);
+        if (!att) ++tbad; else {
+            if (SupportHand() != (g_left ? 1 : 0)) { puts("7c: SupportHand errado"); ++tbad; }
+            step(40); if (g_tw.w < .99f) { puts("7c: mistura nao chegou a 1"); ++tbad; }
+            const V3 A2 = g_tw.A; Arm &l = g_arm[0], &r = g_arm[1];
+            // no mundo fisico (o modelo e refletido em Hand=L): posicoes e direcoes com a matriz crua dos nos
+            auto V = [](const Node* n, V3 v) { return V3{v.x * n->w[0] + v.y * n->w[4] + v.z * n->w[8], v.x * n->w[1] + v.y * n->w[5] + v.z * n->w[9], v.x * n->w[2] + v.y * n->w[6] + v.z * n->w[10]}; };
+            auto Pp = [&](int c) { return XrPos(f, f.st.hand[c].p); }; auto Dp = [&](int c) { return Xr(f, QRot(f.st.hand[c].aimQ, {0, 0, -1})); };
+            auto Ph = [&](const V3 m) { return g_left ? g_neck + Reflect(m - g_neck) : m; };
+            auto palm = [&](const Arm& a) { return Pos(a.n[H]) + V(a.n[H], a.fwd * g_palm); };
+            auto ang = [](V3 a, V3 b) { return acosf(fminf(1, Dot(Unit(a, {}), Unit(b, {})))) * 57.3f; };
+            const float ePalm = Len(palm(l) - Ph(A2)), eGun = Len(palm(r) - Pp(gunC)), e1 = ang(Unit(Pos(At(bt)) - Pos(At(bs)), {}), Dp(gunC));
+            printf("7c[%s]: mao de apoio x ponto %.3f u | mao da arma x controle %.3f u | cano x controle da arma (mira so da mao da arma) %.3f graus\n", g_left ? "L" : "R", ePalm, eGun, e1);
+            if (ePalm > .2f || eGun > .2f || e1 > .2f) ++tbad;
+            { Q4 fq = Find(At(h0), 9 + 4)->l.q; Q4 want_q = kFist[4]; want_q.x = -want_q.x; want_q.y = -want_q.y; if (QErr(fq, want_q) > 1e-3f) { puts("7c: punho nao fechou"); ++tbad; } }
+            // mira de duas maos: ligada com a mao presa, o cano vai da mao da arma ao controle de apoio
+            g_tw.aim = true; step(1); { const float e3 = ang(Unit(Pos(At(bt)) - Pos(At(bs)), {}), Pp(supC) - Pp(gunC));
+              printf("7c[%s]: mira de duas maos: cano x (mao da arma -> apoio) %.3f graus\n", g_left ? "L" : "R", e3); if (e3 > .2f) ++tbad; }
+            g_tw.aim = false; step(3); if (!g_tw.att) { puts("7c: soltou ao ligar/desligar a mira"); ++tbad; }
+            // histerese: a 15 cm continua preso; a 30 cm solta
+            put(supC, A2 + V3{0, 0, 15}); step(3); if (!g_tw.att) { puts("7c: soltou a 15 cm (histerese)"); ++tbad; }
+            put(supC, A2 + V3{0, 0, 30}); step(3); if (g_tw.att || SupportHand() != -1) { puts("7c: nao soltou a 30 cm"); ++tbad; }
+            step(40); if (g_tw.w > .001f) { puts("7c: mistura nao voltou a 0"); ++tbad; }
+            const float eAim2 = ang(Unit(Pos(At(bt)) - Pos(At(bs)), {}), Dp(gunC)), ePalmL = Len(palm(l) - Pp(supC));
+            printf("7c[%s]: solta: cano x controle da arma %.3f graus | mao de apoio x controle %.3f u\n", g_left ? "L" : "R", eAim2, ePalmL);
+            if (eAim2 > .2f || ePalmL > .2f) ++tbad;
+            // prende de novo
+            put(supC, A2 + V3{0, 0, 8}); step(3); if (!g_tw.att) { puts("7c: nao prendeu de novo"); ++tbad; }
+            // fora do alcance do braco: nao prende
+            put(supC, A2 + V3{0, 0, 8}); step(3); if (!g_tw.att) { puts("7c: nao prendeu de novo"); ++tbad; }
+            put(gunC, gunPt() + V3{0, 140, 0}); put(supC, gunPt() + V3{-100, -60, 0}); step(10); if (g_tw.att) { puts("7c: ficou preso fora do alcance"); ++tbad; }
+        }
+        g_tw = {}; UndoExtra(g_held); g_w = {}; At(w)->id = 50;
+    }
+    printf("7c: casos ruins %d | vibracoes %d\n", tbad, g_haptics); bad += tbad; g_left = false; g_w = {}; UndoExtra(g_held);
     bad += lbad; worstP = fmaxf(worstP, lp); worstA = fmaxf(worstA, fmaxf(la, lu));
-    Release(); float dl = 0; for (int i = 0; i < g_n; ++i) for (int k = 0; k < 16; ++k) dl = fmaxf(dl, fabsf(At(i)->w[k] - before[i].w[k]));
+    Release(); float dl = 0; for (int i = 0; i < g_n; ++i) for (int k = 0; k < 16; ++k) { const float d = fabsf(At(i)->w[k] - before[i].w[k]); if (d > 0.01f) printf("Release: no %d (ID %d) campo %d difere %.3f\n", i, At(i)->id, k, d); dl = fmaxf(dl, d); }
     printf("Release: diferenca max do mundo original %.4f\n", dl);
     bool ok = !bad && worstP < 0.1f && worstA < 0.1f && worstS < 1.153f && dl < 0.01f; puts(ok ? "PASSOU" : "FALHOU"); return !ok;
 }
