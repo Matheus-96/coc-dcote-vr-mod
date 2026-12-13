@@ -42,6 +42,7 @@ bool PanelPoint(int hand, float* u, float* v, int* pw = nullptr, int* ph = nullp
 bool StereoTan(float* tanH, float* tanV);
 // Yaw de referencia (rad, em torno de Y do OpenXR) fixado ao recentralizar (F8): a direcao em que o jogador olhava = frente do corpo no jogo.
 float RefYaw();
+void AddRefYaw(float rad);   // soma ao yaw de referencia (zera o yaw relativo da cabeca quando rad = yaw relativo)
 // Posicao da cabeca (LOCAL, metros) no ultimo recentrar: origem da translacao da cabeca (6DoF).
 void RefPos(float out[3]);
 // Andar fisico (RoomScale): a parte horizontal ja levada ao corpo do jogo sai da translacao da cabeca (metros, LOCAL).

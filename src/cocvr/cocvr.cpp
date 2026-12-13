@@ -67,7 +67,8 @@ static SetProj_t o_SetProj; static UpdView_t o_UpdView;
 static int g_headTrack = 1;            // [VR] HeadTrack
 static float g_vrFov = 75.0f;          // [VR] FovV: FOV vertical (graus) forcado na camera do jogador em VR
 static int g_basePitch = 0;            // [VR] BasePitch: 1 = o pitch do jogo (mouse) soma ao da cabeca; 0 = so o yaw do corpo vem do jogo
-static int g_headAim = 1;              // [VR] HeadAim: 1 = tambem grava fwd/up da camera (aim/codigo que le a camera segue a cabeca)
+static int g_camDriveLog = 0;          // [VR] CamDriveLog: sonda (so log) de camera girada pelo jogo
+static int g_headAim = 1;             // [VR] HeadAim: 1 = tambem grava fwd/up da camera (aim/codigo que le a camera segue a cabeca)
 static float g_lastFov = 55.0f;
 static int g_bodyYaw = 1;              // [VR] BodyYaw: 1 = o corpo do jogador (movimento/mira) segue o yaw da cabeca (quaternion em PlayerMovement+0xa0)
 static int g_bodySign = 1;             // [VR] BodySign: -1 inverte o sentido do yaw aplicado ao corpo (se andar for para o lado oposto)
@@ -173,6 +174,22 @@ static void RestoreBody(void* self) {
 typedef void(__fastcall* RotRemove_t)(void*, void*, int);
 static RotRemove_t o_RotRemove;
 static void __fastcall H_RotRemove(void* self, void* edx, int idx) { RestoreBody(self); o_RotRemove(self, edx, idx); }
+// Giro scriptado: o jogo gira o corpo sozinho (cena, close) com o analogico direito parado. O yaw da cabeca (D) somado por cima
+// deixaria a camera errada (olhando "alvo + D" se o jogador esta fisicamente virado). Enquanto dura, a referencia acompanha a
+// cabeca (D = 0): mesmo efeito de recentrar o yaw (F8) no inicio da cena.
+static int g_scriptTurn = 1; static float g_scriptDeg = 6.0f;   // [VR] ScriptedTurn, ScriptedTurnDeg
+static bool ScriptedTurn(float heading, float* d) {
+    static float prevH = 0, acc = 0; static bool have = false, active = false; static DWORD idleSince = 0, lastMove = 0;
+    const DWORD now = GetTickCount();
+    const float dH = have ? std::fabs(Wrap(heading - prevH)) * 57.2958f : 0.0f; prevH = heading; have = true;
+    vr::Pad pad{}; const bool idle = vr::GetPad(&pad) && std::fabs(pad.rx) < 0.05f;
+    if (!idle) { idleSince = now; acc = 0; active = false; return false; }
+    if (now - idleSince > 400 && dH > 0.05f) { acc += dH; lastMove = now; }
+    if (now - lastMove > 500) { if (active) Log("Giro scriptado: fim"); acc = 0; active = false; }
+    if (!active && acc > g_scriptDeg) { active = true; Log("Giro scriptado: INICIO (corpo girou %.1f graus sozinho; D=%.1f zerado)", acc, *d * 57.2958f); }
+    if (!active) return false;
+    vr::AddRefYaw(*d); *d = 0.0f; return true;
+}
 static void __fastcall H_RotUpd(void* self, void* edx) {
     RestoreBody(self);
     o_RotUpd(self, edx);
@@ -185,7 +202,9 @@ static void __fastcall H_RotUpd(void* self, void* edx) {
     memcpy(g_bodyQ0, q, sizeof q);
     if (g_panelFrame) return;                              // painel: o corpo nao segue a cabeca
     if (!g_calib) return;                                  // calibracao feita no ApplyHead com a camera ainda nao alterada
-    float d; if (!HeadRelYaw(&d)) return; d *= (float)g_bodySign;
+    float d; if (!HeadRelYaw(&d)) return;
+    if (g_scriptTurn) ScriptedTurn(g_bodyHeading, &d);
+    d *= (float)g_bodySign;
     float zs = -std::sin(d * 0.5f), zc = std::cos(d * 0.5f);          // qz(-D) = (0,0,zs,zc)
     float r[4];                                                        // q (x) qz : w = qw*zc - qz*zs ...
     r[3] = q[3] * zc - q[2] * zs;
@@ -415,6 +434,21 @@ static void ApplyHead(void* cam, unsigned totalUpdates) {
     const vr::HeadPose& h = st.head;
     float pos[3], f0[3], v;
     float u0[3]; if (!ReadFloats(cam, 0x04, pos, 3) || !ReadFloats(cam, 0x10, f0, 3) || !ReadFloats(cam, 0x28, u0, 3)) return;
+    if (g_camDriveLog && g_calib) {   // sonda: a camera do jogo diverge do corpo(+D nosso)? (cena scriptada). So log
+        static bool driven = false; static DWORD last = 0; static int lines = 0; static float pp[3] = {0, 0, 0};
+        const float yawF = std::atan2(f0[1], f0[0]), pitF = std::asin(std::fmax(-1.f, std::fmin(1.f, f0[2])));
+        const float ext = Wrap(yawF - g_bodyHeading - g_calibC - g_bodyD) * 57.2958f;
+        const float jump = std::sqrt((pos[0] - pp[0]) * (pos[0] - pp[0]) + (pos[1] - pp[1]) * (pos[1] - pp[1]) + (pos[2] - pp[2]) * (pos[2] - pp[2]));
+        memcpy(pp, pos, sizeof pos);
+        const bool now = std::fabs(ext) > 3 || std::fabs(pitF) * 57.2958f > 8 || jump > 40;
+        const DWORD t = GetTickCount(); int cs = 0; ReadFloats((void*)0x7aadf4, 0, (float*)&cs, 1);
+        if (lines < 500 && (now != driven || (now && t - last > 100))) {
+            ++lines; last = t;
+            Log("CamDrive: %s yawCam=%.1f corpo=%.1f D=%.1f calib=%.1f => ext=%.1f | pitchCam=%.1f | salto pos=%.1f | selfOk=%d | cutscene=%d painel=%d",
+                now ? (driven ? "..." : "INICIO") : "FIM", yawF * 57.2958f, g_bodyHeading * 57.2958f, g_bodyD * 57.2958f, g_calibC * 57.2958f, ext, pitF * 57.2958f, jump, g_bodySelf ? 1 : 0, cs, g_panelFrame ? 1 : 0);
+            driven = now;
+        }
+    }
     {   // diagnostico da altura: camera do jogo acima do no; registra quando muda mais de 5 u (com ou sem painel na animacao)
         static float prev = 1e9f; static DWORD last = 0; const DWORD now = GetTickCount(); float nz;
         if (now - last > 1000 && ReadFloats(node, 0x30 + 14 * 4, &nz, 1) && std::fabs(pos[2] - nz - prev) > 5) {
@@ -942,6 +976,9 @@ static void Init(HMODULE self) {
     g_vrFov = (float)GetPrivateProfileIntA("VR", "FovV", 75, ini.c_str());
     g_basePitch = (int)GetPrivateProfileIntA("VR", "BasePitch", 0, ini.c_str());
     g_headAim = (int)GetPrivateProfileIntA("VR", "HeadAim", 1, ini.c_str());
+    g_camDriveLog = (int)GetPrivateProfileIntA("VR", "CamDriveLog", 0, ini.c_str());
+    g_scriptTurn = (int)GetPrivateProfileIntA("VR", "ScriptedTurn", 1, ini.c_str());
+    g_scriptDeg = (float)GetPrivateProfileIntA("VR", "ScriptedTurnDeg", 6, ini.c_str());
     g_headNode = (int)GetPrivateProfileIntA("VR", "HeadNode", 1, ini.c_str());
     g_bodyYaw = (int)GetPrivateProfileIntA("VR", "BodyYaw", 1, ini.c_str());
     g_bodySign = (int)GetPrivateProfileIntA("VR", "BodySign", 1, ini.c_str());
