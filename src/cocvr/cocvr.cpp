@@ -12,6 +12,7 @@
 #include "handuse.h"
 #include "arms.h"
 #include "wheel.h"
+#include "subs.h"
 #include "lightmath.h"
 #include "albedo.h"
 #include "shadow.h"
@@ -813,6 +814,7 @@ static HRESULT STDMETHODCALLTYPE H_Present(IDirect3DDevice9* dev, const RECT* a,
     g_traceLen = 0; g_trace[0] = 0; g_bsInFrame = 0;
     if (g_gameFrames >= 600 && g_traceDone < 3) g_tracing = true;
     ++g_frames; ++g_totalFrames;
+    subs::OnFrame(!gameplay);
     if (vr::Active()) {
         vr::FrameInfo fi{}; fi.gameplay = gameplay; fi.panelHold = camLive && g_panelFrame; fi.pose = g_usedPose; fi.fovV = g_lastFov;
         fi.stereo = g_pass == 2 && g_eyeOk[0] && g_eyeOk[1];   // Present real dentro da 2a passada, com os dois olhos capturados
@@ -1086,6 +1088,7 @@ static void Init(HMODULE self) {
         g_stereoHooks = okN == 3;
         if (!g_stereoHooks) { Log("Estereo desligado: hooks de render incompletos"); for (int i = 0; i < 3; ++i) MH_DisableHook((void*)st[i].va); }
     }
+    subs::Init(ini.c_str(), codeOk, g_vr != 0);   // fase 11: legenda 3D ([Subtitles])
     armprobe::Init(ini.c_str(), codeOk);           // fase 7a: [ArmProbe] Enable=1
     doorprobe::Init(ini.c_str(), codeOk);          // antes da fase 7d: [DoorProbe] Enable=1
     handuse::Init(ini.c_str(), codeOk, g_vr && g_headTrack);   // fase 7d: dono dos hooks que a sonda de interacao usa

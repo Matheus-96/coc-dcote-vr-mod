@@ -175,6 +175,20 @@ Rodada 14 (2026-12-14): controles por ação (fase 9b; regras gerais na linha 9b
 | Botão da roda | O toque no jogo é fixo (pular cena + última arma). Atribuir a roda a um botão põe `b19` nele (cenas e menus); dar a ele outra ação desliga a roda |
 | Segurar | Só no jogo; em cena e menu o botão vale o toque normal, no aperto |
 
+Rodada 15 (2026-12-14): legendas 3D no gameplay (fase 11). Critérios na linha 11 de `09`; endereços em `01`, seção "Legendas".
+
+| Tema | Decisão |
+|---|---|
+| Desenho | Texto redesenhado pelo mod em camada OpenXR própria, com o texto lido do jogo. Parede, braço, arma e iluminação não afetam |
+| Onde | Solta no mundo, ~1,2 m à frente, ~20° abaixo do horizonte; nunca colada ao visor |
+| Acompanhar | Andando, vai junto na hora; girando, fica parada até ~30° e então desliza até a frente |
+| Aparência | Texto em inglês, branco; nome de quem fala em outra cor; fundo escuro semitransparente; duração do jogo |
+| Original | A legenda do jogo some no gameplay. Cutscenes: nada muda (painel curvo) |
+| Escopo | Só legendas de fala; HUD, avisos e dicas seguem pendentes |
+| Painel aberto | Menu ou inventário: a legenda 3D some |
+| Opção do jogo | Legendas desligadas no jogo: o mod também não mostra |
+| Ajustes | Altura, distância, tamanho, folga do giro e liga/desliga no `cocvr.ini`; na GUI só depois de o visual ser aprovado |
+
 Ambiente: Smart App Control desligado (`VerifiedAndReputablePolicyState` = 0); Defender ativo (pode exigir exclusão de pasta para a DLL do mod).
 
 Em aberto (dependem de fatos, não de preferência), com a regra de decisão já combinada:

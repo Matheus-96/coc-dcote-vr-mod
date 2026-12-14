@@ -79,4 +79,7 @@ void Haptic(int hand, float amplitude, float seconds);
 void Recenter();                   // mesmo efeito do F8
 // Vinheta de conforto (0 = nenhuma, 1 = maxima), presa a cabeca; a thread XR suaviza a transicao.
 void SetVignette(float amount);
+// Fase 11: legenda 3D solta no mundo (so sobre o gameplay). alpha <= 0 ou texto vazio = some.
+void SetSubtitle(const char* who, const char* text, float alpha);
+bool SubtitleOk();   // false = o painel falhou: nao esconder a legenda do jogo
 }

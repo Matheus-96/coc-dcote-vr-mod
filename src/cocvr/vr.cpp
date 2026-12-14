@@ -23,6 +23,7 @@
 #include <cstdio>
 #include <cstdarg>
 #include <cstring>
+#include "subsart.h"
 
 using Microsoft::WRL::ComPtr;
 void Log(const char* fmt, ...);   // definido em cocvr.cpp
@@ -241,6 +242,79 @@ bool InitVignette() {
     return true;
 }
 
+// ---- fase 11: legenda em quad no espaco LOCAL (nao e afetada por parede/luz). Segue a posicao da cabeca na hora; no giro, so
+// depois de g_subFollow graus, deslizando ate a frente. Imagem refeita quando o texto ou o fade mudam.
+Sc g_sub; std::atomic<bool> g_subFailed{false}; ComPtr<ID3D12Resource> g_subUp;
+std::mutex g_subMtx; std::string g_subWho, g_subText; float g_subAlpha = 0; unsigned g_subSerial = 0;
+int g_subOn = 1; float g_subDist = 1.2f, g_subPitch = 20.0f, g_subW = 0.9f, g_subFollow = 30.0f;
+bool UploadSubtitle(const std::vector<unsigned char>& rgba) {
+    const UINT pitch = subsart::kW * 4;                // 4096: multiplo de 256
+    if (!g_sub.h) {
+        XrSwapchainCreateInfo c{XR_TYPE_SWAPCHAIN_CREATE_INFO};
+        c.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT; c.format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB; c.sampleCount = 1;
+        c.width = subsart::kW; c.height = subsart::kH; c.faceCount = 1; c.arraySize = 1; c.mipCount = 1;
+        if (!Ok(xrCreateSwapchain(g_sess, &c, &g_sub.h), "xrCreateSwapchain (legenda)")) return false;
+        uint32_t n = 0; xrEnumerateSwapchainImages(g_sub.h, 0, &n, nullptr); g_sub.imgs.assign(n, {XR_TYPE_SWAPCHAIN_IMAGE_D3D12_KHR});
+        xrEnumerateSwapchainImages(g_sub.h, n, &n, (XrSwapchainImageBaseHeader*)g_sub.imgs.data()); g_sub.w = subsart::kW; g_sub.h_ = subsart::kH;
+        D3D12_HEAP_PROPERTIES hp{D3D12_HEAP_TYPE_UPLOAD}; D3D12_RESOURCE_DESC bd{};
+        bd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER; bd.Width = (UINT64)pitch * subsart::kH; bd.Height = 1; bd.DepthOrArraySize = 1; bd.MipLevels = 1; bd.SampleDesc.Count = 1; bd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+        if (FAILED(g_dev->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&g_subUp)))) return false;
+    }
+    if (!g_subUp) return false;
+    uint32_t idx; XrSwapchainImageAcquireInfo ai{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO}; XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO}; wi.timeout = 100 * 1000000LL;
+    if (XR_FAILED(xrAcquireSwapchainImage(g_sub.h, &ai, &idx)) || xrWaitSwapchainImage(g_sub.h, &wi) != XR_SUCCESS) return false;
+    WaitFence();                                       // o buffer de upload pode estar em uso pela copia anterior
+    unsigned char* px = nullptr; const bool mapped = SUCCEEDED(g_subUp->Map(0, nullptr, (void**)&px));
+    if (mapped) { memcpy(px, rgba.data(), rgba.size()); g_subUp->Unmap(0, nullptr); }
+    g_alloc->Reset(); g_cl->Reset(g_alloc.Get(), nullptr);
+    ID3D12Resource* dst = g_sub.imgs[idx].texture;
+    D3D12_RESOURCE_BARRIER br{}; br.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION; br.Transition.pResource = dst; br.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    br.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET; br.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST; g_cl->ResourceBarrier(1, &br);
+    D3D12_TEXTURE_COPY_LOCATION d{}, s{}; d.pResource = dst; d.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    s.pResource = g_subUp.Get(); s.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT; s.PlacedFootprint.Footprint = {DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, (UINT)subsart::kW, (UINT)subsart::kH, 1, pitch};
+    g_cl->CopyTextureRegion(&d, 0, 0, 0, &s, nullptr);
+    std::swap(br.Transition.StateBefore, br.Transition.StateAfter); g_cl->ResourceBarrier(1, &br);
+    g_cl->Close(); ID3D12CommandList* cls[] = {g_cl.Get()}; g_q->ExecuteCommandLists(1, cls); g_q->Signal(g_fence.Get(), ++g_fv);
+    XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO}; xrReleaseSwapchainImage(g_sub.h, &ri);
+    return mapped;
+}
+// false = nada a mostrar neste frame
+bool SubtitleLayer(const HeadPose& head, XrTime t, XrCompositionLayerQuad& q) {
+    static unsigned done = 0; static float yaw = 0; static bool shown = false, following = false; static XrTime last = 0;
+    const float dt = last ? (float)std::fmin(0.1, (t - last) * 1e-9) : 0.0f; last = t;
+    std::string who, text; float alpha; unsigned serial;
+    { std::lock_guard<std::mutex> l(g_subMtx); who = g_subWho; text = g_subText; alpha = g_subAlpha; serial = g_subSerial; }
+    if (!g_subOn || g_subFailed || !head.valid || alpha <= 0 || text.empty()) { shown = false; return false; }
+    float f[3]; Rotate(head.q, 0, 0, -1, f);
+    const bool level = f[0] * f[0] + f[2] * f[2] > 0.05f;   // olhando quase na vertical: o yaw nao vale
+    const float headYaw = level ? std::atan2(-f[0], -f[2]) : yaw;
+    if (!shown) { yaw = headYaw; following = false; }
+    float diff = headYaw - yaw; while (diff > 3.14159265f) diff -= 6.2831853f; while (diff < -3.14159265f) diff += 6.2831853f;
+    if (std::fabs(diff) > g_subFollow / 57.29578f) following = true;
+    if (following) { yaw += diff * (1.0f - std::exp(-4.0f * dt)); if (std::fabs(diff) < 0.05f) following = false; }
+    if (serial != done) {
+        // o texto so e redesenhado quando muda; no fade, a imagem guardada e apenas escalada (pre-multiplicada: os 4 canais)
+        static std::string cWho, cText; static std::vector<unsigned char> full, faded;
+        bool ok = true;
+        if (full.empty() || who != cWho || text != cText) { cWho = who; cText = text; ok = subsart::Render(who.c_str(), text.c_str(), 1.0f, full); }
+        const unsigned k = (unsigned)(alpha * 256 + 0.5f);
+        if (ok && k < 256) { faded.resize(full.size()); for (size_t i = 0; i < full.size(); ++i) faded[i] = (unsigned char)(full[i] * k >> 8); }
+        if (!ok || !UploadSubtitle(k < 256 ? faded : full)) { g_subFailed = true; Log("VR: legenda 3D desligada (falha ao criar a imagem)"); return false; }
+        static bool logged = false; if (!logged) { logged = true; Log("VR: legenda 3D pronta"); }
+        done = serial;
+    }
+    shown = true;
+    const float p = g_subPitch / 57.29578f, hd = g_subDist * std::cos(p);
+    q = {XR_TYPE_COMPOSITION_LAYER_QUAD};
+    q.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT; q.space = g_local; q.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
+    q.subImage.swapchain = g_sub.h; q.subImage.imageRect = {{0, 0}, {subsart::kW, subsart::kH}};
+    const float cy = std::cos(yaw / 2), sy = std::sin(yaw / 2), cp = std::cos(-p / 2), sp = std::sin(-p / 2);
+    q.pose.orientation = {cy * sp, sy * cp, -sy * sp, cy * cp};       // yaw(Y) * inclinacao(X), de frente para a cabeca
+    q.pose.position = {head.p[0] - std::sin(yaw) * hd, head.p[1] - g_subDist * std::sin(p), head.p[2] - std::cos(yaw) * hd};
+    q.size = {g_subW, g_subW * subsart::kH / subsart::kW};
+    return true;
+}
+
 void XrLoop() {
     Log("VR: thread OpenXR iniciada");
     XrTime lastTime = 0; bool loggedViews = false;
@@ -324,7 +398,8 @@ void XrLoop() {
         XrCompositionLayerProjectionView pv[2] = {{XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW}, {XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW}};
         XrCompositionLayerQuad vig{XR_TYPE_COMPOSITION_LAYER_QUAD};
         XrCompositionLayerCylinderKHR cyl{XR_TYPE_COMPOSITION_LAYER_CYLINDER_KHR};
-        const XrCompositionLayerBaseHeader* layers[2]; uint32_t nl = 0; panelray::Panel snap;
+        XrCompositionLayerQuad sub{XR_TYPE_COMPOSITION_LAYER_QUAD};
+        const XrCompositionLayerBaseHeader* layers[3]; uint32_t nl = 0; panelray::Panel snap;
         {
             std::lock_guard<std::mutex> lk(g_mtx);
             if (GetAsyncKeyState(VK_F8) & 1) g_recenter = true;
@@ -376,7 +451,8 @@ void XrLoop() {
             { std::lock_guard<std::mutex> pl(g_poseMtx); g_panelSnap = snap; }
             // vinheta por cima da cena de gameplay (some nos menus); abre/fecha suave
             { float t = g_vigTarget, step = 6.0f / 120.0f; g_vigCur += t > g_vigCur ? std::fmin(step, t - g_vigCur) : -std::fmin(step, g_vigCur - t); }
-            if (nl == 1 && g_imgGameplay && g_vigCur > 0.02f && !g_vigFailed) {
+            const bool overGame = nl == 1 && g_imgGameplay;
+            if (overGame && g_vigCur > 0.02f && !g_vigFailed) {
                 if (!g_vigReady) { g_vigReady = InitVignette(); g_vigFailed = !g_vigReady; if (g_vigFailed) Log("VR: vinheta desligada (falha ao criar)"); }
                 if (g_vigReady) {
                     float sc = 1.0f + (1.0f - g_vigCur) * 2.2f;      // 1 = vinheta maxima; ~3 = anel fora do campo de visao
@@ -386,6 +462,8 @@ void XrLoop() {
                     layers[nl++] = (XrCompositionLayerBaseHeader*)&vig;
                 }
             }
+            // legenda por cima de tudo (depois da vinheta, para nao escurecer)
+            if (overGame && SubtitleLayer(head, fs.predictedDisplayTime, sub)) layers[nl++] = (XrCompositionLayerBaseHeader*)&sub;
             XrFrameEndInfo fe{XR_TYPE_FRAME_END_INFO}; fe.displayTime = fs.predictedDisplayTime;
             fe.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE; fe.layerCount = nl; fe.layers = layers;
             if (!Ok(xrEndFrame(g_sess, &fe), "xrEndFrame")) break;
@@ -755,6 +833,13 @@ void Haptic(int hand, float amp, float sec) {
 bool GetPad(Pad* out) { if (!g_actionsOk) return false; std::lock_guard<std::mutex> l(g_padMtx); *out = g_pad; return true; }
 void Recenter() { g_recenter = true; }
 void SetVignette(float a) { g_vigTarget = a < 0 ? 0 : a > 1 ? 1 : a; }
+bool SubtitleOk() { return g_subOn && !g_subFailed; }
+void SetSubtitle(const char* who, const char* text, float alpha) {
+    alpha = std::floor((alpha < 0 ? 0 : alpha > 1 ? 1 : alpha) * 10 + 0.5f) / 10;   // fade em 10 passos: a imagem e refeita a cada um
+    std::lock_guard<std::mutex> l(g_subMtx);
+    if (g_subWho == who && g_subText == text && g_subAlpha == alpha) return;
+    g_subWho = who; g_subText = text; g_subAlpha = alpha; ++g_subSerial;
+}
 bool GetHead(HeadPose* out) { std::lock_guard<std::mutex> l(g_poseMtx); *out = g_cur.head; return g_cur.head.valid; }
 bool PanelPoint(int hand, float* u, float* v, int* pw, int* ph) {
     std::lock_guard<std::mutex> l(g_poseMtx);
@@ -825,6 +910,11 @@ void FillOn12Args(D3D9ON12_ARGS* a) {
 bool Init(const char* ini) {
     g_quadW = (float)GetPrivateProfileIntA("VR", "ScreenWidthCm", 320, ini) / 100.0f;
     g_quadDist = (float)GetPrivateProfileIntA("VR", "ScreenDistCm", 200, ini) / 100.0f;
+    g_subOn = (int)GetPrivateProfileIntA("Subtitles", "Enable", 1, ini);
+    g_subDist = (float)GetPrivateProfileIntA("Subtitles", "DistanceCm", 120, ini) / 100.0f;
+    g_subPitch = (float)(int)GetPrivateProfileIntA("Subtitles", "PitchDeg", 20, ini);
+    g_subW = (float)GetPrivateProfileIntA("Subtitles", "WidthCm", 90, ini) / 100.0f;
+    g_subFollow = (float)GetPrivateProfileIntA("Subtitles", "FollowDeg", 30, ini);
     g_stageState = (int)GetPrivateProfileIntA("VR", "StageState", 0, ini);
     g_refresh = (int)GetPrivateProfileIntA("VR", "RefreshRate", 0, ini);
     g_gammaOn = (int)GetPrivateProfileIntA("VR", "EyeGamma", 1, ini);

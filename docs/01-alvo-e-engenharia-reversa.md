@@ -300,6 +300,17 @@ Só leitura de strings, scripts e shaders; nada testado em execução. Os dados 
 ## Escada de mão (análise estática, 2026-12-13)
 `CoCPositionControllerLadder` (vtable `0x6969a0`): velocidade = `0x54e080` (virtual `+0x3c`, mesma assinatura de `0x5471e0`). Direção = `0x53e030` (olhar pelo quaternion `PlayerMovement+0xa0`); só há movimento vertical com |z| > 0,7 (`0x6968e0`), vel = olhar × (frente − trás) × velocidade × 0,65. Abaixo disso `0x54df20` zera `vel.z`.
 
+## Legendas (`CoCSubtitles.cpp`; análise estática, 2026-12-14)
+| Endereço | O que é |
+|---|---|
+| `0x4c4960` | único chamador direto de `0x4c44c0` (não analisado) |
+| `0x4c44c0` | mostrar legenda (this em ECX): texto, nome de quem fala, duração (float, s [hipótese]), prioridade (int; só troca se maior que `this+0x994`) |
+| `0x4c4120` | grava texto e nome (nulo = `Unknown Character`; texto < 1024); texto nulo limpa |
+| `0x4c4010` | construtor de `CoCSubtitles` |
+| `0x4c42c0` | transparência da legenda (this em ECX; float: 0 = cheia, 1 = invisível); chamada ao exibir, no fade (`0x4c4820`, atualização) e na preparação (`0x4c4590`) |
+
+Medido (2026-12-14, uma fala no gameplay): nome de exibição (`Jack Walters`), texto puro, duração em segundos; `this+4` = início, `+0xc` = duração; após a duração `+0x994` volta a 0 e `+0xc` a -1 (sem chamar `0x4c4120`); `+0x998` (painel do jogo) vai a 0 ~1,5 s depois. Falta: legendas desligadas, cutscene e onde suprimir o desenho original.
+
 ## Céu (`HfeSceneObjectBackdrop` + `CoCDOBSkyDome`; disassembly, 2026-12-13)
 | Endereço | O que é |
 |---|---|

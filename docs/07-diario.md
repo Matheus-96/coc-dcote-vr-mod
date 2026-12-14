@@ -890,3 +890,21 @@ Autorizada ("vamos implementar 9b"). Decisões no roadmap (9b) e na rodada 14 de
 
 ## 2026-12-14 — Release v0.6.0
 Publicada a pedido do usuário, sem teste no headset (bateria). A 9b continua por aprovar; o roteiro acima vale. `instalar.bat` passou a copiar o `cocvr-capture.exe`.
+
+## 2026-12-14 — Grill das legendas (fase 11 planejada)
+Decisões na rodada 15 de `04`, fase 11 em `09`, endereços em `01` ("Legendas"). Nenhum código alterado; implementação aguarda autorização.
+
+## 2026-12-14 — Fase 11, passo 1: sonda das legendas (instalada, NÃO testada)
+`subs.cpp`, só log, `[Subtitles] Probe=1` (só no ini do jogo; fora do ini do repositório). Hooks: `0x4c4960` (7 args, `ret 1Ch`; testa a opção de legendas salvo se o 6º arg != 0), `0x4c44c0` (`ret 10h`), `0x4c4120` (`ret 8`); e leitura de `this+4/8/c/0x994/0x998` por Present.
+Roteiro: jogo até alguém falar (legendas ligadas e desligadas, mais uma cutscene); enviar `cocvr.log` (linhas `Legenda`).
+
+1ª execução: três hooks OK; uma fala no gameplay chegou completa (`logs/cocvr-legendas-1.log`, dados em `01`). Não apareceu nada com legendas desligadas nem em cutscene.
+
+Com as legendas desligadas o usuário ouviu uma fala e nada chegou aos hooks: o jogo barra antes, o mod não precisa fazer nada.
+
+## 2026-12-14 — Fase 11, passos 2 e 3: legenda 3D (instalada, NÃO testada no headset)
+`subs.cpp` + `subsart.h` + camada quad em `vr.cpp` (espaço LOCAL, por cima da vinheta). Original escondida no gameplay forçando 1 em `0x4c42c0` (0 = cheia, 1 = invisível); o valor real do jogo faz o fade do painel.
+Ini `[Subtitles]`: `Enable`, `DistanceCm`, `PitchDeg`, `WidthCm`, `FollowDeg`, `Probe` (só no ini do jogo; entram no repositório junto com os campos da GUI, que o teste `test_core` exige). Imagem conferida fora do jogo.
+Roteiro: fala no gameplay (painel novo, original sumida); andar e girar durante a fala; deixar sumir; abrir inventário durante uma fala; uma cutscene (igual a antes).
+
+**Headset (2026-12-14): aprovada** ("funcionou"). Falta: campos `[Subtitles]` na GUI e no ini do repositório.
