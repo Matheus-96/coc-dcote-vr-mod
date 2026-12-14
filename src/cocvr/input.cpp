@@ -10,6 +10,7 @@
 #include "vr.h"
 #include "arms.h"
 #include "wheel.h"
+#include "holdmath.h"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -133,8 +134,29 @@ bool g_snapArmed = true; int g_snapPending = 0;     // contagens pendentes do pr
 // Analogico direito na vertical: cima/baixo disparam uma acao (padrao pular/agachar) uma vez por movimento; rearma no centro
 Target g_stickUp, g_stickDown; bool g_vertArmed = true; unsigned g_upCount = 0, g_downCount = 0;
 float g_turnRate = 0;                               // graus/s do giro suave neste momento (para a vinheta)
-// Acoes pedidas pela roda de armas (wheel.cpp): apertadas por 120 ms
-int g_pulseAct[2] = {}; double g_pulseT[2] = {-1, -1};
+// Pulsos (roda de armas, toque e segurar): cada destino fica apertado por 120 ms, para todos os caminhos de leitura verem
+struct Pulse { Target tg; double t; };
+Pulse g_pulse[8] = {}; unsigned g_pulseN = 0;
+void AddPulse(const Target& tg, double t) { if (tg.t != TNone) g_pulse[g_pulseN++ % 8] = {tg, t}; }
+// Fase 9b: botao com acao de segurar (<botao>_Hold). No jogo o toque dispara ao soltar e o segurar uma vez, aos HoldMs.
+Target g_hold[vr::BtnCount]; double g_holdS = 1.5;
+holdmath::State g_hs[vr::BtnCount]; bool g_holdOwned[vr::BtnCount]; unsigned g_holdSeen[vr::BtnCount]; bool g_holdInit = false;
+void TickHold(const vr::Pad& p, bool playing, double t) {
+    for (int i = 0; i < vr::BtnCount; ++i) {
+        if (g_hold[i].t == TNone) continue;
+        const bool pressed = g_holdInit && p.presses[i] != g_holdSeen[i]; g_holdSeen[i] = p.presses[i];
+        if (!p.focused) { g_hs[i].down = false; continue; }
+        const bool held = p.btn[i];
+        if (!g_hs[i].down && (held || pressed)) g_holdOwned[i] = playing;   // em cena/menu vale o destino normal ate soltar
+        if (!g_holdOwned[i]) { g_hs[i].down = held; g_hs[i].fired = true; continue; }
+        const holdmath::Event e = holdmath::Step(g_hs[i], held, pressed, t, g_holdS);
+        if (e == holdmath::None) continue;
+        AddPulse(e == holdmath::Hold ? g_hold[i] : g_map[i], t);
+        if (e == holdmath::Hold) vr::Haptic(i == vr::BtnX || i == vr::BtnY || i == vr::BtnLStick ? 0 : 1, 0.6f, 0.08f);
+        static int l = 0; if (l++ < 40) Log("Controles: botao %d %s", i, e == holdmath::Hold ? "SEGURADO" : "toque");
+    }
+    g_holdInit = true;
+}
 
 const char* kBtnName[vr::BtnCount] = {"A", "B", "X", "Y", "Menu", "LStick", "RStick", "LTrig", "RTrig", "LGrip", "RGrip"};
 void Tick(const vr::Pad& p) {
@@ -146,7 +168,8 @@ void Tick(const vr::Pad& p) {
               if (tg.t == TBind && LookupBind(tg.v, &b)) snprintf(d, sizeof d, " (acao %d = %s %02x)", tg.v, b.dev ? "tecla" : "mouse", b.code & 0xff);
               Log("Controles: %s %s%s [%s]", kBtnName[i], p.btn[i] ? "apertou" : "soltou", d, gp ? "gameplay" : "menu"); }
       } }
-    { int acts[2]; const int n = wheel::Update(p, gp && !CutsceneNow(), t, acts); for (int i = 0; i < n; ++i) { g_pulseAct[i] = acts[i]; g_pulseT[i] = t; } }
+    { int acts[2]; const int n = wheel::Update(p, gp && !CutsceneNow(), t, acts); for (int i = 0; i < n; ++i) AddPulse({TBind, acts[i]}, t); }
+    TickHold(p, gp && !CutsceneNow(), t);
     bool m = p.btn[vr::BtnMenu];
     if (m && !g_menuDown) { g_menuDown = true; g_menuT0 = t; g_menuFired = false; }
     if (m && !g_menuFired && t - g_menuT0 >= 0.8) { g_menuFired = true; vr::Recenter(); Log("Controles: recentrar (menu segurado)"); }
@@ -217,13 +240,15 @@ void Compute(Path& ps, bool mouseDev, bool turnHere, Want& w) {
     for (int i = 0; i < vr::BtnCount; ++i) {
         if (i == vr::BtnMenu || !latch(i, act[i])) continue;
         if (i == wheel::Button() && wheel::Owns()) continue;                                       // aperto da roda de armas (pulsos abaixo)
+        if (g_hold[i].t != TNone && g_holdOwned[i]) continue;                                      // toque/segurar (pulsos abaixo)
         if (!ps.latchGp[i] && i == vr::BtnA) { if (!mouseDev) w.keys[DIK_RETURN] = 0x80; }      // menus: A = Enter
         else if (!ps.latchGp[i] && i == vr::BtnB) { if (!mouseDev) w.keys[DIK_ESCAPE] = 0x80; } // menus: B = Esc
-        else Apply(w, g_map[i], mouseDev);                                                       // gatilho direito = clique
+        else if (!ps.latchGp[i] && i == (arms::LeftHanded() ? vr::BtnLTrig : vr::BtnRTrig)) Apply(w, {TMouse, 0}, mouseDev);   // menus: gatilho da arma = clique, mesmo com "atirar" em outro botao
+        else Apply(w, g_map[i], mouseDev);
     }
     if (gp) {
         if (use) Apply(w, {TBind, 4}, mouseDev);       // grip da mao num alvo (handuse.cpp)
-        for (int i = 0; i < 2; ++i) if (g_pulseT[i] > 0 && t - g_pulseT[i] < 0.12) Apply(w, {TBind, g_pulseAct[i]}, mouseDev);
+        for (const Pulse& pl : g_pulse) if (pl.tg.t != TNone && t - pl.t < 0.12) Apply(w, pl.tg, mouseDev);
         if (g_upCount != upPrev) Apply(w, g_stickUp, mouseDev);
         if (g_downCount != downPrev) Apply(w, g_stickDown, mouseDev);
         if (mouseDev && turnHere) {
@@ -391,6 +416,15 @@ void Init(const char* ini, bool bindTable) {
       std::string n = b; while (!n.empty() && n.back() == ' ') n.pop_back(); size_t f = n.find_first_not_of(' '); n = f == std::string::npos ? "" : n.substr(f);
       int wb = -1; for (int i = 0; i < vr::BtnCount; ++i) if (!_stricmp(n.c_str(), keys[i]) && i != vr::BtnMenu) wb = i;
       wheel::Init(wb, bindTable); desc += std::string("WeaponWheel=") + (wb >= 0 ? keys[wb] : "(desligada)") + " "; }
+    // acao de segurar: so botoes digitais; o botao da roda ja usa o segurar
+    for (int i : {(int)vr::BtnA, (int)vr::BtnB, (int)vr::BtnX, (int)vr::BtnY, (int)vr::BtnLStick, (int)vr::BtnRStick}) {
+        char k[24], b[64]; snprintf(k, sizeof k, "%s_Hold", keys[i]); GetPrivateProfileStringA("Controls", k, "", b, sizeof b, ini);
+        char* sc = strchr(b, ';'); if (sc) *sc = 0;
+        const Target h = Parse(b);
+        if (h.t == TNone || i == wheel::Button()) continue;
+        g_hold[i] = h; desc += std::string(k) + "=" + b + " ";
+    }
+    { int ms = (int)GetPrivateProfileIntA("Controls", "HoldMs", 1500, ini); g_holdS = (ms < 300 ? 300 : ms > 5000 ? 5000 : ms) / 1000.0; }
     if (arms::LeftHanded()) { std::swap(g_map[vr::BtnLTrig], g_map[vr::BtnRTrig]); desc += "(Hand=L: gatilhos trocados) "; }
     g_dz = (int)GetPrivateProfileIntA("Controls", "Deadzone", 30, ini);
     g_turnMode = (int)GetPrivateProfileIntA("Controls", "TurnMode", 0, ini);

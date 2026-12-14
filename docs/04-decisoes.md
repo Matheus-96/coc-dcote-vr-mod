@@ -166,6 +166,15 @@ Rodada 12 (2026-12-13): roda de armas (fase 10). Substitui o ciclo de armas no Y
 
 Fato em aberto: o Y não pulou uma cena. O mapeamento (ação 19 = Backspace) confere com a tela de controles; [hipótese] a cena não foi reconhecida e o ciclo de armas consumiu o botão.
 
+Rodada 14 (2026-12-14): controles por ação (fase 9b; regras gerais na linha 9b de `09`). Decidido na implementação:
+
+| Tema | Decisão |
+|---|---|
+| Clique nos menus | Só o gatilho da mão da arma clica (`m0` fixo); o outro continua com o destino atribuído |
+| Print e lanterna | Disparam no aperto, então ocupam o botão inteiro: atribuir um limpa toque e segurar; e vice-versa |
+| Botão da roda | O toque no jogo é fixo (pular cena + última arma). Atribuir a roda a um botão põe `b19` nele (cenas e menus); dar a ele outra ação desliga a roda |
+| Segurar | Só no jogo; em cena e menu o botão vale o toque normal, no aperto |
+
 Ambiente: Smart App Control desligado (`VerifiedAndReputablePolicyState` = 0); Defender ativo (pode exigir exclusão de pasta para a DLL do mod).
 
 Em aberto (dependem de fatos, não de preferência), com a regra de decisão já combinada:

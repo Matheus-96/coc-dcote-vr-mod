@@ -10,14 +10,20 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDoubleSpinBo
                                QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton, QScrollArea,
                                QSlider, QSpinBox, QTabWidget, QToolButton, QVBoxLayout, QWidget, QInputDialog)
 
-from . import controls, restore
+from . import actions, controls, restore
+from .actionpanel import ActionPanel
 from .widgets import BindEditor, ColorSwatch, ConeView, HandSelector, KeyCapture
 
 from .inifile import IniFile
 from .model import Entry, Schema, find_ini, game_running
 
 def is_bind(e: Entry) -> bool:
-    return e.section == "Controls" and e.key in controls.BUTTON_KEYS
+    return e.section == "Controls" and (e.key in controls.BUTTON_KEYS or e.key.endswith("_Hold"))
+
+
+def in_panel(e: Entry) -> bool:
+    """Editada pelo painel de acoes (o Field existe como modelo, sem linha propria)."""
+    return e.key in actions.KEYS and e.section in ("Controls", "VR", "Light")
 
 
 class Field:
@@ -204,12 +210,17 @@ class Window(QMainWindow):
                 self.swatch = ColorSwatch()
                 form.addRow(self.cone)
                 form.addRow(QLabel("Cor do feixe:"), self.swatch)
+            if tab == "Controles":
+                self.panel = ActionPanel(self.panel_values, lambda: int(self.fields["Controls.HoldMs"].value()))
+                self.panel.changed.connect(self.panel_change)
+                form.addRow(self.panel)
             for e in self.schema.tab_entries(tab):
                 if e.type == "str" and e.d.get("pattern"):
                     continue  # chaves por padrao (W<ID>) ficam so no ini
                 f = Field(e, self.refresh)
                 self.fields[e.id] = f
-                form.addRow(f.label, f.row)
+                if not in_panel(e):
+                    form.addRow(f.label, f.row)
             sa = QScrollArea()
             sa.setWidgetResizable(True)
             sa.setWidget(page)
@@ -245,6 +256,20 @@ class Window(QMainWindow):
             self.browse()
         self.load()
         QApplication.instance().applicationStateChanged.connect(self._state)
+
+    # -- painel de acoes -------------------------------------------------------
+    def _panel_fields(self) -> dict[str, "Field"]:
+        return {f.e.key: f for f in self.fields.values() if in_panel(f.e)}
+
+    def panel_values(self):
+        return {k: f.value_text() for k, f in self._panel_fields().items()}, self.fields["Arms.Hand"].value()
+
+    def panel_change(self, changes: dict, warnings: list):
+        by_key = self._panel_fields()
+        for k, v in changes.items():
+            by_key[k].set_value(v)
+        self.refresh()
+        self.status.setText(" ".join(warnings) if warnings else "")
 
     # -- arquivo ---------------------------------------------------------------
     def browse(self):
@@ -388,6 +413,9 @@ class Window(QMainWindow):
         for f in self.fields.values():
             ok, why = self.schema.dep_state(f.e, vals)
             f.refresh_state(ok, why)
+        if hasattr(self, "panel") and "Controls.HoldMs" in self.fields and "Light.LanternButton" in self.fields:
+            self.panel.setEnabled(bool(self.fields["Controls.Enable"].value()))
+            self.panel.render()
         if hasattr(self, "cone"):
             self.cone.setCone(vals["Light.ConeInDeg"], vals["Light.ConeOutDeg"], vals["Light.RangeM"])
             self.cone.setBeam(vals["Light.BeamR"], vals["Light.BeamG"], vals["Light.BeamB"])

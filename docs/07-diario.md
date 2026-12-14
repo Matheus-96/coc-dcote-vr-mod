@@ -878,3 +878,15 @@ Usuário pediu commit e release. O log do jogo (19:41) mostra o feixe no cano co
 - Soltava ao mirar para o lado oposto: o braço de apoio cruzava o corpo e passava do alcance (115 soltas "braço não alcança", ombro→ponto 58–60 de 63). Agora só solta por alcance a 2,5× (`kReachRelease`); o ombro acompanha. O log de soltura traz distância e alcance.
 - `[VR] ShotButton=RStick`: clique do analógico direito tira o print (além de F9). GUI: novas opções da 7c e do print; `default.ini` embutido regenerado do ini do repositório (`EyeOffsetCm=0`).
 - Faltam: rifle é filho da mão esquerda e só foi visto de relance (aprovado pelo usuário); carabina/tommy sem teste de recarga e troca com a mão presa.
+
+## 2026-12-14 — Fase 9b: controles por ação (instalada, NÃO testada no headset)
+Autorizada ("vamos implementar 9b"). Decisões no roadmap (9b) e na rodada 14 de `04`. Backup: `build/backup/cocvr_9b_antes*`.
+- Mod (`input.cpp`, `holdmath.h`, teste `tools/holdmathtest`): `[Controls] A_Hold B_Hold X_Hold Y_Hold LStick_Hold RStick_Hold`, `HoldMs=1500`. Com `_Hold`, no jogo o toque sai ao soltar (pulso de 120 ms) e o segurar uma vez, com vibração. Pulsos da roda e do toque/segurar na mesma fila. Nos menus o gatilho da mão da arma sempre clica.
+- GUI (`actions.py`, `actionpanel.py`): aba Controles por ação; os campos antigos ficam escondidos como modelo (Aplicar, perfis e restaurar iguais). "Botão extra da lanterna" veio para a aba Controles. 45 testes ok; layout conferido por imagem.
+- Captura (`src/capture`, `cocvr-capture.exe`): OpenXR + D3D11 sem camadas (headset preto). **[hipótese]** o VDXR entrega os botões a uma sessão assim: não testado; sem headset só foi visto o erro esperado (`xrGetSystem` -35). Se não entregar, a alternativa combinada é capturar dentro do jogo.
+- A GUI avisa quando o toque de um botão vira pulso (botão com segurar) e marca "(toque, pulso)".
+- Roteiro: (0) VD conectado, jogo fechado: num console em `Engine\scripts`, rodar `cocvr-capture.exe`; com o headset na cabeça devem sair `STATE 5`, `READY` e `X down/up` ao apertar. (1) jogo fechado, VD conectado, GUI → Controles → "Capturar": o botão aparece na linha; segurar 1,5 s = "(segurar)". (2) Dar a um botão um toque e um segurar (ex.: B inventário, B segurar cura): cada um só faz o seu; vibra ao valer o segurar. (3) Passar "Atirar" para outro botão: nos menus o gatilho da arma continua clicando. (4) Roda no Y, print no analógico, sem mudança. (5) Repetir (1) e (2) com `Hand=L`. Enviar `cocvr.log` (linhas `Controles: botao`).
+
+
+## 2026-12-14 — Release v0.6.0
+Publicada a pedido do usuário, sem teste no headset (bateria). A 9b continua por aprovar; o roteiro acima vale. `instalar.bat` passou a copiar o `cocvr-capture.exe`.

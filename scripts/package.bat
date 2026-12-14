@@ -14,6 +14,7 @@ if exist dist rmdir /s /q dist
 mkdir "%OUT%\Engine\scripts" || exit /b 1
 copy /Y "%ASIF%" "%OUT%\Engine\scripts\cocvr.asi" >nul || exit /b 1
 copy /Y "torch.obj" "%OUT%\Engine\scripts\" >nul || exit /b 1
+copy /Y "build\src\capture\cocvr-capture.exe" "%OUT%\Engine\scripts\" >nul || exit /b 1
 copy /Y "build\gui\cocvr-config.exe" "%OUT%\Engine\scripts\" >nul || exit /b 1
 git show HEAD:src/cocvr/cocvr.ini > "%OUT%\Engine\scripts\cocvr.ini" || exit /b 1
 copy /Y "scripts\instalar.bat" "%OUT%\" >nul || exit /b 1

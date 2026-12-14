@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.6.0 (2026-12-14)
+
+**Atenção: as novidades desta versão ainda não foram testadas no headset.** Se algo nos botões falhar, use a v0.5.0.
+
+### Novo
+- **Controles por ação na GUI:** uma linha por ação (jogo, roda de armas, print, lanterna), com vários botões por ação e aviso quando um botão sai de outra.
+- **Segurar:** A, B, X, Y e cliques dos analógicos aceitam uma segunda ação após 1,5 s, com vibração (chaves `<botão>_Hold` e `HoldMs` em `[Controls]`).
+- **Capturar botão pelo controle** (`cocvr-capture.exe`, headset conectado e jogo fechado). **Experimental:** não se sabe se o Virtual Desktop entrega os botões a esse auxiliar.
+
+### Mudanças de comportamento
+- Botão com ação de segurar: o toque dispara ao soltar, como pulso curto (ação sustentada não funciona nele).
+- Dar ao botão da roda (Y) outra ação de toque ou uma de segurar **desliga a roda**.
+- Nos menus, só o gatilho da mão da arma clica, mesmo com "Atirar" em outro botão.
+- Segurar só vale no jogo; em menus e cutscenes o botão age ao apertar.
+- O botão extra da lanterna passou para a aba Controles da GUI.
+
+### Observações
+- O `instalar.bat` mantém seu `cocvr.ini`; a GUI acrescenta as chaves novas quando você as usar.
+
 ## v0.5.0 (2026-12-13)
 
 Primeira release publicada desde a v0.3.0; inclui o que estava na v0.4.0.

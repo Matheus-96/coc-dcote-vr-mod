@@ -27,6 +27,8 @@ FetchContent_MakeAvailable(minhook)
 
 add_subdirectory(tools/xrprobe)
 add_subdirectory(src/cocvr)
+add_subdirectory(src/capture)
+add_subdirectory(tools/holdmathtest)
 add_subdirectory(tools/armtest)
 add_subdirectory(tools/handtest)
 add_subdirectory(tools/holdtest)

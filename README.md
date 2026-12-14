@@ -65,7 +65,9 @@ O mod já vem com VR ligado e pedindo 120 Hz. Para mudar, abra `Engine\scripts\c
 | Clique do analógico direito | Captura de tela |
 | Menu | Toque: Esc. Segurar: recentralizar |
 
-Com `Hand=L`, os gatilhos trocam de lado. Os botões podem ser remapeados em `[Controls]` no `cocvr.ini`.
+Com `Hand=L`, os gatilhos trocam de lado. Os botões podem ser remapeados na aba **Controles** do `cocvr-config.exe` (uma linha por ação) ou em `[Controls]` no `cocvr.ini`.
+
+**Segurar (v0.6.0, ainda não testado no headset):** A, B, X, Y e os cliques dos analógicos aceitam uma segunda ação ao segurar 1,5 s (`HoldMs`), com vibração. Nesse botão o toque passa a disparar ao soltar, como pulso curto (correr ou mirar sustentado não funciona nele). Dar ao botão da roda (Y) outro toque ou um segurar desliga a roda.
 Nos menus, aponte o controle para o painel e aperte o gatilho.
 
 ## Teclado (ajustes ao vivo)
@@ -93,7 +95,7 @@ Nos menus, aponte o controle para o painel e aperte o gatilho.
 - **Nada acontece / sem log:** confira se o HD Patch está instalado (`Engine\dinput8.dll`) e se `cocvr.asi` está em `Engine\scripts`.
 - **Exe diferente:** o mod só altera o código do exe GOG 1.0(A). SHA-1 original `84AD74871D8F1BCB3B647271E08963C7B24B48A6`; com o HD Patch, muda apenas o cabeçalho.
 - **Acima de 60 fps** o jogo quebra (portas, scripts). Mantenha a trava do HD Patch.
-- **Desinstalar:** apague `cocvr.asi`, `torch.obj`, `cocvr.ini` e `cocvr-config.exe` de `Engine\scripts`.
+- **Desinstalar:** apague `cocvr.asi`, `torch.obj`, `cocvr.ini`, `cocvr-config.exe` e `cocvr-capture.exe` de `Engine\scripts`.
 
 ## Compilar (opcional)
 

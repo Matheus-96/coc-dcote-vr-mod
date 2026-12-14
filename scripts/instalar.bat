@@ -15,6 +15,7 @@ set DST=%GAME%\Engine\scripts
 copy /Y "%SRC%\cocvr.asi" "%DST%\" >nul || goto :erro
 copy /Y "%SRC%\torch.obj" "%DST%\" >nul || goto :erro
 copy /Y "%SRC%\cocvr-config.exe" "%DST%\" >nul || goto :erro
+copy /Y "%SRC%\cocvr-capture.exe" "%DST%\" >nul || goto :erro
 if not exist "%DST%\cocvr.ini" (copy "%SRC%\cocvr.ini" "%DST%\" >nul && echo cocvr.ini novo criado) else echo cocvr.ini existente mantido
 powershell -NoProfile -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('%GAME%\Configurar CoC VR.lnk'); $s.TargetPath='%DST%\cocvr-config.exe'; $s.WorkingDirectory='%DST%'; $s.Save()" && echo Atalho criado: Configurar CoC VR
 echo.

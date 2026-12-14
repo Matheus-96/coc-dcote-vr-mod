@@ -642,6 +642,107 @@
   },
   {
    "section": "Controls",
+   "key": "A_Hold",
+   "tab": "Controles",
+   "label": "A: ao segurar",
+   "tip": "Ação ao segurar o botão (vazio = nada).",
+   "default": "",
+   "type": "str",
+   "depends": {
+    "key": "Controls.Enable",
+    "why": "Desabilitado: os controles precisam estar ligados.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Controls",
+   "key": "B_Hold",
+   "tab": "Controles",
+   "label": "B: ao segurar",
+   "tip": "Ação ao segurar o botão (vazio = nada).",
+   "default": "",
+   "type": "str",
+   "depends": {
+    "key": "Controls.Enable",
+    "why": "Desabilitado: os controles precisam estar ligados.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Controls",
+   "key": "X_Hold",
+   "tab": "Controles",
+   "label": "X: ao segurar",
+   "tip": "Ação ao segurar o botão (vazio = nada).",
+   "default": "",
+   "type": "str",
+   "depends": {
+    "key": "Controls.Enable",
+    "why": "Desabilitado: os controles precisam estar ligados.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Controls",
+   "key": "Y_Hold",
+   "tab": "Controles",
+   "label": "Y: ao segurar",
+   "tip": "Ação ao segurar o botão (vazio = nada).",
+   "default": "",
+   "type": "str",
+   "depends": {
+    "key": "Controls.Enable",
+    "why": "Desabilitado: os controles precisam estar ligados.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Controls",
+   "key": "LStick_Hold",
+   "tab": "Controles",
+   "label": "LStick: ao segurar",
+   "tip": "Ação ao segurar o botão (vazio = nada).",
+   "default": "",
+   "type": "str",
+   "depends": {
+    "key": "Controls.Enable",
+    "why": "Desabilitado: os controles precisam estar ligados.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Controls",
+   "key": "RStick_Hold",
+   "tab": "Controles",
+   "label": "RStick: ao segurar",
+   "tip": "Ação ao segurar o botão (vazio = nada).",
+   "default": "",
+   "type": "str",
+   "depends": {
+    "key": "Controls.Enable",
+    "why": "Desabilitado: os controles precisam estar ligados.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Controls",
+   "key": "HoldMs",
+   "tab": "Controles",
+   "label": "Tempo para valer o segurar",
+   "tip": "Quanto tempo o botão precisa ficar apertado para disparar a ação de segurar (um valor para todos).",
+   "default": 1500,
+   "type": "int",
+   "min": 300,
+   "max": 5000,
+   "unit": "ms",
+   "depends": {
+    "key": "Controls.Enable",
+    "why": "Desabilitado: os controles precisam estar ligados.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Controls",
    "key": "Deadzone",
    "tab": "Controles",
    "label": "Zona morta dos analógicos",
@@ -1503,7 +1604,7 @@
   {
    "section": "Light",
    "key": "LanternButton",
-   "tab": "Lanterna",
+   "tab": "Controles",
    "label": "Botão extra da lanterna",
    "tip": "A lanterna é ligada pela roda de armas; aqui dá para dar a ela também um botão Touch.",
    "default": "",
