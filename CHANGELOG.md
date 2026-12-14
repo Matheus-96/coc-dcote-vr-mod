@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.7.0 (2026-12-14)
+
+### Novo
+- **Legendas 3D:** as falas aparecem num painel solto no mundo, um pouco abaixo do horizonte, com o nome de quem fala. Ele acompanha você andando e, no giro, só depois de ~30°. Parede, braço e iluminação não o afetam.
+- A legenda original some enquanto o painel a substitui. Menus e cutscenes continuam como antes; com as legendas desligadas no jogo, nada aparece.
+- Ajustes na aba **Geral/Display** da GUI ou em `[Subtitles]` no `cocvr.ini`: distância, altura, tamanho, folga no giro e desligar.
+
+### Observações
+- HUD, avisos e dicas do jogo continuam na borda da visão.
+- Os controles por ação, segurar e captura da v0.6.0 seguem sem confirmação no headset.
+
 ## v0.6.0 (2026-12-14)
 
 **Atenção: as novidades desta versão ainda não foram testadas no headset.** Se algo nos botões falhar, use a v0.5.0.

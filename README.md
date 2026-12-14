@@ -70,6 +70,10 @@ Com `Hand=L`, os gatilhos trocam de lado. Os botões podem ser remapeados na aba
 **Segurar (v0.6.0, ainda não testado no headset):** A, B, X, Y e os cliques dos analógicos aceitam uma segunda ação ao segurar 1,5 s (`HoldMs`), com vibração. Nesse botão o toque passa a disparar ao soltar, como pulso curto (correr ou mirar sustentado não funciona nele). Dar ao botão da roda (Y) outro toque ou um segurar desliga a roda.
 Nos menus, aponte o controle para o painel e aperte o gatilho.
 
+## Legendas
+
+No gameplay, as falas aparecem num painel 3D solto no mundo (v0.7.0). Ajuste distância, altura, tamanho e folga no giro na aba **Geral/Display** da GUI ou em `[Subtitles]` no `cocvr.ini`; `Enable=0` volta à legenda original.
+
 ## Teclado (ajustes ao vivo)
 
 | Tecla | Função |
