@@ -908,3 +908,5 @@ Ini `[Subtitles]`: `Enable`, `DistanceCm`, `PitchDeg`, `WidthCm`, `FollowDeg`, `
 Roteiro: fala no gameplay (painel novo, original sumida); andar e girar durante a fala; deixar sumir; abrir inventário durante uma fala; uma cutscene (igual a antes).
 
 **Headset (2026-12-14): aprovada** ("funcionou"). Falta: campos `[Subtitles]` na GUI e no ini do repositório.
+
+Campos `[Subtitles]` na GUI (aba Geral/Display; `Probe` em Avançado) e no ini do repositório; `cocvr-config.exe` instalado. Testes da GUI: 46 ok.

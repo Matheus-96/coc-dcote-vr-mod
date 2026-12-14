@@ -205,6 +205,96 @@
    }
   },
   {
+   "section": "Subtitles",
+   "key": "Enable",
+   "tab": "Geral/Display",
+   "label": "Legendas 3D",
+   "tip": "Legendas de fala soltas no mundo, sobre o gameplay; a original some (menus e cutscenes não mudam). 0 = legenda original. Legendas desligadas no jogo: nada aparece.",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1
+  },
+  {
+   "section": "Subtitles",
+   "key": "DistanceCm",
+   "tab": "Geral/Display",
+   "label": "Distância das legendas",
+   "tip": "Distância entre você e o painel da legenda.",
+   "default": 120,
+   "type": "int",
+   "min": 50,
+   "max": 400,
+   "unit": "cm",
+   "depends": {
+    "key": "Subtitles.Enable",
+    "why": "Desabilitado: as legendas 3D precisam estar ligadas.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Subtitles",
+   "key": "PitchDeg",
+   "tab": "Geral/Display",
+   "label": "Altura das legendas",
+   "tip": "Quanto abaixo do horizonte o painel fica; ~45 = altura do peito.",
+   "default": 20,
+   "type": "int",
+   "min": 0,
+   "max": 70,
+   "unit": "°",
+   "depends": {
+    "key": "Subtitles.Enable",
+    "why": "Desabilitado: as legendas 3D precisam estar ligadas.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Subtitles",
+   "key": "WidthCm",
+   "tab": "Geral/Display",
+   "label": "Tamanho das legendas",
+   "tip": "Largura do painel; o texto cresce junto.",
+   "default": 90,
+   "type": "int",
+   "min": 30,
+   "max": 300,
+   "unit": "cm",
+   "depends": {
+    "key": "Subtitles.Enable",
+    "why": "Desabilitado: as legendas 3D precisam estar ligadas.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Subtitles",
+   "key": "FollowDeg",
+   "tab": "Geral/Display",
+   "label": "Folga no giro das legendas",
+   "tip": "Girando a cabeça, o painel só começa a acompanhar depois deste ângulo. 0 = sempre acompanha.",
+   "default": 30,
+   "type": "int",
+   "min": 0,
+   "max": 180,
+   "unit": "°",
+   "depends": {
+    "key": "Subtitles.Enable",
+    "why": "Desabilitado: as legendas 3D precisam estar ligadas.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Subtitles",
+   "key": "Probe",
+   "tab": "Avançado",
+   "label": "Sonda das legendas (só log)",
+   "tip": "1 = registra no cocvr.log o que o jogo envia para a legenda.",
+   "default": 0,
+   "type": "bool",
+   "min": 0,
+   "max": 1
+  },
+  {
    "section": "VR",
    "key": "StageState",
    "tab": "Avançado",

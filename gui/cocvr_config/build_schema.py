@@ -24,6 +24,12 @@ R = [
 ("VR","PanelCutscenes",G,"Painel nas cutscenes",B,1,0,1,"","1 = mostra uma tela de cinema nas cutscenes que tomam a câmera.",("Enable",nz,"a VR precisa estar ligada")),
 ("VR","PanelMenus",G,"Painel nos menus",B,1,0,1,"","1 = mostra uma tela de cinema nos menus com cursor (pausa, inventário, diário).",("Enable",nz,"a VR precisa estar ligada")),
 ("VR","PanelCurved",G,"Painel curvo",B,1,0,1,"","1 = painel curvo (cilindro OpenXR, mesma largura/distância da tela virtual); 0 = plano.",("PanelMenus",nz,"o painel de menus (ou de cutscenes) precisa estar ligado")),
+("Subtitles","Enable",G,"Legendas 3D",B,1,0,1,"","Legendas de fala soltas no mundo, sobre o gameplay; a original some (menus e cutscenes não mudam). 0 = legenda original. Legendas desligadas no jogo: nada aparece.",None),
+("Subtitles","DistanceCm",G,"Distância das legendas",I,120,50,400,"cm","Distância entre você e o painel da legenda.",("Enable",nz,"as legendas 3D precisam estar ligadas")),
+("Subtitles","PitchDeg",G,"Altura das legendas",I,20,0,70,"°","Quanto abaixo do horizonte o painel fica; ~45 = altura do peito.",("Enable",nz,"as legendas 3D precisam estar ligadas")),
+("Subtitles","WidthCm",G,"Tamanho das legendas",I,90,30,300,"cm","Largura do painel; o texto cresce junto.",("Enable",nz,"as legendas 3D precisam estar ligadas")),
+("Subtitles","FollowDeg",G,"Folga no giro das legendas",I,30,0,180,"°","Girando a cabeça, o painel só começa a acompanhar depois deste ângulo. 0 = sempre acompanha.",("Enable",nz,"as legendas 3D precisam estar ligadas")),
+("Subtitles","Probe",AV,"Sonda das legendas (só log)",B,0,0,1,"","1 = registra no cocvr.log o que o jogo envia para a legenda.",None),
 ("VR","StageState",AV,"Estado D3D12 do recurso",I,0,0,3,"","Estado D3D12 em que o recurso desembrulhado chega: 0 COMMON, 1 RENDER_TARGET, 2 PIXEL_SHADER_RESOURCE, 3 COPY_SOURCE.",None),
 
 ("VR","ShotKey",TK,"Tecla de print",V,120,0,255,"","Grava o olho esquerdo em prints\\print_DATA.png ao lado do ini (só em gameplay estéreo). Nenhuma = desliga.",None),
