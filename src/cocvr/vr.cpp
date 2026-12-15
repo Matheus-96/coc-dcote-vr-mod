@@ -844,7 +844,13 @@ void BridgeState(const Q3State& s) {
         for (int e = 0; e < 2; ++e) { pose(s.eye[e], st.eye[e].q, st.eye[e].p); memcpy(st.eye[e].fov, s.fov[e], sizeof st.eye[e].fov); }
         st.eyesValid = true;
     }
-    for (int h = 0; h < 2; ++h) { st.hand[h].valid = false; st.hand[h].trigger = s.trigger[h]; st.hand[h].squeeze = s.squeeze[h]; }   // Q3: sem pose das maos
+    for (int h = 0; h < 2; ++h) {   // Q4: grip (posicao) + aim (orientacao), como o LocateHands do PC
+        HandPose& o = st.hand[h]; o.trigger = s.trigger[h]; o.squeeze = s.squeeze[h];
+        o.valid = (s.flags >> (3 + h) & 1) != 0;
+        if (o.valid) { memcpy(o.p, s.hand[h], 12); memcpy(o.aimQ, s.hand[h] + 3, 16); }
+        static int last[2] = {-1, -1}, logs = 0;
+        if ((int)o.valid != last[h]) { last[h] = o.valid; if (logs++ < 60) Log("Ponte: pose do controle %s %s", h ? "direito" : "esquerdo", o.valid ? "VALIDA" : "invalida"); }
+    }
     Pad p{}; p.lx = s.stick[0]; p.ly = s.stick[1]; p.rx = s.stick[2]; p.ry = s.stick[3]; p.focused = (s.flags & 4) != 0;
     for (int i = 0; i < BtnCount && i < Q3_BTN_COUNT; ++i) { p.btn[i] = ((s.buttons >> i) & 1) != 0; p.presses[i] = s.presses[i]; }
     static bool lastFocus = false; if (p.focused != lastFocus) { lastFocus = p.focused; Log("Ponte: controles %s", p.focused ? "com foco" : "SEM foco"); }
@@ -915,6 +921,16 @@ void BridgePresent(IDirect3DDevice9* dev, const FrameInfo& fi) {
         }
         g_imgGameplay = fi.gameplay; g_imgPanelHold = !stereo && fi.panelHold; g_imgStereo = stereo;
     }
+    // Q4: painel que o app vai mostrar = o do cursor apontado (mesma pose e tamanho do Q3Frame)
+    {
+        panelray::Panel snap;
+        if (!stereo) {
+            snap.ok = true; snap.curved = false; memcpy(snap.p, f.quad, 12); memcpy(snap.q, f.quad + 3, 16);
+            snap.w = f.quadSize[0]; snap.aspect = (float)sd.Width / sd.Height; snap.pw = (int)sd.Width; snap.ph = (int)sd.Height;
+        }
+        std::lock_guard<std::mutex> pl(g_poseMtx); g_panelSnap = snap;
+    }
+    f.vignette = stereo && fi.gameplay ? (float)g_vigTarget : 0.0f;
     vrbridge::SendFrame(f);
     if (!vrbridge::WriteStrip(dev, bb, sd.Height, f.seq) && !stripFail) { stripFail = true; Log("Ponte: ColorFill da faixa falhou"); }
     bb->Release();

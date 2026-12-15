@@ -270,3 +270,13 @@ Rodada 18 (2026-12-15): **Q3, estéreo + cabeça no Quest**. Fatos: as passadas 
 | Trava de fps | **36** (`d3d9.maxFrameRate` do DXVK): cada quadro em 2 quadros do headset a 72 Hz |
 | Pose de volta | O mod grava o número do quadro da pose usada numa faixa de pixels da imagem (também marcador de orientação); o app busca essa pose no próprio histórico e a usa na camada, com o FOV simétrico do mod |
 | Menus/cutscenes | Quadro sem estéreo = painel plano parado à frente (camada quad no app), como a 5b do PC |
+
+Rodada 19 (2026-12-15): **Q4, controles no Quest**. Fatos: na Q3 o mod já recebe botões/analógicos/gatilhos pela ponte, mas sem pose das mãos; o cursor apontado lê `g_panelSnap`, que só o `XrLoop` do PC preenche; `arms::LeftHanded()` só vale com `[Arms] Enable=1`, então o `Hand=L` do ini do Quest (`Arms=0`) não troca os gatilhos; a vinheta (`Vignette=74`, `VignetteOnMove=1` no Quest) é uma camada OpenXR que o modo ponte não desenha.
+
+| Tema | Decisão |
+|---|---|
+| Escopo | Pose das mãos pela ponte, cursor apontado no painel, `Hand=L`/`R` sem os braços, vinheta e **roda de armas liberada já na Q4** (antes Q6, decidido pelo usuário). **Braços/IK continuam na Q5** (corrige a rodada 18, que dizia Q4) |
+| Protocolo | `Q3State` ganha, por mão, posição do grip + orientação do aim (como o `LocateHands` do PC, no LOCAL, no `predictedDisplayTime` dos olhos) e bits de validade; magic novo (`Q4PS`) para app e mod de versões diferentes se recusarem em vez de dessincronizar. `Q3Frame` ganha a intensidade da vinheta. APK e `cocvr.asi` sempre instalados juntos |
+| `Hand=L` | Lido de `[Arms] Hand` mesmo com os braços desligados (gatilhos trocados, clique dos menus, mão preferida do cursor, mão da lanterna). Com os braços ligados, como antes. **Muda também o PC com `Arms=0`** |
+| Cursor | `BridgePresent` grava `g_panelSnap` do painel plano que manda ao app (mesma pose e tamanho) |
+| Vinheta | Desenhada pelo **app**: quad preso à cabeça (espaço VIEW), mesma textura radial e escala do PC; o mod manda o alvo no `Q3Frame`, o app suaviza (6/s) e só desenha sobre quadro estéreo |

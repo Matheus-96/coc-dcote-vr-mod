@@ -8,7 +8,7 @@ struct Frame { float right[3], fwd[3], up[3], pos[3], refYaw, refPos[3], scale; 
 // Dono dos hooks de 0x542850 (bracos) e 0x4ea5d0 (origem do tiro); a sonda 7a e chamada daqui. Depois de armprobe::Init.
 void Init(const char* iniPath, bool codeOk, bool vrOn);
 bool Enabled();
-bool LeftHanded();                                 // [Arms] Hand=L em uso (valido depois de Init)
+bool LeftHanded();                                 // [Arms] Hand=L em uso (valido depois de Init); com os bracos desligados, o valor do ini
 bool Adjusting();                                  // modo de ajuste da arma (F7) ligado
 void SetHold(int ctl);                             // fase 8c: controle (0 esq, 1 dir) cuja mao segura a lanterna: dedos fechados em volta do cabo; -1 = nenhum
 int SupportHand();                                 // fase 7c: controle (0 esq, 1 dir) da mao de apoio presa na arma de duas maos; -1 = nenhum

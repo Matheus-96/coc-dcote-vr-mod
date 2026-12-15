@@ -22,6 +22,7 @@ float g_down = 22, g_back = 14;                   // base do pescoco em relacao 
 float g_scale = 0.75f, g_pitch = 0, g_palm = 8, g_len = 0.88f;   // escala dos bracos, inclinacao extra (graus), punho->palma (u, antes da escala)
 int g_muzzle = 1, g_fingers = 1;
 bool g_canMirror = false;                         // ganchos de desenho da reflexao instalados (Hand=L no ini): F6 alterna g_left para comparar
+bool g_iniLeft = false;                           // [Arms] Hand=L no ini (vale para os controles mesmo com os bracos desligados)
 bool g_left = false;                              // Hand=L: o IK resolve o modelo destro com os controles refletidos e o tronco e refletido no fim (MirrorTorso)
 const float kStretch = 1.15f;
 
@@ -565,7 +566,7 @@ float IniF(const char* ini, const char* k, float def) { char b[32]; GetPrivatePr
 }  // namespace
 
 bool Enabled() { return g_on; }
-bool LeftHanded() { return g_on && g_left; }
+bool LeftHanded() { return g_on ? g_left : g_iniLeft; }   // Q4: sem os bracos, o Hand do ini ainda vale para os controles
 bool Adjusting() { return g_on && g_adj; }
 void SetHold(int ctl) { g_holdCtl = ctl; }
 bool LampRay(float pos[3], float dir[3]) {
@@ -625,8 +626,9 @@ void Init(const char* ini, bool codeOk, bool vrOn) {
       for (char* c = b; *c && g_tw.nids < 8;) { while (*c && (*c < '0' || *c > '9')) ++c; if (!*c) break; g_tw.ids[g_tw.nids++] = atoi(c); while (*c >= '0' && *c <= '9') ++c; } }
     Log("Bracos 7c: apoio por proximidade %s, mira de duas maos %s, tecla %d, armas (IDs de no) %d na lista, primeira %d", g_tw.grip ? "LIGADO" : "desligado", g_tw.aim ? "ligada" : "desligada", g_tw.key, g_tw.nids, g_tw.nids ? g_tw.ids[0] : -1);
     char h[8]; GetPrivateProfileStringA("Arms", "Hand", "R", h, sizeof h, ini);
+    g_iniLeft = h[0] == 'L' || h[0] == 'l';
     if (g_on && memcmp((void*)0x564c80, kProp, sizeof kProp)) { Log("Bracos: prologo de 0x564c80 NAO confere, desligado"); g_on = false; }
-    if (!g_on && !armprobe::Enabled()) { Log("Bracos nos controles: desligado"); return; }
+    if (!g_on && !armprobe::Enabled()) { Log("Bracos nos controles: desligado | Hand=%s vale so para os controles", g_iniLeft ? "L" : "R"); return; }
     struct { DWORD va; const BYTE* p; size_t n; void* h; void** o; const char* name; } s[] = {
         {0x542850, kArms, sizeof kArms, (void*)H_Arms, (void**)&o_Arms, "CoCPlayerArms::Update"},
         {0x4ea5d0, kBarrel, sizeof kBarrel, (void*)H_Barrel, (void**)&o_Barrel, "WeaponBallistics::BarrelOrigin"},
