@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass
 
 # -- destinos de botao: bN / kXX / mN / vazio ---------------------------------
-BUTTON_KEYS = ["A", "B", "X", "Y", "LTrig", "RTrig", "LGrip", "RGrip", "RStickUp", "RStickDown", "LStick", "RStick"]
+BUTTON_KEYS = ["A", "B", "X", "Y", "LTrig", "RTrig", "RStickUp", "RStickDown", "LStick", "RStick"]
 
 # Nomes das acoes da tabela de teclas do jogo, conforme a tela "Key bindings" do jogo (ver comentario do cocvr.ini). Slots 25-32 = teclas 1-8 (a ligacao com cada arma nao foi confirmada).
 ACTIONS: dict[int, str] = {

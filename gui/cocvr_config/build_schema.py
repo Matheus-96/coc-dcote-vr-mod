@@ -53,8 +53,6 @@ R = [
 ("Controls","WeaponWheel",C,"Botão da roda de armas",("choice",[["","Desligado"],["Y","Y"],["X","X"],["A","A"],["B","B"],["LStick","Clique do analógico esquerdo"],["RStick","Clique do analógico direito"],["LGrip","Grip esquerdo"],["RGrip","Grip direito"]]),"Y",None,None,"","Em gameplay, segurar este botão abre a roda de armas no lugar da mão: mova até o item e solte (no centro cancela). Toque rápido pula a cena e volta à última arma. Em cenas e menus vale o destino normal do botão.",("Enable",nz,"os controles precisam estar ligados")),
 ("Controls","LTrig",C,"Gatilho esquerdo",S,"b18",None,None,"","Destino do botão (bN ação do jogo, kXX tecla hex, mN mouse, vazio nada). Com Hand=L os destinos de LTrig e RTrig trocam de lado.",("Enable",nz,"os controles precisam estar ligados")),
 ("Controls","RTrig",C,"Gatilho direito",S,"b14",None,None,"","Destino do botão (bN ação do jogo, kXX tecla hex, mN mouse, vazio nada). Padrão b14 = atirar.",("Enable",nz,"os controles precisam estar ligados")),
-("Controls","LGrip",C,"Grip esquerdo",S,"",None,None,"","Destino do botão (bN ação do jogo, kXX tecla hex, mN mouse, vazio nada). Vazio = nada.",("Enable",nz,"os controles precisam estar ligados")),
-("Controls","RGrip",C,"Grip direito",S,"b12",None,None,"","Destino do botão (bN ação do jogo, kXX tecla hex, mN mouse, vazio nada). Padrão b12 = mirar.",("Enable",nz,"os controles precisam estar ligados")),
 ("Controls","RStickUp",C,"Analógico direito para cima",S,"b10",None,None,"","Dispara uma vez; volte ao centro para repetir. Na vertical o analógico não gira. Padrão b10 = pular.",("Enable",nz,"os controles precisam estar ligados")),
 ("Controls","RStickDown",C,"Analógico direito para baixo",S,"b9",None,None,"","Dispara uma vez; volte ao centro para repetir. Padrão b9 = agachar.",("Enable",nz,"os controles precisam estar ligados")),
 ("Controls","LStick",C,"Clique do analógico esquerdo",S,"b24",None,None,"","Destino do botão (bN ação do jogo, kXX tecla hex, mN mouse, vazio nada). Padrão b24 = Shift (correr).",("Enable",nz,"os controles precisam estar ligados")),
@@ -127,8 +125,6 @@ R = [
 ("ArmProbe","MaxDumps",AV,"Máximo de despejos",I,12,1,1000,"","Limite de despejos da sonda.",("Enable",nz,"a sonda precisa estar ligada")),
 ("ArmProbe","MaxShots",AV,"Máximo de fotos",I,60,1,1000,"","Limite de capturas da sonda.",("Enable",nz,"a sonda precisa estar ligada")),
 ("ArmProbe","MaxDiffLines",AV,"Máximo de linhas de diferença",I,3000,10,100000,"","Limite de linhas de diferença no log.",("Enable",nz,"a sonda precisa estar ligada")),
-("ArmProbe","GiveWeaponsKey",TK,"Tecla: dar armas (teste)",V,122,0,255,"","Teste: dá as armas do jogador e a munição de cada. Nenhuma = desliga.",("Enable",nz,"a sonda dos braços precisa estar ligada")),
-("ArmProbe","GiveAmmo",AV,"Munição do teste",I,60,0,999,"","Munição dada por arma pela tecla de teste.",("Enable",nz,"a sonda dos braços precisa estar ligada")),
 
 ("Light","Darken",LZ,"Escurecimento",B,1,0,1,"","Curva que esmaga sombras e meios-tons e preserva os claros, aplicada no passe de gamma dos olhos.",None),
 ("Light","DarkStrength",LZ,"Força do escurecimento",I,150,0,300,"%","Expoente da curva = 1 + força/100 (0 = nada, 100 = quadrática, 200 = cúbica).",("Darken",nz,"o escurecimento precisa estar ligado")),

@@ -648,34 +648,6 @@
   },
   {
    "section": "Controls",
-   "key": "LGrip",
-   "tab": "Controles",
-   "label": "Grip esquerdo",
-   "tip": "Destino do botão (bN ação do jogo, kXX tecla hex, mN mouse, vazio nada). Vazio = nada.",
-   "default": "",
-   "type": "str",
-   "depends": {
-    "key": "Controls.Enable",
-    "why": "Desabilitado: os controles precisam estar ligados.",
-    "nonzero": true
-   }
-  },
-  {
-   "section": "Controls",
-   "key": "RGrip",
-   "tab": "Controles",
-   "label": "Grip direito",
-   "tip": "Destino do botão (bN ação do jogo, kXX tecla hex, mN mouse, vazio nada). Padrão b12 = mirar.",
-   "default": "b12",
-   "type": "str",
-   "depends": {
-    "key": "Controls.Enable",
-    "why": "Desabilitado: os controles precisam estar ligados.",
-    "nonzero": true
-   }
-  },
-  {
-   "section": "Controls",
    "key": "RStickUp",
    "tab": "Controles",
    "label": "Analógico direito para cima",
@@ -1713,38 +1685,6 @@
    "depends": {
     "key": "ArmProbe.Enable",
     "why": "Desabilitado: a sonda precisa estar ligada.",
-    "nonzero": true
-   }
-  },
-  {
-   "section": "ArmProbe",
-   "key": "GiveWeaponsKey",
-   "tab": "Teclas",
-   "label": "Tecla: dar armas (teste)",
-   "tip": "Teste: dá as armas do jogador e a munição de cada. Nenhuma = desliga.",
-   "default": 122,
-   "type": "vk",
-   "min": 0,
-   "max": 255,
-   "depends": {
-    "key": "ArmProbe.Enable",
-    "why": "Desabilitado: a sonda dos braços precisa estar ligada.",
-    "nonzero": true
-   }
-  },
-  {
-   "section": "ArmProbe",
-   "key": "GiveAmmo",
-   "tab": "Avançado",
-   "label": "Munição do teste",
-   "tip": "Munição dada por arma pela tecla de teste.",
-   "default": 60,
-   "type": "int",
-   "min": 0,
-   "max": 999,
-   "depends": {
-    "key": "ArmProbe.Enable",
-    "why": "Desabilitado: a sonda dos braços precisa estar ligada.",
     "nonzero": true
    }
   },

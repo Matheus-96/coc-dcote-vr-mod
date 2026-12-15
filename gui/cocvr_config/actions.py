@@ -12,7 +12,7 @@ WHEEL, SHOT, LAMP = "wheel", "shot", "lamp"
 SPECIAL_KEY = {WHEEL: "WeaponWheel", SHOT: "ShotButton", LAMP: "LanternButton"}
 SKIP = "b19"  # o toque no botao da roda sempre pula a cena
 
-PHYSICAL = ["A", "B", "X", "Y", "LTrig", "RTrig", "LGrip", "RGrip", "LStick", "RStick", "RStickUp", "RStickDown"]
+PHYSICAL = ["A", "B", "X", "Y", "LTrig", "RTrig", "LStick", "RStick", "RStickUp", "RStickDown"]
 HOLD_BUTTONS = ["A", "B", "X", "Y", "LStick", "RStick"]
 SPECIAL_BUTTONS = {
     WHEEL: ["Y", "X", "A", "B", "LStick", "RStick", "LGrip", "RGrip"],

@@ -245,56 +245,15 @@ const BYTE kShow[] = {0x56, 0x8b, 0xf1, 0x83, 0x7e, 0x10, 0x00, 0x74, 0x22, 0x53
 
 bool g_on = false;
 
-// ---------------------------------------------------------------- teste: dar armas ao jogador (F11), como o script VM_FUNCTION_ADDPLAYERWEAPONITEM (0x6029b0)
-// CoCWeapons (0x4e72d0 -> 0x7a4278): +4 registros (0xac bytes, nome de IA em +0x4d), +8 quantidade.
-// Inventario (0x42add0 -> 0x6e6b48)::AddWeapon(nome, municao, flag) = 0x42aad0 (thiscall, ret 0xc); flag 0 = marca como possuida.
-int g_giveKey = VK_F11, g_giveAmmo = 60;     // [ArmProbe] GiveWeaponsKey (0 = desliga), GiveAmmo
-bool g_giveCombo = false;                      // [ArmProbe] GiveWeaponsCombo: os dois analogicos clicados juntos dao as armas (teste; vale sem a sonda)
-typedef void*(__cdecl* Getter_t)();
-typedef char(__fastcall* AddWeapon_t)(void* inv, void* edx, const char* name, unsigned ammo, int flag);
-const BYTE kInvGet[] = {0xb8, 0x01, 0x00, 0x00, 0x00, 0x84, 0x05, 0x70, 0x80, 0x6e, 0x00, 0x75};
-const BYTE kAddWeapon[] = {0x8b, 0x44, 0x24, 0x04, 0x55, 0x56, 0x50, 0x8b, 0xf1, 0xe8};
-const char* kPlayerWeapons[] = {"revolver", "colt", "1911", "shotgun", "thompson", "tommy", "springfield", "rifle", "knife", "crowbar", "lightning", "pistol", "torch"};
-
-bool IsPlayerWeapon(const char* n) {
-    char low[64]; int i = 0; for (; n[i] && i < 63; ++i) low[i] = (char)tolower((unsigned char)n[i]); low[i] = 0;
-    for (const char* k : kPlayerWeapons) if (strstr(low, k)) return true;
-    return false;
-}
-
-void GiveWeapons() {
-    if (memcmp((void*)0x42add0, kInvGet, sizeof kInvGet) || memcmp((void*)0x42aad0, kAddWeapon, sizeof kAddWeapon)) { Log("Armas: prologos nao conferem, nada feito"); return; }
-    BYTE* db = (BYTE*)((Getter_t)0x4e72d0)();
-    BYTE* recs = R<BYTE*>(db, 4); unsigned cnt = R<unsigned>(db, 8);
-    void* inv = ((Getter_t)0x42add0)();
-    Log("Armas: CoCWeapons=%p registros=%p n=%u inventario=%p", db, recs, cnt, inv);
-    if (!recs || cnt == 0 || cnt > 200 || !inv) return;
-    for (unsigned i = 0; i < cnt; ++i) {
-        char name[48] = {}; if (!Rd(recs + i * 0xac + 0x4d, name, sizeof name - 1)) break;
-        bool give = i <= 0x18 && name[0] && IsPlayerWeapon(name);
-        char r = 0;
-        if (give) { __try { r = ((AddWeapon_t)0x42aad0)(inv, nullptr, (const char*)(recs + i * 0xac + 0x4d), (unsigned)g_giveAmmo, 0); } __except (EXCEPTION_EXECUTE_HANDLER) { Log("Armas: excecao ao dar %s", name); } }
-        Log("Armas: #%u '%s'%s", i, name, give ? (r ? " -> DADA" : " -> AddWeapon devolveu 0") : "");
-        if (!_stricmp(name, "torch") || !_stricmp(name, "fists") || !_stricmp(name, "knife")) {   // fase 8c: registro cru da lanterna (e de duas armas para comparar)
-            BYTE rec[0xac]; if (Rd(recs + i * 0xac, rec, sizeof rec)) for (int o = 0; o < 0xac; o += 16) {
-                char line[120]; int n = 0; for (int k = 0; k < 16 && o + k < 0xac; ++k) n += snprintf(line + n, sizeof line - n, "%02x ", rec[o + k]);
-                Log("Armas:   registro '%s' +%02x: %s", name, o, line); }
-        }
-    }
-}
 }  // namespace
 
 void Init(const char* ini, bool codeOk) {
     g_on = GetPrivateProfileIntA("ArmProbe", "Enable", 0, ini) != 0;
-    g_giveAmmo = (int)GetPrivateProfileIntA("ArmProbe", "GiveAmmo", 60, ini);
-    g_giveCombo = codeOk && GetPrivateProfileIntA("ArmProbe", "GiveWeaponsCombo", 0, ini) != 0;
-    if (g_giveCombo) Log("Armas: atalho de teste ligado (os dois analogicos clicados juntos dao todas as armas, %d de municao)", g_giveAmmo);
     if (!g_on) return;
     g_dumpSec = (int)GetPrivateProfileIntA("ArmProbe", "DumpSec", 10, ini);
     g_maxDumps = (int)GetPrivateProfileIntA("ArmProbe", "MaxDumps", 12, ini);
     g_maxShots = (int)GetPrivateProfileIntA("ArmProbe", "MaxShots", 60, ini);
     g_maxDiff = (int)GetPrivateProfileIntA("ArmProbe", "MaxDiffLines", 3000, ini);
-    g_giveKey = (int)GetPrivateProfileIntA("ArmProbe", "GiveWeaponsKey", VK_F11, ini);
     Log("Sonda dos bracos (fase 7a, so log): DumpSec=%d MaxDumps=%d MaxShots=%d MaxDiffLines=%d; F10 = marca + despejo",
         g_dumpSec, g_maxDumps, g_maxShots, g_maxDiff);
     if (!codeOk) { Log("Sonda: exe nao confere, desligada"); g_on = false; return; }
@@ -313,12 +272,6 @@ void OnArmsUpdate(void* self) { if (!g_on) return; __try { Probe(self); } __exce
 void OnBarrel(void* self, void* ret) { if (g_on) Barrel(self, ret); }
 
 void OnUpdateView(void* cam) {
-    if (g_giveCombo && R<void*>(cam, 0x120)) {        // no thread do jogo, so com a camera do jogador (gameplay)
-        static bool both = false; vr::Pad pad;
-        const bool now = vr::GetPad(&pad) && pad.focused && pad.btn[vr::BtnLStick] && pad.btn[vr::BtnRStick];
-        if (now && !both) { Log("Armas: atalho dos dois analogicos"); GiveWeapons(); vr::Haptic(0, 0.8f, 0.15f); vr::Haptic(1, 0.8f, 0.15f); }
-        both = now;
-    }
     if (!g_on || !R<void*>(cam, 0x120)) return;      // so a camera do jogador (tem no de cena)
     double t = Now();
     if (!g_orderDone) {
@@ -333,11 +286,6 @@ void OnUpdateView(void* cam) {
     }
     g_playerCam = cam;
     g_camOk = Rd((BYTE*)cam + 0x04, g_camPos, 12) && Rd((BYTE*)cam + 0x10, g_camFwd, 12);
-    if (g_giveKey) {                                  // no thread do jogo, em gameplay
-        static bool down = false; bool k = (GetAsyncKeyState(g_giveKey) & 0x8000) != 0;
-        if (k && !down) { Log("Sonda: tecla de dar armas"); GiveWeapons(); }
-        down = k;
-    }
 }
 
 void OnSetProjection(void* cam, float fov) {

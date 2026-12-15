@@ -405,13 +405,13 @@ void Init(const char* ini, bool bindTable) {
     g_table = bindTable;
     if (!GetPrivateProfileIntA("Controls", "Enable", 1, ini)) { Log("Controles Touch desligados (Controls/Enable=0)"); return; }
     static const char* keys[vr::BtnCount] = {"A", "B", "X", "Y", "Menu", "LStick", "RStick", "LTrig", "RTrig", "LGrip", "RGrip"};
-    static const char* defs[vr::BtnCount] = {"b4", "b17", "b16", "b19", "", "b24", "", "b18", "b14", "", "b12"};
+    static const char* defs[vr::BtnCount] = {"b4", "b17", "b16", "b19", "", "b24", "", "b18", "b14", "", ""};
     std::string desc;
     for (int i = 0; i < vr::BtnCount; ++i) {
         char b[64]; GetPrivateProfileStringA("Controls", keys[i], defs[i], b, sizeof b, ini);
         char* sc = strchr(b, ';'); if (sc) *sc = 0;
         g_map[i] = Parse(b);
-        if (arms::Enabled() && i == vr::BtnRGrip && g_map[i].t == TBind && g_map[i].v == 12) { g_map[i] = {TNone, 0}; strcpy(b, "(mirar: sem uso com os bracos nos controles)"); }
+        if (i == vr::BtnLGrip || i == vr::BtnRGrip) { g_map[i] = {TNone, 0}; strcpy(b, "(grip so interage pela mao)"); }   // grip nao tem atalho: conflitava com usar/interagir
         desc += std::string(keys[i]) + "=" + b + " ";
     }
     { char b[32]; GetPrivateProfileStringA("Controls", "WeaponWheel", "Y", b, sizeof b, ini); char* sc = strchr(b, ';'); if (sc) *sc = 0;

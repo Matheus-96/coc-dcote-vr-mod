@@ -10,7 +10,7 @@ from cocvr_config.app import Window
 from cocvr_config.inifile import IniFile
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "cocvr" / "cocvr.ini"
-BASE = {"A": "b4", "B": "b17", "X": "b16", "Y": "b19", "LTrig": "b18", "RTrig": "b14", "RGrip": "b12",
+BASE = {"A": "b4", "B": "b17", "X": "b16", "Y": "b19", "LTrig": "b18", "RTrig": "b14",
         "LStick": "b24", "WeaponWheel": "Y", "ShotButton": "RStick"}
 
 

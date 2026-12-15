@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.8.1 (2026-12-15)
+
+### Mudado
+- **O grip não tem mais atalho de botão** (`LGrip`/`RGrip` em `[Controls]`): conflitava com as ações. O grip só interage pela mão (portas, itens, notas).
+- **Removido o atalho de teste que dava todas as armas** (`GiveWeaponsCombo`, tecla F11 e `GiveAmmo`): apertar sem querer estragava o jogo.
+- Helper de config sem esses campos.
+
 ## v0.8.0 (2026-12-15)
 
 **Atenção: as novidades desta versão foram aprovadas no Quest 2 standalone (jogo rodando no próprio headset), mas não foram testadas no PC com Virtual Desktop.** Se algo falhar no PC, use a v0.7.0.
