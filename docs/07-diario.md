@@ -917,3 +917,6 @@ Causa (estática + log): o "usar item" (`0x429030` → `0x53db40` → `0x53d700`
 Correção: hook em `0x53db40` (prólogo conferido); dentro dele `0x53e030` devolve a frente da cabeça (yaw e pitch) do último quadro de gameplay (`ApplyHead`). O hook de `0x53e030` passou a ser instalado também sem a escada. `[VR] ItemUseHeadAim=1` (0 desliga; só no ini do jogo, fora da GUI). Log: `Usar item:` (olhar do jogo × cabeça, diferença de yaw) e `Usar item N: alvo`. Backup: `build/backup/cocvr_itemaim_antes.asi`.
 Roteiro: (1) virar o corpo fisicamente ~90° sem o analógico, olhar para o pedestal, abrir o inventário e usar o cristal: deve aceitar; (2) o mesmo olhando para longe do alvo: deve recusar como antes; (3) escada continua subindo/descendo pela cabeça. Enviar `cocvr.log` (linhas `Usar item`).
 Fila de testes do headset: `docs/11-testes-pendentes.md`.
+
+## 2026-12-15 — Aprovados no headset (relato do usuário)
+Fase 9b (controles por ação e captura), restos da 7c (recarga e troca de arma com a mão de apoio presa), restos da 8g (lanterna na espingarda e na lightning gun) e céu nos dois olhos. Sai da fila `11-testes-pendentes.md`; fica só o "usar item" com o corpo virado.
