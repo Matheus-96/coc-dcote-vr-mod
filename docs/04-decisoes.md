@@ -258,3 +258,15 @@ Rodada 17 (2026-12-15): **épico CoC Standalone** (versão sem PC no Quest; fase
 | Onde fica a Q2 | Fork em `C:\Users\User1\Dev\winlator-vr` (git próprio, clone raso do `winlator-app`); exe de teste e DLL ponte em `tools/q2bridge/` (MSVC x86). Sessão OpenXR **dentro da `XServerDisplayActivity`** (o `onPause` dela suspende o Wine), marcada como imersiva no manifesto (`com.oculus.intent.category.VR`) |
 | Pacote | O fork mantém `com.winlator` (o rootfs tem o caminho fixo); assinatura diferente obriga a desinstalar o oficial. Backup completo dos dados e do APK oficial em `C:\Users\User1\Dev\winlator-backup` (autorizado pelo usuário) |
 | Escopo do mod (Q10) | Em degraus, cada um só depois do anterior aprovado no headset: estéreo + cabeça → controles → braços/IK e armas → resto (roda, legendas, portas, corpo a corpo) → lanterna 8d por último e opcional (depende do 9On12) |
+
+Rodada 18 (2026-12-15): **Q3, estéreo + cabeça no Quest**. Fatos: as passadas por olho do mod (`H_SceneRender`, `CaptureEye`, gamma) são D3D9 puro e servem sob DXVK; só a parte D3D9On12/D3D12/OpenXR do `vr.cpp` não existe no Wine. O `cocvr.asi` importa `d3d12.dll` e `dxgi.dll` (loader OpenXR estático). O app da Q2 submete a imagem com a pose do quadro XR atual (o mundo seguiria a cabeça a 36 fps) e com o FOV assimétrico dos olhos.
+
+| Tema | Decisão |
+|---|---|
+| Backend | Modo `Backend=Bridge` no ini: transporte em `vrbridge.cpp`, desvio mínimo no `vr.cpp` (mesma interface do `vr.h`); pose/olhos/FOV pela ponte TCP. Caminho do PC inalterado |
+| Entrada | **Botões e analógicos dos Touch já na Q3**, pela ponte, usados pelo input do mod. Sem pose das mãos (braços e cursor apontado ficam na Q4) |
+| Imagem | **Lado a lado no backbuffer do jogo** (cada olho espremido para metade). Resolução cheia (janela extra 2W×H) só se a imagem não bastar |
+| Resolução | **1024x768** por olho antes de espremer |
+| Trava de fps | **36** (`d3d9.maxFrameRate` do DXVK): cada quadro em 2 quadros do headset a 72 Hz |
+| Pose de volta | O mod grava o número do quadro da pose usada numa faixa de pixels da imagem (também marcador de orientação); o app busca essa pose no próprio histórico e a usa na camada, com o FOV simétrico do mod |
+| Menus/cutscenes | Quadro sem estéreo = painel plano parado à frente (camada quad no app), como a 5b do PC |

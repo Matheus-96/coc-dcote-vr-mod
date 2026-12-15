@@ -31,6 +31,7 @@ bool Init(const char* iniPath);
 // Preenche os argumentos do Direct3DCreate9On12 com o device/fila criados em Init.
 void FillOn12Args(D3D9ON12_ARGS* a);
 bool Active();
+bool Bridge();   // Q3: modo ponte (CoC Standalone, sem D3D9On12/OpenXR no processo)
 // Ultima pose da cabeca publicada pela thread OpenXR (prevista para o proximo display). false = ainda sem pose valida.
 bool GetHead(HeadPose* out);
 // Cabeca + olhos da mesma amostra. false = sem pose da cabeca.

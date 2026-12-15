@@ -24,6 +24,7 @@
 #include <cstdarg>
 #include <cstring>
 #include "subsart.h"
+#include "vrbridge.h"
 
 using Microsoft::WRL::ComPtr;
 void Log(const char* fmt, ...);   // definido em cocvr.cpp
@@ -83,30 +84,36 @@ void WaitFence() {
 }
 
 // Volta ao gameplay: so a altura de referencia passa a ser a da cabeca agora (yaw e XZ ficam, o mundo nao gira).
+void ResetRefHeightTo(float y) {
+    std::lock_guard<std::mutex> pl(g_poseMtx);
+    const float d = y - g_refPos[1]; g_refPos[1] = y;
+    Log("Altura: referencia reposta na volta ao gameplay (%+.0f cm)", d * 100.0f);
+}
 void ResetRefHeight(XrTime t) {
     XrSpaceLocation loc{XR_TYPE_SPACE_LOCATION};
     if (XR_FAILED(xrLocateSpace(g_view, g_local, t, &loc)) || !(loc.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT)) return;
-    std::lock_guard<std::mutex> pl(g_poseMtx);
-    const float d = loc.pose.position.y - g_refPos[1]; g_refPos[1] = loc.pose.position.y;
-    Log("Altura: referencia reposta na volta ao gameplay (%+.0f cm)", d * 100.0f);
+    ResetRefHeightTo(loc.pose.position.y);
 }
 
 // pose da cabeca (yaw apenas) -> tela virtual a g_quadDist metros a frente; tambem fixa yaw e posicao de referencia
 // setRef = false: so move a tela/painel para a frente da cabeca (yaw/posicao de referencia do jogo ficam como estavam)
-void PlaceQuad(XrTime t, bool setRef) {
-    XrSpaceLocation loc{XR_TYPE_SPACE_LOCATION};
-    if (XR_FAILED(xrLocateSpace(g_view, g_local, t, &loc))) return;
-    if (!(loc.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) || !(loc.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT)) return;
-    XrQuaternionf q = loc.pose.orientation;
+void PlaceQuadAt(const XrPosef& head, bool setRef) {
+    XrQuaternionf q = head.orientation;
     float fx = -2 * (q.x * q.z + q.w * q.y), fz = -(1 - 2 * (q.x * q.x + q.y * q.y));   // R * (0,0,-1)
     float n = std::sqrt(fx * fx + fz * fz); if (n < 1e-4f) return; fx /= n; fz /= n;
     float th = std::atan2(-fx, -fz);
     g_quadPose.orientation = {0, std::sin(th / 2), 0, std::cos(th / 2)};
-    g_quadPose.position = {loc.pose.position.x + fx * g_quadDist, loc.pose.position.y, loc.pose.position.z + fz * g_quadDist};
-    g_cylPose.orientation = g_quadPose.orientation; g_cylPose.position = loc.pose.position;
-    if (setRef) { std::lock_guard<std::mutex> pl(g_poseMtx); g_refPos[0] = loc.pose.position.x; g_refPos[1] = loc.pose.position.y; g_refPos[2] = loc.pose.position.z; }
+    g_quadPose.position = {head.position.x + fx * g_quadDist, head.position.y, head.position.z + fz * g_quadDist};
+    g_cylPose.orientation = g_quadPose.orientation; g_cylPose.position = head.position;
+    if (setRef) { std::lock_guard<std::mutex> pl(g_poseMtx); g_refPos[0] = head.position.x; g_refPos[1] = head.position.y; g_refPos[2] = head.position.z; }
     if (setRef) g_refYaw = th;
     g_placed = true; Log("VR: tela virtual posicionada (%.2f %.2f %.2f) yaw=%.1f graus%s", g_quadPose.position.x, g_quadPose.position.y, g_quadPose.position.z, th * 57.2958f, setRef ? " (recentrado)" : " (so o painel)");
+}
+void PlaceQuad(XrTime t, bool setRef) {
+    XrSpaceLocation loc{XR_TYPE_SPACE_LOCATION};
+    if (XR_FAILED(xrLocateSpace(g_view, g_local, t, &loc))) return;
+    if (!(loc.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) || !(loc.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT)) return;
+    PlaceQuadAt(loc.pose, setRef);
 }
 
 // ---- fase 5: acoes OpenXR (controles Touch)
@@ -823,11 +830,103 @@ void TakeShot(IDirect3DDevice9* dev) {
           Log("Print: lanterna na tela: palma (%.0f,%.0f) a %.1f u | lente (%.0f,%.0f) a %.1f u | traseira (%.0f,%.0f) a %.1f u | dir (%.2f %.2f %.2f) | depth=%d vies=%.1f", xp, yp, zp, x1, y1, z1, x0, y0, z0, el.dir[0], el.dir[1], el.dir[2], g_lampDepth, g_lampBias);
       } else Log("Print: lanterna sem modelo neste quadro (model=%d on=%d)", (int)el.model, (int)el.on); } if (ok) Haptic(0, 0.3f, 0.05f);
 }
+
+// ---- Q3 (CoC Standalone): ponte TCP com o app Android (fork do Winlator) no lugar do OpenXR/D3D9On12.
+// A pose e os controles chegam por vrbridge; os olhos vao lado a lado no backbuffer do jogo, com a faixa do quadro na ultima linha.
+bool g_bridge = false; uint32_t g_bridgeSeq = 0;
+
+// Roda na thread da ponte a cada quadro novo do headset: publica pose/olhos/controles e faz o recentrar e o painel (como o XrLoop).
+void BridgeState(const Q3State& s) {
+    auto pose = [](const float* a, float q[4], float p[3]) { p[0] = a[0]; p[1] = a[1]; p[2] = a[2]; q[0] = a[3]; q[1] = a[4]; q[2] = a[5]; q[3] = a[6]; };
+    Stereo st{}; st.head.q[3] = 1;
+    if (s.flags & 1) {
+        pose(s.head, st.head.q, st.head.p); st.head.valid = true;
+        for (int e = 0; e < 2; ++e) { pose(s.eye[e], st.eye[e].q, st.eye[e].p); memcpy(st.eye[e].fov, s.fov[e], sizeof st.eye[e].fov); }
+        st.eyesValid = true;
+    }
+    for (int h = 0; h < 2; ++h) { st.hand[h].valid = false; st.hand[h].trigger = s.trigger[h]; st.hand[h].squeeze = s.squeeze[h]; }   // Q3: sem pose das maos
+    Pad p{}; p.lx = s.stick[0]; p.ly = s.stick[1]; p.rx = s.stick[2]; p.ry = s.stick[3]; p.focused = (s.flags & 4) != 0;
+    for (int i = 0; i < BtnCount && i < Q3_BTN_COUNT; ++i) { p.btn[i] = ((s.buttons >> i) & 1) != 0; p.presses[i] = s.presses[i]; }
+    static bool lastFocus = false; if (p.focused != lastFocus) { lastFocus = p.focused; Log("Ponte: controles %s", p.focused ? "com foco" : "SEM foco"); }
+    { std::lock_guard<std::mutex> l(g_padMtx); g_pad = p; }
+    {
+        std::lock_guard<std::mutex> pl(g_poseMtx); g_cur = st;
+        if (st.eyesValid) {
+            float th = 0, tv = 0;
+            for (auto& e : st.eye) { th = std::fmax(th, std::fmax(std::tan(-e.fov[0]), std::tan(e.fov[1]))); tv = std::fmax(tv, std::fmax(std::tan(e.fov[2]), std::tan(-e.fov[3]))); }
+            g_tanH = th; g_tanV = tv;
+        }
+    }
+    static bool loggedViews = false;
+    if (!loggedViews && st.eyesValid) {
+        loggedViews = true; const EyeView* e = st.eye;
+        float dx = e[1].p[0] - e[0].p[0], dy = e[1].p[1] - e[0].p[1], dz = e[1].p[2] - e[0].p[2];
+        Log("Ponte: olhos: IPD=%.1f mm | fov E(%.1f %.1f %.1f %.1f) D(%.1f %.1f %.1f %.1f) graus", 1000 * std::sqrt(dx * dx + dy * dy + dz * dz),
+            e[0].fov[0] * 57.2958f, e[0].fov[1] * 57.2958f, e[0].fov[2] * 57.2958f, e[0].fov[3] * 57.2958f, e[1].fov[0] * 57.2958f, e[1].fov[1] * 57.2958f, e[1].fov[2] * 57.2958f, e[1].fov[3] * 57.2958f);
+    }
+    if (!st.head.valid) return;
+    XrPosef hp{{st.head.q[0], st.head.q[1], st.head.q[2], st.head.q[3]}, {st.head.p[0], st.head.p[1], st.head.p[2]}};
+    std::lock_guard<std::mutex> lk(g_mtx);
+    if (GetAsyncKeyState(VK_F8) & 1) g_recenter = true;
+    if (g_prevGameplay && !g_imgGameplay) { if (g_imgPanelHold) g_placePanel = true; else g_recenter = true; }
+    const bool backToGame = !g_prevGameplay && g_imgGameplay;
+    g_prevGameplay = g_imgGameplay;
+    if (g_recenter.exchange(false)) { g_placePanel = false; PlaceQuadAt(hp, true); }
+    else if (g_placePanel.exchange(false)) PlaceQuadAt(hp, false);
+    if (backToGame && g_autoHeight) ResetRefHeightTo(hp.position.y);
+}
+
+bool InitBridge() {
+    g_bridge = true; g_subOn = 0; g_actionsOk = true;   // legenda 3D fica para a Q6: o jogo mostra a dele
+    if (!vrbridge::Start(BridgeState)) return false;
+    g_active = true;
+    Log("VR: modo ponte (CoC Standalone): pose e controles pelo app Android em 127.0.0.1:%d; olhos lado a lado na janela; painel %.2f m a %.2f m", Q3_PORT, g_quadW, g_quadDist);
+    return true;
+}
+
+// Present no modo ponte: estereo = os dois olhos (ja com gamma) espremidos lado a lado no backbuffer; senao o quadro do jogo vira painel.
+void BridgePresent(IDirect3DDevice9* dev, const FrameInfo& fi) {
+    static unsigned frames = 0, stFrames = 0; static bool stripFail = false;
+    IDirect3DSurface9* bb = nullptr;
+    if (FAILED(dev->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &bb))) return;
+    D3DSURFACE_DESC sd; bb->GetDesc(&sd);
+    Q3Frame f{}; f.magic = Q3_FRAME_MAGIC; f.seq = ++g_bridgeSeq;
+    bool stereo = false;
+    if (fi.stereo && g_eyeSurf[0] && g_eyeSurf[1]) {
+        TakeShot(dev);
+        const LONG hw = (LONG)sd.Width / 2;
+        RECT l = {0, 0, hw, (LONG)sd.Height}, r = {hw, 0, 2 * hw, (LONG)sd.Height};
+        HRESULT h0 = dev->StretchRect(g_eyeSurf[0], nullptr, bb, &l, D3DTEXF_LINEAR), h1 = SUCCEEDED(h0) ? dev->StretchRect(g_eyeSurf[1], nullptr, bb, &r, D3DTEXF_LINEAR) : h0;
+        stereo = SUCCEEDED(h0) && SUCCEEDED(h1);
+        if (!stereo) { static int n = 0; if (n++ < 5) Log("Ponte: StretchRect dos olhos falhou 0x%08lx 0x%08lx", h0, h1); }
+    }
+    if (stereo) {
+        f.mode = Q3_MODE_STEREO; ++stFrames;
+        for (int e = 0; e < 2; ++e) { const EyeView& ev = fi.eyes[e]; memcpy(f.eye[e], ev.p, 12); memcpy(f.eye[e] + 3, ev.q, 16); }
+        f.tanH = fi.tanH; f.tanV = fi.tanV;
+    }
+    {
+        std::lock_guard<std::mutex> lk(g_mtx);
+        if (!stereo) {
+            f.mode = Q3_MODE_PANEL;
+            f.quad[0] = g_quadPose.position.x; f.quad[1] = g_quadPose.position.y; f.quad[2] = g_quadPose.position.z;
+            f.quad[3] = g_quadPose.orientation.x; f.quad[4] = g_quadPose.orientation.y; f.quad[5] = g_quadPose.orientation.z; f.quad[6] = g_quadPose.orientation.w;
+            f.quadSize[0] = g_quadW; f.quadSize[1] = g_quadW * sd.Height / sd.Width;
+        }
+        g_imgGameplay = fi.gameplay; g_imgPanelHold = !stereo && fi.panelHold; g_imgStereo = stereo;
+    }
+    vrbridge::SendFrame(f);
+    if (!vrbridge::WriteStrip(dev, bb, sd.Height, f.seq) && !stripFail) { stripFail = true; Log("Ponte: ColorFill da faixa falhou"); }
+    bb->Release();
+    if (frames++ < 3 || (stereo && stFrames <= 3)) Log("Ponte: quadro %u %s | backbuffer %ux%u | tan H=%.3f V=%.3f | conectada=%d", f.seq, stereo ? "ESTEREO" : "painel", sd.Width, sd.Height, f.tanH, f.tanV, (int)vrbridge::Connected());
+}
 }  // namespace
 
 bool Active() { return g_active; }
+bool Bridge() { return g_bridge; }
 void Haptic(int hand, float amp, float sec) {
     if (!g_actionsOk || hand < 0 || hand > 1 || !(amp > 0)) return;
+    if (g_bridge) { vrbridge::SendHaptic(hand, amp > 1 ? 1.0f : amp, sec); return; }
     std::lock_guard<std::mutex> l(g_padMtx); g_buzz[hand] = {amp > 1 ? 1.0f : amp, sec};
 }
 bool GetPad(Pad* out) { if (!g_actionsOk) return false; std::lock_guard<std::mutex> l(g_padMtx); *out = g_pad; return true; }
@@ -938,6 +1037,7 @@ bool Init(const char* ini) {
     g_lightIni = ini; ReadLight3(ini);
     g_beamGain = GetPrivateProfileIntA("Light", "BeamGain", 75, ini) / 100.0f; g_beamFloor = GetPrivateProfileIntA("Light", "BeamFloor", 1, ini) / 100.0f; g_beamLift = GetPrivateProfileIntA("Light", "BeamLift", 25, ini) / 100.0f; g_beamSat = GetPrivateProfileIntA("Light", "BeamSat", 140, ini) / 100.0f;
     g_dumpDir = ini; g_dumpDir = g_dumpDir.substr(0, g_dumpDir.find_last_of("\\/") + 1);
+    { char b[16]; GetPrivateProfileStringA("VR", "Backend", "OpenXR", b, sizeof b, ini); if (!_stricmp(b, "Bridge")) return InitBridge(); }   // Q3: Quest sem PC
 
     uint32_t ne = 0; if (XR_FAILED(xrEnumerateInstanceExtensionProperties(nullptr, 0, &ne, nullptr))) { Log("VR: sem runtime OpenXR 32-bit; jogo segue plano"); return false; }
     std::vector<XrExtensionProperties> ex(ne, {XR_TYPE_EXTENSION_PROPERTIES}); xrEnumerateInstanceExtensionProperties(nullptr, ne, &ne, ex.data());
@@ -988,9 +1088,9 @@ bool Init(const char* ini) {
 void OnPresent(IDirect3DDevice9* dev, const FrameInfo& fi) {
     static IDirect3DTexture9* stage = nullptr; static IDirect3DSurface9* stageSurf = nullptr; static IDirect3DDevice9On12* on12 = nullptr;
     static bool failed = false; static unsigned frame = 0, stFrames = 0;
-    if (!g_active || failed || !g_sessRunning) return;
+    if (!g_active || failed || (!g_bridge && !g_sessRunning)) return;
     LARGE_INTEGER t0, t1, fq; QueryPerformanceCounter(&t0); QueryPerformanceFrequency(&fq);
-    if (!on12) { if (FAILED(dev->QueryInterface(__uuidof(IDirect3DDevice9On12), (void**)&on12))) { Log("VR: device sem D3D9On12"); failed = true; return; } }
+    if (!g_bridge && !on12) { if (FAILED(dev->QueryInterface(__uuidof(IDirect3DDevice9On12), (void**)&on12))) { Log("VR: device sem D3D9On12"); failed = true; return; } }
 
     static bool darkDown = false;      // F12: liga/desliga o escurecimento (uma leitura por frame, nao por olho)
     if (g_darkKey) { const bool k = (GetAsyncKeyState(g_darkKey) & 0x8000) != 0; if (k && !darkDown) { g_darkRt = !g_darkRt; Log("Luz: escurecimento %s (F12)", g_darkRt ? "LIGADO" : "desligado"); } darkDown = k; }
@@ -1003,7 +1103,8 @@ void OnPresent(IDirect3DDevice9* dev, const FrameInfo& fi) {
     if (g_depthViewKey) { const bool k = (GetAsyncKeyState(g_depthViewKey) & 0x8000) != 0; if (k && !dvDown) { g_depthView = !g_depthView; Log("Luz: vista de profundidade %s", g_depthView ? (g_gameDepth ? "LIGADA" : "LIGADA (mas o jogo nao tem depth INTZ)") : "desligada"); } dvDown = k; }
 
     bool good = false; HRESULT h;
-    if (fi.stereo && g_eyeTex[0] && g_eyeTex[1]) {
+    if (g_bridge) { BridgePresent(dev, fi); good = true; }
+    else if (fi.stereo && g_eyeTex[0] && g_eyeTex[1]) {
         // diagnostico: no 300o frame estereo e a cada F9, grava os dois olhos e mede a diferenca entre eles
         TakeShot(dev);
         if (stFrames == 300) {

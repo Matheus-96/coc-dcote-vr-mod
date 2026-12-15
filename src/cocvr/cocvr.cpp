@@ -975,7 +975,7 @@ static bool HookRealDeviceMethods() {
 }
 
 static IDirect3D9* WINAPI H_Create9(UINT v) {
-    if (g_vr && !g_realHooked && !vr::Active()) { if (vr::Init(g_ini.c_str())) g_exProbe = 3; else g_vr = 0; }
+    if (g_vr && !g_realHooked && !vr::Active()) { if (vr::Init(g_ini.c_str())) g_exProbe = vr::Bridge() ? 0 : 3; else g_vr = 0; }   // ponte (Q3): sem as sondas/hooks do 9On12
     if (g_exProbe == 3 && !g_realHooked) {
         g_realHooked = true;
         void* real = (void*)GetProcAddress(GetModuleHandleA("d3d9.dll"), "Direct3DCreate9");
