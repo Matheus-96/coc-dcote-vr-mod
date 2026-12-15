@@ -12,7 +12,7 @@ Texto migrado do AGENTS.md original em 2026-12-11. Marcação de confiança: sem
 | Compilador | Visual Studio 2026 Build Tools em `C:\Program Files (x86)\Microsoft Visual Studio\`, com MSVC x86 e CMake (nenhum no `PATH`) |
 | Windows SDK | 10.1.26100 |
 | Outros | Git, GitHub CLI, Python 3.14, .NET, adb |
-| CoC Standalone (Android) | JDK 17 portátil `%LOCALAPPDATA%\jdk\jdk-17.0.21.1+2`; Android SDK `%LOCALAPPDATA%\Android\Sdk` (platform 35, build-tools 35, NDK 24.0.8215888, CMake 3.22.1). Fork do Winlator em `C:\Users\User1\Dev\winlator-vr`; backups do Winlator oficial em `C:\Users\User1\Dev\winlator-backup` |
+| CoC Standalone (Android) | JDK 17 portátil `%LOCALAPPDATA%\jdk\jdk-17.0.21.1+2`; Android SDK `%LOCALAPPDATA%\Android\Sdk` (platform 35, build-tools 35, NDK 24.0.8215888, CMake 3.22.1). Fork do Winlator em `C:\Users\User1\Dev\winlator-vr` (branch `coc-standalone`; remote `origin` = `github.com/Matheus-96/winlator-app`, fork público; `upstream` = `brunodev85/winlator-app`); backups do Winlator oficial em `C:\Users\User1\Dev\winlator-backup` |
 | Não instalados | Meta Quest Link, SteamVR (o Steam está), Virtual Desktop; x64dbg/x32dbg e RenderDoc não encontrados |
 | Runtime OpenXR | **Nenhum registrado** (nem 64 nem 32-bit) |
 
