@@ -910,3 +910,10 @@ Roteiro: fala no gameplay (painel novo, original sumida); andar e girar durante 
 **Headset (2026-12-14): aprovada** ("funcionou"). Falta: campos `[Subtitles]` na GUI e no ini do repositório.
 
 Campos `[Subtitles]` na GUI (aba Geral/Display; `Probe` em Avançado) e no ini do repositório; `cocvr-config.exe` instalado. Testes da GUI: 46 ok.
+
+## 2026-12-15 — Usar item do inventário com o corpo virado (instalado, NÃO testado)
+Relato: às vezes o item (ex.: cristal no pedestal) não é aceito até girar com o analógico e voltar a cabeça para a frente.
+Causa (estática + log): o "usar item" (`0x429030` → `0x53db40` → `0x53d700`) aceita o alvo pelo cone do olhar do jogo (`0x53cd90`, olhar = `0x53e030`, frente de `PlayerMovement+0xa0`). Com o inventário aberto o painel liga e `H_RotUpd` devolve `+0xa0` sem o yaw da cabeça (o jogador continua atualizando: câmera a 60/s no log do menu); o pitch é sempre o do mouse. O alvo era procurado para onde o corpo apontava, não para onde a cabeça olhava.
+Correção: hook em `0x53db40` (prólogo conferido); dentro dele `0x53e030` devolve a frente da cabeça (yaw e pitch) do último quadro de gameplay (`ApplyHead`). O hook de `0x53e030` passou a ser instalado também sem a escada. `[VR] ItemUseHeadAim=1` (0 desliga; só no ini do jogo, fora da GUI). Log: `Usar item:` (olhar do jogo × cabeça, diferença de yaw) e `Usar item N: alvo`. Backup: `build/backup/cocvr_itemaim_antes.asi`.
+Roteiro: (1) virar o corpo fisicamente ~90° sem o analógico, olhar para o pedestal, abrir o inventário e usar o cristal: deve aceitar; (2) o mesmo olhando para longe do alvo: deve recusar como antes; (3) escada continua subindo/descendo pela cabeça. Enviar `cocvr.log` (linhas `Usar item`).
+Fila de testes do headset: `docs/11-testes-pendentes.md`.

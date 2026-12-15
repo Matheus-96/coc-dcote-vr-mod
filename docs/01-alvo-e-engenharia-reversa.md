@@ -189,7 +189,7 @@ Análise estática (REA/Ghidra), com os pontos marcados como medidos confirmados
 | `0x53cd90` | Pontua um nó: rejeita se o cosseno entre a direção do olhar e a direção até o nó for menor que o limite (`nó+0xc8`, ou 0,3 conforme `*(0x4b1b80())+0x78`); soma proximidade (zera em 1000 u) e distância ao centro da tela |
 | `0x53dae0` | Executa: escolhe, obtém um objeto pelo virtual `+0x24` do nó e chama o virtual `+0x18` dele [hipótese: a ação]; depois aplica o intervalo de `0x53ca10`. Chamado por `CoCPlayer::Update` (`0x53a9d0`) |
 | `0x53db60` | Só consulta, com a posição do jogador; chamado por `0x4e1880` [hipótese: ícone do HUD] |
-| `0x53db40` | Modo item; chamado por `0x429030` [hipótese: usar item do inventário] |
+| `0x53db40` | Modo item (thiscall: pos, setor, id do item; repassa a `0x53d700` com modo 1); chamado por `0x429030` (thiscall, 1 arg, `ret 4`; id do item em `this+0x15c`) [hipótese: usar item do inventário]. O cone usa o olhar de `0x53e030` (frente de `PlayerMovement+0xa0`) |
 
 **`CoCActionNode`**: `+0x04` ligado; `+0x30/+0x34/+0x38` limites de distância e `+0x3c` faixa atual (só 1 e 2 são acionáveis), calculada em `0x53c780`; `+0xa8` itens aceitos (até 4, contagem em `+0xb8`); `+0xc0/+0xc4` setores extras [hipótese]; `+0xc8` cosseno mínimo; `+0xcc` bloqueado até este instante. Virtual `+0x10` = posição no mundo, `+0x30` = setor.
 

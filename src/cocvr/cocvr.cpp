@@ -405,8 +405,36 @@ static int g_ladderDeg = 25;             // [VR] LadderPitchDeg: 0 = desligado
 static bool g_inLadder = false;
 static const BYTE kLadderVel[] = {0x83,0xec,0x2c,0x53,0x56,0x57,0x8b,0xf9,0xe8,0x63,0x6e,0xff,0xff,0xf3,0x0f,0x10};
 static const BYTE kLookDir[] = {0x83,0xec,0x4c,0x56,0x8b,0xf1,0x8d,0x86,0xa0,0x00,0x00,0x00,0x50,0x8d,0x4c,0x24};
+// Usar item do inventario (0x429030 -> 0x53db40 -> 0x53d700): o alvo tem de estar no cone do olhar do jogo (0x53cd90, olhar =
+// 0x53e030). Com o inventario aberto (painel) o +0xa0 volta ao yaw do jogo sem o da cabeca, e o pitch e o do mouse: o jogo
+// procurava o alvo para onde o corpo apontava antes de o jogador se virar fisicamente. Durante essa escolha o olhar passa a ser a
+// direcao da cabeca no ultimo quadro de gameplay (yaw e pitch). So vale dentro de 0x53db40.
+typedef void*(__fastcall* ItemPick_t)(void* self, void* edx, const float* pos, int sector, int item);
+static ItemPick_t o_ItemPick;
+static int g_itemAim = 1;                 // [VR] ItemUseHeadAim: 0 = desligado
+static bool g_inItemPick = false, g_lastLookOk = false;
+static float g_lastLook[3];               // frente da cabeca no mundo do jogo, ultimo quadro de gameplay (ApplyHead)
+static const BYTE kItemPick[] = {0x8b,0x44,0x24,0x0c,0x8b,0x54,0x24,0x08,0x6a,0x00,0x50,0x8b,0x44,0x24,0x0c,0x6a,0x01,0x52,0x50,0xe8};
+static void* __fastcall H_ItemPick(void* self, void* edx, const float* pos, int sector, int item) {
+    g_inItemPick = vr::Active();
+    void* r = o_ItemPick(self, edx, pos, sector, item);
+    g_inItemPick = false;
+    static int logs = 0; if (logs < 100) { ++logs; Log("Usar item %d: alvo %p (olhar da cabeca %s)", item & 0xffff, r, g_lastLookOk ? "usado" : "indisponivel"); }
+    return r;
+}
 static float* __fastcall H_LookDir(void* self, void* edx) {
     float* d = o_LookDir(self, edx);
+    if (g_inItemPick && g_lastLookOk && d) {
+        static int logs = 0;
+        if (logs < 100) {
+            ++logs; const float n = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+            const float yg = std::atan2(d[1], d[0]) * 57.2958f, pg = n > 0.01f ? std::asin(std::fmax(-1.f, std::fmin(1.f, d[2] / n))) * 57.2958f : 0;
+            const float yh = std::atan2(g_lastLook[1], g_lastLook[0]) * 57.2958f, ph = std::asin(std::fmax(-1.f, std::fmin(1.f, g_lastLook[2]))) * 57.2958f;
+            Log("Usar item: olhar do jogo yaw=%.1f pitch=%.1f -> cabeca yaw=%.1f pitch=%.1f (diferenca de yaw %.1f graus)", yg, pg, yh, ph, Wrap((yh - yg) / 57.2958f) * 57.2958f);
+        }
+        static float out[3]; memcpy(out, g_lastLook, sizeof out);   // copia: nao mexe no +0x94 do jogo
+        return out;
+    }
     if (!g_inLadder || !d) return d;
     vr::HeadPose h; if (!vr::GetHead(&h) || !h.valid) return d;
     const float fz[3] = {0, 0, -1}; float f[3]; QRot(h.q, fz, f);
@@ -496,6 +524,7 @@ static void ApplyHead(void* cam, unsigned totalUpdates) {
         nu[i] = right[i] * hu[0] + fwd[i] * (-hu[2]) + up[i] * hu[1];
     }
     if (!Norm(nf) || !Norm(nu)) return;
+    memcpy(g_lastLook, nf, sizeof g_lastLook); g_lastLookOk = true;   // usar item do inventario: olhar da cabeca
     float m[16]; if (!LookAtRH(pos, nf, nu, m)) return;
     void* pView = nullptr; if (!ReadFloats(cam, 0x114, (float*)&pView, 1) || !pView) return;
     if (!WriteFloats(pView, 0, m, 16)) return;
@@ -1060,14 +1089,29 @@ static void Init(HMODULE self) {
         Log("Hook PhysicsControlled::Velocidade @0x5471e0 -> %s | RoomScale=%d RoomScaleMs=%.0f RoomScaleMaxCm=%.0f", MH_StatusToString(r), g_roomScale, 1000.0f / g_rsGain, g_rsMax * 100.0f / g_worldScale);
     }
     g_ladderDeg = (int)GetPrivateProfileIntA("VR", "LadderPitchDeg", 25, ini.c_str());
-    if (codeOk && g_vr && g_headTrack && g_ladderDeg > 0) {   // escadas: inclinar a cabeca decide subir/descer
-        if (!memcmp((void*)0x54e080, kLadderVel, sizeof kLadderVel) && !memcmp((void*)0x53e030, kLookDir, sizeof kLookDir)) {
-            MH_STATUS a = MH_CreateHook((void*)0x53e030, (void*)H_LookDir, (void**)&o_LookDir);
+    g_itemAim = (int)GetPrivateProfileIntA("VR", "ItemUseHeadAim", 1, ini.c_str());
+    if (codeOk && g_vr && g_headTrack && (g_ladderDeg > 0 || g_itemAim)) {   // olhar do jogo (0x53e030): escadas e usar item
+        MH_STATUS a = MH_ERROR_UNSUPPORTED_FUNCTION;
+        if (!memcmp((void*)0x53e030, kLookDir, sizeof kLookDir)) {
+            a = MH_CreateHook((void*)0x53e030, (void*)H_LookDir, (void**)&o_LookDir);
             if (a == MH_OK) a = MH_EnableHook((void*)0x53e030);
-            MH_STATUS b = MH_CreateHook((void*)0x54e080, (void*)H_LadderVel, (void**)&o_LadderVel);
-            if (b == MH_OK) b = MH_EnableHook((void*)0x54e080);
-            Log("Hook Escada @0x54e080/0x53e030 -> %s/%s | LadderPitchDeg=%d", MH_StatusToString(b), MH_StatusToString(a), g_ladderDeg);
-        } else Log("Escada: prologo NAO confere, sem hook");
+        }
+        Log("Hook Olhar @0x53e030 -> %s", a == MH_ERROR_UNSUPPORTED_FUNCTION ? "prologo NAO confere" : MH_StatusToString(a));
+        if (g_ladderDeg > 0) {   // escadas: inclinar a cabeca decide subir/descer
+            if (a == MH_OK && !memcmp((void*)0x54e080, kLadderVel, sizeof kLadderVel)) {
+                MH_STATUS b = MH_CreateHook((void*)0x54e080, (void*)H_LadderVel, (void**)&o_LadderVel);
+                if (b == MH_OK) b = MH_EnableHook((void*)0x54e080);
+                Log("Hook Escada @0x54e080 -> %s | LadderPitchDeg=%d", MH_StatusToString(b), g_ladderDeg);
+            } else Log("Escada: prologo NAO confere, sem hook");
+        }
+        if (g_itemAim) {         // usar item do inventario: alvo pelo olhar da cabeca
+            MH_STATUS c = MH_ERROR_UNSUPPORTED_FUNCTION;
+            if (a == MH_OK && !memcmp((void*)0x53db40, kItemPick, sizeof kItemPick)) {
+                c = MH_CreateHook((void*)0x53db40, (void*)H_ItemPick, (void**)&o_ItemPick);
+                if (c == MH_OK) c = MH_EnableHook((void*)0x53db40);
+            }
+            Log("Hook Usar item @0x53db40 -> %s | ItemUseHeadAim=%d", c == MH_ERROR_UNSUPPORTED_FUNCTION ? "prologo NAO confere" : MH_StatusToString(c), g_itemAim);
+        }
     }
     // estereo (opcional, cada um conferido): sem os tres primeiros o jogo segue mono
     if (codeOk && g_vr && g_stereoOn) {
