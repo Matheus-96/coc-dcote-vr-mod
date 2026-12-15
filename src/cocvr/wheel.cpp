@@ -65,6 +65,7 @@ int Select() {                                       // item escolhido -> acao d
 void Init(int button, bool codeOk) { g_btn = button; g_codeOk = codeOk; }
 int Button() { return g_btn; }
 bool Owns() { return g_owned; }
+bool Busy() { return g_down && g_owned; }
 
 int Update(const vr::Pad& p, bool playing, double now, int acts[2]) {
     if (g_btn < 0) return 0;

@@ -7,6 +7,7 @@ static vr::Stereo g_s;
 static int g_haptics = 0;
 namespace vr { bool GetStereo(Stereo* o) { *o = g_s; return true; } void Haptic(int, float, float) { ++g_haptics; } }
 namespace armprobe { bool Enabled() { return false; } void OnArmsUpdate(void*) {} void OnBarrel(void*, void*) {} }
+namespace melee { void OnArmsUpdate() {} }
 using namespace arms;
 static void __fastcall Prop(Node* n, void*, int f) {          // 0x564c80: mundo = local x pai, recursivo
     Node* p = At(n->parent); M3 r = FromQ(n->l.q); float s = n->l.s; V3 t = n->l.t;

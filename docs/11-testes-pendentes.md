@@ -13,3 +13,18 @@ Depois de cada sessão, enviar o `Engine\scripts\cocvr.log`.
 4. Escada de mão: continua subindo/descendo pela inclinação da cabeça.
 
 **Log:** linhas `Usar item` (diferença de yaw entre o jogo e a cabeça; alvo achado ou 0).
+
+## 2. Golpe pelo movimento, fase 12b (2026-12-15)
+**Feito:** faca e pé de cabra atacam pelo movimento do controle (o gatilho não ataca mais com elas); pistola e revólver dão coronhada pelo movimento. Um acerto com dano por golpe, vibração no acerto, som do golpe no ar (faca e pé de cabra). `[Melee]` no ini; `Gesture=0` devolve o ataque ao gatilho.
+
+**Testar:**
+1. Calibrar primeiro (faca e pé de cabra; pistola/revólver se a coronhada errar): Insert liga; encoste a frente do controle livre na **ponta** da arma e aperte o grip dele; depois no **cabo** (fim da empunhadura) e aperte o gatilho dele. Vibra curto a cada gravação. Insert desliga.
+2. Golpear no ar: som do golpe, sem vibração.
+3. Mover devagar: nada acontece.
+4. Golpear parede ou móvel: vibra.
+5. Um inimigo (save com inimigo): leva dano/morre.
+6. Pistola e revólver: movimento rápido acerta coronhada; o gatilho continua atirando. Notar se mexer rápido ao mirar alerta inimigos (ruído).
+7. Se houver: tábua ou objeto solto com o pé de cabra.
+8. `[Melee] Gesture=0`: o gatilho volta a atacar com faca/pé de cabra.
+
+**Log:** linhas `Golpe:` (`INICIO`, `ACERTO`, `fim`, `calibracao`).

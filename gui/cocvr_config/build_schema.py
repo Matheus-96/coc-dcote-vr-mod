@@ -97,6 +97,18 @@ R = [
 ("ArmsGrip","S<ID>",AR,"Ponto de encaixe da mão de apoio (por arma)",S,"",None,None,"","S<ID do nó> = frente,direita,cima (u do modelo), somado ao ponto da animação do jogo. Padrões: S48=12,0,0 e S49=8,0,3.",None),
 ("ArmsGrip","W<ID>",AR,"Posição da arma na mão (por arma)",S,"",None,None,"","W<ID do nó> = frente,direita,cima (u do modelo), gravado pelo modo de ajuste. IDs: 48 espingarda, 49 tommygun, 50 revólver, 51 coltsemi, 53 rifle, 56 pé de cabra, 69 faca, 252 lightninggun.",None),
 
+("Melee","Enable",AR,"Corpo a corpo pelo movimento",B,1,0,1,"","Liga o módulo: faca e pé de cabra atacam pelo movimento do controle; pistola e revólver dão coronhada pelo movimento (o gatilho continua atirando).",None),
+("Melee","Gesture",AR,"Golpe pelo gesto",B,1,0,1,"","1 = faca e pé de cabra atacam pelo movimento e o gatilho deixa de atacar com elas. 0 = reserva: o gatilho volta a atacar (animação do jogo).",("Enable",nz,"o corpo a corpo precisa estar ligado")),
+("Melee","KnifeMinSpeed",AR,"Faca: velocidade para golpear",F,4.0,0.5,20,"m/s","Velocidade da ponta da faca, em 2 leituras seguidas, para começar um golpe. Maior = mais difícil disparar sem querer.",("Gesture",nz,"o golpe pelo gesto precisa estar ligado")),
+("Melee","KnifeCooldown",AR,"Faca: recarga",F,0.67,0.1,5,"s","Tempo entre golpes, contado do início do golpe (padrão = duração da estocada do jogo). Um acerto com dano por golpe.",("Gesture",nz,"o golpe pelo gesto precisa estar ligado")),
+("Melee","CrowbarMinSpeed",AR,"Pé de cabra: velocidade para golpear",F,4.0,0.5,20,"m/s","Velocidade da ponta do pé de cabra, em 2 leituras seguidas, para começar um golpe. Maior = mais difícil disparar sem querer.",("Gesture",nz,"o golpe pelo gesto precisa estar ligado")),
+("Melee","CrowbarCooldown",AR,"Pé de cabra: recarga",F,1.17,0.1,5,"s","Tempo entre golpes, contado do início do golpe (padrão = duração do golpe do jogo). Um acerto com dano por golpe.",("Gesture",nz,"o golpe pelo gesto precisa estar ligado")),
+("Melee","GunMinSpeed",AR,"Coronhada: velocidade",F,5.0,0.5,20,"m/s","Pistola e revólver: velocidade da arma, em 2 leituras seguidas, para a coronhada. Maior = mirar rápido não dispara (nem faz ruído).",("Enable",nz,"o corpo a corpo precisa estar ligado")),
+("Melee","GunCooldown",AR,"Coronhada: recarga",F,1.0,0.1,5,"s","Tempo entre coronhadas, contado do início do golpe.",("Enable",nz,"o corpo a corpo precisa estar ligado")),
+("Melee","HitHaptic",AR,"Vibração no acerto",F,0.8,0,1,"","Intensidade da vibração quando o golpe acerta (0 = sem vibração).",("Enable",nz,"o corpo a corpo precisa estar ligado")),
+("Melee","HitHapticMs",AR,"Duração da vibração no acerto",I,80,0,500,"ms","Duração da vibração quando o golpe acerta.",("Enable",nz,"o corpo a corpo precisa estar ligado")),
+("Melee","CalibKey",TK,"Tecla de calibração do golpe",V,45,0,255,"","Liga/desliga a calibração (padrão Insert): encoste o controle livre na ponta da arma e aperte o grip dele; no cabo, o gatilho dele. Grava <Arma>Tip/<Arma>Base.",("Enable",nz,"o corpo a corpo precisa estar ligado")),
+
 ("HandUse","Enable",IN,"Interação pela mão",B,1,0,1,"","Mão perto do alvo + grip = \"usar\" do jogo (portas, itens, botões). Com arma, só a mão livre; sem arma, as duas. O botão A continua pelo olhar.",None),
 ("HandUse","ReachCm",IN,"Alcance da mão",I,20,5,100,"cm","Porta de girar: até a linha da maçaneta; o resto: até o ponto de ação.",("Enable",nz,"a interação pela mão precisa estar ligada")),
 ("HandUse","HapticPct",IN,"Vibração",I,60,0,100,"%","Intensidade da vibração ao entrar no alcance e em porta trancada. 0 = sem vibração.",("Enable",nz,"a interação pela mão precisa estar ligada")),

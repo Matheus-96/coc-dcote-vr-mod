@@ -1275,6 +1275,184 @@
    "pattern": "^W\\d+$"
   },
   {
+   "section": "Melee",
+   "key": "Enable",
+   "tab": "Braços/Armas",
+   "label": "Corpo a corpo pelo movimento",
+   "tip": "Liga o módulo: faca e pé de cabra atacam pelo movimento do controle; pistola e revólver dão coronhada pelo movimento (o gatilho continua atirando).",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1
+  },
+  {
+   "section": "Melee",
+   "key": "Gesture",
+   "tab": "Braços/Armas",
+   "label": "Golpe pelo gesto",
+   "tip": "1 = faca e pé de cabra atacam pelo movimento e o gatilho deixa de atacar com elas. 0 = reserva: o gatilho volta a atacar (animação do jogo).",
+   "default": 1,
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "depends": {
+    "key": "Melee.Enable",
+    "why": "Desabilitado: o corpo a corpo precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Melee",
+   "key": "KnifeMinSpeed",
+   "tab": "Braços/Armas",
+   "label": "Faca: velocidade para golpear",
+   "tip": "Velocidade da ponta da faca, em 2 leituras seguidas, para começar um golpe. Maior = mais difícil disparar sem querer.",
+   "default": 4.0,
+   "type": "float",
+   "min": 0.5,
+   "max": 20,
+   "unit": "m/s",
+   "depends": {
+    "key": "Melee.Gesture",
+    "why": "Desabilitado: o golpe pelo gesto precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Melee",
+   "key": "KnifeCooldown",
+   "tab": "Braços/Armas",
+   "label": "Faca: recarga",
+   "tip": "Tempo entre golpes, contado do início do golpe (padrão = duração da estocada do jogo). Um acerto com dano por golpe.",
+   "default": 0.67,
+   "type": "float",
+   "min": 0.1,
+   "max": 5,
+   "unit": "s",
+   "depends": {
+    "key": "Melee.Gesture",
+    "why": "Desabilitado: o golpe pelo gesto precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Melee",
+   "key": "CrowbarMinSpeed",
+   "tab": "Braços/Armas",
+   "label": "Pé de cabra: velocidade para golpear",
+   "tip": "Velocidade da ponta do pé de cabra, em 2 leituras seguidas, para começar um golpe. Maior = mais difícil disparar sem querer.",
+   "default": 4.0,
+   "type": "float",
+   "min": 0.5,
+   "max": 20,
+   "unit": "m/s",
+   "depends": {
+    "key": "Melee.Gesture",
+    "why": "Desabilitado: o golpe pelo gesto precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Melee",
+   "key": "CrowbarCooldown",
+   "tab": "Braços/Armas",
+   "label": "Pé de cabra: recarga",
+   "tip": "Tempo entre golpes, contado do início do golpe (padrão = duração do golpe do jogo). Um acerto com dano por golpe.",
+   "default": 1.17,
+   "type": "float",
+   "min": 0.1,
+   "max": 5,
+   "unit": "s",
+   "depends": {
+    "key": "Melee.Gesture",
+    "why": "Desabilitado: o golpe pelo gesto precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Melee",
+   "key": "GunMinSpeed",
+   "tab": "Braços/Armas",
+   "label": "Coronhada: velocidade",
+   "tip": "Pistola e revólver: velocidade da arma, em 2 leituras seguidas, para a coronhada. Maior = mirar rápido não dispara (nem faz ruído).",
+   "default": 5.0,
+   "type": "float",
+   "min": 0.5,
+   "max": 20,
+   "unit": "m/s",
+   "depends": {
+    "key": "Melee.Enable",
+    "why": "Desabilitado: o corpo a corpo precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Melee",
+   "key": "GunCooldown",
+   "tab": "Braços/Armas",
+   "label": "Coronhada: recarga",
+   "tip": "Tempo entre coronhadas, contado do início do golpe.",
+   "default": 1.0,
+   "type": "float",
+   "min": 0.1,
+   "max": 5,
+   "unit": "s",
+   "depends": {
+    "key": "Melee.Enable",
+    "why": "Desabilitado: o corpo a corpo precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Melee",
+   "key": "HitHaptic",
+   "tab": "Braços/Armas",
+   "label": "Vibração no acerto",
+   "tip": "Intensidade da vibração quando o golpe acerta (0 = sem vibração).",
+   "default": 0.8,
+   "type": "float",
+   "min": 0,
+   "max": 1,
+   "depends": {
+    "key": "Melee.Enable",
+    "why": "Desabilitado: o corpo a corpo precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Melee",
+   "key": "HitHapticMs",
+   "tab": "Braços/Armas",
+   "label": "Duração da vibração no acerto",
+   "tip": "Duração da vibração quando o golpe acerta.",
+   "default": 80,
+   "type": "int",
+   "min": 0,
+   "max": 500,
+   "unit": "ms",
+   "depends": {
+    "key": "Melee.Enable",
+    "why": "Desabilitado: o corpo a corpo precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
+   "section": "Melee",
+   "key": "CalibKey",
+   "tab": "Teclas",
+   "label": "Tecla de calibração do golpe",
+   "tip": "Liga/desliga a calibração (padrão Insert): encoste o controle livre na ponta da arma e aperte o grip dele; no cabo, o gatilho dele. Grava <Arma>Tip/<Arma>Base.",
+   "default": 45,
+   "type": "vk",
+   "min": 0,
+   "max": 255,
+   "depends": {
+    "key": "Melee.Enable",
+    "why": "Desabilitado: o corpo a corpo precisa estar ligado.",
+    "nonzero": true
+   }
+  },
+  {
    "section": "HandUse",
    "key": "Enable",
    "tab": "Interação",

@@ -10,6 +10,7 @@
 #include "vr.h"
 #include "arms.h"
 #include "wheel.h"
+#include "melee.h"
 #include "holdmath.h"
 #include <cmath>
 #include <cstdio>
@@ -208,6 +209,7 @@ struct Want { BYTE keys[256]; bool mbtn[4]; float dx, dy; };
 struct Path { unsigned consumed[vr::BtnCount]; bool was[vr::BtnCount + 4], latchGp[vr::BtnCount + 4]; unsigned esc, up, down, use; double lastT; float fx, fy; BYTE sentKeys[256]; bool sentBtn[4]; bool init; };
 
 void Apply(Want& w, const Target& tg, bool mouseDev) {
+    if (tg.t == TBind && tg.v == 14 && melee::BlockFire()) return;                             // fase 12b: faca/pe de cabra atacam pelo gesto
     Target t = tg; Bind b;
     if (t.t == TBind) { if (!LookupBind(t.v, &b)) return; t = b.dev ? Target{TKey, b.code} : Target{TMouse, b.code >= 6 ? b.code - 6 : -1}; }
     if (t.t == TKey && !mouseDev && t.v > 0 && t.v < 256) w.keys[t.v] = 0x80;

@@ -5,6 +5,7 @@
 #include <MinHook.h>
 #include "arms.h"
 #include "armprobe.h"
+#include "melee.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -497,6 +498,7 @@ void __fastcall H_Arms(void* self, void* edx) {
             if (am) { g_curWeapon = *(int*)(am + 0xa0); g_curShown = am[0x95] != 0; g_curT = GetTickCount64(); } } __except (EXCEPTION_EXECUTE_HANDLER) { g_root = nullptr; }
     g_hookT = GetTickCount64();
     if (g_have) { Frame f = g_f; vr::GetStereo(&f.st); Solve(f); }   // para a logica/tiro: pose mais nova, corpo do ultimo quadro
+    melee::OnArmsUpdate();                                             // fase 12b: golpe pelo movimento (teste de acerto do jogo)
     armprobe::OnArmsUpdate(self);
 }
 // Origem do tiro. O jogo a leva ao longo do cano ate um plano do jogador; com a arma apontada de lado esse ponto foge para longe.
@@ -573,6 +575,10 @@ int GunHand() { return g_on && g_w.n ? (g_left ? 0 : 1) : -1; }
 bool CurrentWeapon(int* idx, bool* shown) {   // ArmsMain+0xa0 (indice em CoCWeapons) e +0x95 (arma erguida); false = sem leitura recente
     if (!g_curT || GetTickCount64() - g_curT > 500) return false; *idx = g_curWeapon; *shown = g_curShown; return true; }
 int WeaponId() { return g_on && g_w.n ? g_weapon : -1; }
+bool WeaponAxes(float rows[9], float pos[3]) {
+    if (!g_on || !g_w.n) return false;
+    __try { const M3 r = Rot(g_w.n); const V3 p = Pos(g_w.n); memcpy(rows, &r, 36); memcpy(pos, &p, 12); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
 bool TwoHanded() { if (!g_on || !g_w.n) return false; const int id = g_weapon; return !(id == 50 || id == 51 || id == 56 || id == 69); }   // 50 revolver, 51 coltsemi, 56 pe de cabra, 69 faca
 bool g_ownNow = false;
 bool OwnDraw() { return g_ownNow; }
