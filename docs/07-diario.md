@@ -1058,3 +1058,9 @@ Decisões na rodada 20 de `04` (Qp-B); endereços em `docs/01`, "Visibilidade do
 
 ## 2026-12-15 — Qp-A, Qp-B, Qp-A2 e atalho das armas aprovados no headset
 Usuário: tudo funcionando (já testado). Comitado. Qp-A2 (app: quadro inteiro nos quatro cantos + cópia) resolveu o pulo ao girar; o diagnóstico H2 no `Perf:` fica só como contadores.
+
+## 2026-12-15 — CoC Standalone, Q5: braços/IK e armas nos controles (ligada, NÃO testada)
+- Os braços (`arms.cpp`, 7b/7c) só dependem de `vr::GetStereo` (pose das mãos, que a ponte entrega desde a Q4) e de hooks D3D9 puros; `Hand=L` usa o espelhamento (`H_Skin`/`H_Rigid`). Por isso a Q5 começa só ligando: `[Arms] Enable=1` no ini do Quest (backup `cocvr.ini.q5bak`), sem código novo. `Hand=L`, `Melee Gesture=1` e o atalho dos dois analógicos (dá as armas) já estão no ini.
+- Testar (capítulo 1, `Hand=L`): (1) os braços aparecem presos aos controles nos dois olhos, sem malha do avesso; (2) dar as armas (dois analógicos) e trocar pela roda: cada uma na mão certa; (3) mira e tiro saem do cano; (4) espingarda/carabina: mão de apoio perto do cano prende, F1 não existe no Quest (`TwoHandAim` fica ligado); (5) fps e `Perf:` (`mod` e `cena`) contra a sessão anterior; (6) ver se o IK roda com a imagem a ~36 fps sem tremer: o braço usa a pose da mão do `Q3State`, o app reprojeta só a cabeça. Desligar: `Enable=0`.
+
+**Q5 aprovada no headset (usuário: funcionando ok).** Comitada. Próximas: Qp-C ou Q6 (resto do mod), a escolher.
