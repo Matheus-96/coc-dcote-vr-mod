@@ -920,3 +920,6 @@ Fila de testes do headset: `docs/11-testes-pendentes.md`.
 
 ## 2026-12-15 — Aprovados no headset (relato do usuário)
 Fase 9b (controles por ação e captura), restos da 7c (recarga e troca de arma com a mão de apoio presa), restos da 8g (lanterna na espingarda e na lightning gun) e céu nos dois olhos. Sai da fila `11-testes-pendentes.md`; fica só o "usar item" com o corpo virado.
+
+## 2026-12-15 — Grill do corpo a corpo pelo movimento (fase 12 planejada)
+Decisões na rodada 16 de `04`, fase 12 em `09`, endereços em `01` ("Corpo a corpo", RE estática por subagente). Nenhum código alterado; a sonda 12a aguarda autorização.

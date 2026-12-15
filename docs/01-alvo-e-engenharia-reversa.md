@@ -318,3 +318,22 @@ Medido (2026-12-14, uma fala no gameplay): nome de exibição (`Jack Walters`), 
 | `0x45d170` / `0x45d220` | início (vtable `0x631530`) / fim (`0x631568`) do trecho do backdrop; chamam `0x45d060` (início com MinZ `0x3f7ff2e5`, MaxZ 1,0 [hipótese: viewport]) |
 | `0x4ec5d0` | cúpula segue a câmera (posição tirada da view) |
 | `0x457040` | depois do `Present` real zera o cache do device: `+0x270` (0x180 dwords = -1), `+0x8ac` (8), `+0xddc` (6), `+0xdf4` (4), `+0x148c` (16) = 0 |
+
+## Corpo a corpo (análise estática, 2026-12-15, para a fase 12)
+Golpe do jogador = segmento de raio 0, 120 u, da **câmera na direção do olhar** (não dos nós da arma), testado **uma vez** num evento da animação. Tempos/estados vêm de arquivo externo de estados dos braços (`0x542ea0` → `0x550cb0` → `0x552930` → `0x5532a0`), não do exe. Sem recarga no exe; a cadência é a animação [hipótese].
+
+| Endereço | O que é |
+|---|---|
+| `0x4e4640` | Registros `CoCWeapons`, campo `+0x14` = balística: knife → `CoCWeapons+0x24` (Knife, ctor `0x4e8ee0`, vtable `0x68c750`); crowbar → `+0x2c` (RangedMelee, ctor `0x4e8c00`, vtable `0x68c66c`, mesma instância de axe, nightstick, ranged_melee) |
+| `0x4e8f00` / `0x4e8c20` | Fire (virtual `+0x18`) de Knife / RangedMelee, idênticas |
+| `0x4e9020` / `0x4e90c0` | Virtuais `+0x28`/`+0x2c` sobrescritos: direção = olhar (`0x540ec0()` → `0x53e030`); origem = câmera `+0x40`. Armas de fogo usam `0x4ea870`/`0x4ea5d0` |
+| `0x4e6db0` | `CoCWeapons::Fire(idx, Req*)`, thiscall, `this = 0x4e72d0()`, `ret 8`. Req: ctor `0x4e7300`; `+4` posição, `+0x10` direção, `+0x20` atacante (`0x8aae58[*0x8b09c8]`, máscara `0xfd`/`0xff`), `+0x24` = 1 usa os virtuais (câmera, alcance = registro `+0x20`), 0 usa `+4`/`+0x10` (alcance = `+0x1c`: faca 110, crowbar 10000). Não precisa de animação; pula ruído, vibração e som |
+| `0x553900` | Golpe/tiro do jogador (evento; faz ruído, vibração e som depois do Fire) |
+| `0x553c30` / `0x553db0` | Executa / atualiza evento de estado dos braços (uma vez por volta, quando o tempo passa de `evento+0`). Tipo 1 → `0x553900(0)` arma atual; tipo 18 → `0x553900(1)` arma 13 `ranged_melee` [hipótese: coronhada] |
+| `0x553600` | Escolhe índice da arma (12 claws, 13 ranged_melee) |
+| `0x5ef8c0` / `0x43cfa0` / `0x43f820` | Segmento origem + dir × alcance; consulta de colisão (raio forçado a 0); acerta vários alvos enquanto houver "poder" (`req+0x28` = registro `+0x18`, padrão 0,1) |
+| `0x5ef700` → `0x512a50` | Resposta ao impacto; objetos físicos (atributo 0x29) recebem impulso = dano × 1000 |
+| `0x4e7ec0` | Padrões do registro (`+0x18` 0,1; `+0x1c`/`+0x20` 10000) |
+| `0x551c80` | Tabela de animações (switch `0x551ff0`). Faca: passivequickstab 64, verticalswipe 65, stabraised 67, raised 86. Crowbar: verticalsmash 59, horizontalswipe 60 |
+
+Registro: `+0x20` alcance 120 (faca e crowbar); `+0x28` dano (faca 8, crowbar 12). Dano sem velocidade. Personagens: `DamageModifiersMelee` (cabeça 1,0 … pernas 0,5; ×3 fora da memória de visão) [hipótese]. Tábuas/portas quebráveis [hipótese: script]. Sonda: ganchar `0x553c30` (tipo `ecx+4`, tempo `ecx+0`, animação `anim+0x14`) e `0x512a50`/`SetBreakStage` golpeando uma tábua.

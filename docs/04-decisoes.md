@@ -50,7 +50,7 @@ Rodada 4 (2026-12-11) — braços nos controles (nível D). Revê a Q1. Fatos de
 | Mãos visíveis | **Sempre**, com ou sem arma: conjunto `NoWeapon` + bit de visibilidade. Sem asset externo; se não der, mãos sem arma ficam para depois |
 | Mão da arma | **Esquerda** por padrão, `Hand=L/R` no ini. Canhoto por espelhamento do conjunto braços+arma (reflexão na raiz + culling invertido no desenho deles); se quebrar, arma presa ao osso da mão esquerda |
 | Armas de duas mãos | Direção só da mão da arma; a outra mão segue o próprio controle. **Refinado na Q25 (2026-12-12)**: a mão de apoio vem embutida no modelo da arma (subárvore filha da mão direita, [hipótese] ID 252); ela é escondida e o braço livre do esqueleto (IDs 313→316, com dedos) vai para o controle da outra mão com o mesmo IK. Encaixe da mão na arma por proximidade: depois (roadmap). **Premissa corrigida (2026-12-12, 7b)**: a ID 252 é outra arma, sempre escondida; nada a esconder. O braço esquerdo é ID 5→8 (confirmado no headset), simétrico ao direito 24→27; o 313→316 fica de fora |
-| Corpo a corpo | Pelo botão (animação do jogo) |
+| Corpo a corpo | ~~Pelo botão (animação do jogo)~~ **Revista na rodada 16 (2026-12-15): pelo movimento do controle** |
 | Camadas de movimento | Balanço de caminhada e atraso da arma descartados; tremor de sanidade e recuo mantidos, suavizados, fator no ini |
 | Origem do tiro | Posição real do cano (sem a projeção no plano do jogador), se a sonda confirmar que esse é o caminho do tiro |
 | Mirar | Botão de mirar **descartado** (o deslocamento visual também). Bônus de precisão: **pendente**, avaliar no uso (pode nem ser necessário) |
@@ -188,6 +188,24 @@ Rodada 15 (2026-12-14): legendas 3D no gameplay (fase 11). Critérios na linha 1
 | Painel aberto | Menu ou inventário: a legenda 3D some |
 | Opção do jogo | Legendas desligadas no jogo: o mod também não mostra |
 | Ajustes | Altura, distância, tamanho, folga do giro e liga/desliga no `cocvr.ini`; na GUI só depois de o visual ser aprovado |
+
+Rodada 16 (2026-12-15): corpo a corpo pelo movimento do controle (fase 12). Revê "Corpo a corpo" da rodada 4. Fatos em `01-alvo-e-engenharia-reversa.md`, seção "Corpo a corpo".
+
+| Tema | Decisão |
+|---|---|
+| Técnica | **Física (opção C)**: a cada quadro em que a arma passa da velocidade mínima, o mod chama o teste de acerto do jogo (`0x4e6db0`) direto, com várias linhas ao longo da lâmina/haste e do caminho da ponta desde o quadro anterior (a linha do jogo tem raio 0). Sem animação de golpe do jogo; a arma segue só a mão |
+| Dano | Fixo, valores do jogo (faca 8, pé de cabra 12); não cresce com a velocidade |
+| Botão | Não ataca com arma branca. Chave de reserva (ini) desliga o gesto e devolve o ataque ao botão |
+| Armas | Faca e pé de cabra; pistola e revólver dão coronhada pela mesma rotina, com o registro 13 (`ranged_melee`) se a sonda confirmar que é a coronhada do jogo; senão, valores do pé de cabra. Gatilho continua atirando |
+| Parte que acerta | Lâmina/haste, do cabo à ponta. Arma de fogo: a arma inteira + a mão |
+| Direção | Qualquer |
+| Quando conta | Velocidade mínima no ini. Golpe começa ao passar dela; recarga por arma (faca, pé de cabra, coronhada) no ini, contada do início do golpe, padrão = duração da animação de golpe do jogo medida na sonda (provisório 0,5 s). Durante a recarga, cada alvo no máximo um acerto. Sem exigir desaceleração |
+| Som | Do jogo. Faca e pé de cabra: som do golpe no ar ao começar (se não for localizado, sem som no ar, nada externo). Coronhada: som só no acerto. Impacto: o do jogo por material |
+| Vibração | Só ao acertar |
+| Ruído para NPCs | O do jogo (`ePlayerMeleeAttack` 300), uma vez por golpe, mesmo sem acerto (o mod refaz: a chamada direta pula o que `0x553900` faz) |
+| Alvos | Inimigos e o que o teste do jogo já acerta, inclusive empurrar objetos físicos. Tábuas e portas quebráveis só se quebrarem com o golpe; se for script, ficam como hoje |
+| GUI | Só `cocvr.ini` até a aprovação no headset |
+| Ordem | **12a** sonda só de log (eventos `0x553c30` do golpe atual com tempos, retorno do teste para "um acerto por alvo" e vibração, registro 13, golpe numa tábua, som do golpe) → **12b** implementação. Nenhuma começa sem autorização |
 
 Ambiente: Smart App Control desligado (`VerifiedAndReputablePolicyState` = 0); Defender ativo (pode exigir exclusão de pasta para a DLL do mod).
 
