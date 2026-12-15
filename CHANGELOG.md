@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.8.0 (2026-12-15)
+
+**Atenção: as novidades desta versão foram aprovadas no Quest 2 standalone (jogo rodando no próprio headset), mas não foram testadas no PC com Virtual Desktop.** Se algo falhar no PC, use a v0.7.0.
+
+### Novo
+- **Versão sem PC (CoC Standalone):** o jogo e este mod rodam direto no Quest 2 pelo [fork do Winlator](https://github.com/Matheus-96/winlator-app/releases/latest) (instalação por APK, sem PC). Este mod ganhou o modo `Backend=Bridge` para isso; no PC o padrão continua `Backend=OpenXR` e nada muda.
+- **Corpo a corpo pelo controle:** golpe com faca e pé de cabra e coronhada com pistola/revólver pelo movimento do controle (`[Melee]`, ligado por padrão; `Enable=0` devolve o botão).
+- **Corte de objetos por distância** (`[Cull]`, desligado por padrão): ajuda o desempenho em áreas abertas.
+- Atalho de teste dos dois analógicos para pegar todas as armas (`GiveWeaponsCombo`, desligado por padrão) e linha de desempenho no log (`PerfLog`, desligado).
+
+### Observações
+- Os controles por ação, segurar e captura da v0.6.0 seguem sem confirmação no headset.
+- O golpe e o corte por distância foram aprovados só no Quest; no PC o ajuste fino pode variar.
+
 ## v0.7.0 (2026-12-14)
 
 ### Novo
