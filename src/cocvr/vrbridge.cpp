@@ -79,7 +79,7 @@ bool Connected() { return g_sock != INVALID_SOCKET; }
 void SendFrame(const Q3Frame& f) { if (!SendMsg(Q3_MSG_FRAME, &f, sizeof f)) { static int n = 0; if (Connected() && n++ < 5) Log("Ponte: falha enviando quadro %u", f.seq); } }
 void SendHaptic(int hand, float amplitude, float seconds) { Q3Haptic h{(uint32_t)hand, amplitude, seconds}; SendMsg(Q3_MSG_HAPTIC, &h, sizeof h); }
 
-bool WriteStrip(IDirect3DDevice9* dev, IDirect3DSurface9* dst, UINT dstH, uint32_t seq) {
+bool WriteStrip(IDirect3DDevice9* dev, IDirect3DSurface9* dst, UINT dstW, UINT dstH, uint32_t seq) {
     const uint32_t chk = ((seq >> 24) ^ (seq >> 16) ^ (seq >> 8) ^ seq ^ 0x5Au) & 0xFF;
     unsigned char bits[Q3_STRIP_BITS]; int k = 0;
     for (int i = 7; i >= 0; --i) bits[k++] = (Q3_STRIP_MARK >> i) & 1;
@@ -88,8 +88,15 @@ bool WriteStrip(IDirect3DDevice9* dev, IDirect3DSurface9* dst, UINT dstH, uint32
     // celulas vizinhas iguais viram um so ColorFill
     for (int i = 0; i < Q3_STRIP_BITS;) {
         int j = i; while (j < Q3_STRIP_BITS && bits[j] == bits[i]) ++j;
-        RECT r = {i * Q3_STRIP_CELL, (LONG)dstH - Q3_STRIP_ROWS, j * Q3_STRIP_CELL, (LONG)dstH};
-        if (FAILED(dev->ColorFill(dst, &r, bits[i] ? D3DCOLOR_XRGB(255, 255, 255) : D3DCOLOR_XRGB(0, 0, 0)))) return false;
+        // Qp-A2: rodape esquerdo (posicao da Q3) e os outros tres cantos; o app confere os quatro para descartar imagem com partes de quadros diferentes
+        const LONG x0 = i * Q3_STRIP_CELL, x1 = j * Q3_STRIP_CELL, dx = (LONG)dstW - Q3_STRIP_BITS * Q3_STRIP_CELL;
+        const D3DCOLOR c = bits[i] ? D3DCOLOR_XRGB(255, 255, 255) : D3DCOLOR_XRGB(0, 0, 0);
+        for (int q = 0; q < 4; ++q) {
+            const LONG ox = (q & 1) ? dx : 0, y0 = (q & 2) ? 0 : (LONG)dstH - Q3_STRIP_ROWS;
+            if (q && dx < 0) break;   // janela estreita demais: so a da Q3
+            RECT r = {x0 + ox, y0, x1 + ox, y0 + Q3_STRIP_ROWS};
+            if (FAILED(dev->ColorFill(dst, &r, c))) return false;
+        }
         i = j;
     }
     return true;

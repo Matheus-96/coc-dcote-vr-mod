@@ -10,6 +10,7 @@
 #include "armprobe.h"
 #include "doorprobe.h"
 #include "meleeprobe.h"
+#include "cull.h"
 #include "melee.h"
 #include "handuse.h"
 #include "arms.h"
@@ -92,7 +93,7 @@ static float g_worldScale = 100.0f;    // [VR] WorldScale: unidades do jogo por 
 static int g_eyeCacheReset = 1;        // [VR] EyeCacheReset: entre os olhos, zera o cache de estados da engine como o Present faz
 // Rodada 20 (P1): tempo de CPU por quadro, por parte. [VR] PerfLog=1 -> linha "Perf:" por segundo. Tempos em ms do relogio (thread do jogo).
 static int g_perfLog = 0;
-struct PerfAcc { double frame = 0, frameMax = 0, scene[2] = {0, 0}, cap = 0, mod = 0, pres = 0; unsigned n = 0, stereo = 0, draws[2] = {0, 0}, scenes[2] = {0, 0}; };
+struct PerfAcc { double frame = 0, frameMax = 0, scene[2] = {0, 0}, cap = 0, mod = 0, pres = 0, f0Max = 0; unsigned n = 0, stereo = 0, draws[2] = {0, 0}, scenes[2] = {0, 0}, rot = 0, base[3] = {0, 0, 0}, f0Bad = 0; };   // rot/base/f0Max/f0Bad: diagnostico do pulo ao girar (ApplyHead)
 static PerfAcc g_pf; static double g_pfInner = 0, g_pfLastPresent = 0;
 static double PerfNow() { static LARGE_INTEGER f = {}; if (!f.QuadPart) QueryPerformanceFrequency(&f); LARGE_INTEGER t; QueryPerformanceCounter(&t); return (double)t.QuadPart * 1000.0 / (double)f.QuadPart; }
 static bool g_stereoHooks = false;     // hooks de cena/Present/texturas instalados
@@ -223,7 +224,7 @@ static void __fastcall H_RotUpd(void* self, void* edx) {
     r[0] = q[3] * 0 + zc * q[0] + (q[1] * zs);          // v = qw*zv + zw*qv + qv x zv, zv=(0,0,zs)
     r[1] = zc * q[1] - (q[0] * zs);
     r[2] = q[3] * zs + zc * q[2];
-    if (WriteFloats(self, 0xa0, r, 4)) { memcpy(g_bodyQ1, r, sizeof r); g_bodyD = d; g_bodySelf = self; }
+    if (WriteFloats(self, 0xa0, r, 4)) { memcpy(g_bodyQ1, r, sizeof r); g_bodyD = d; g_bodySelf = self; if (g_perfLog) ++g_pf.rot; }
     static unsigned k = 0; if ((k++ % 300) == 0) Log("Corpo: heading=%.1f c=%.1f D=%.1f q(%.3f %.3f %.3f %.3f)->(%.3f %.3f %.3f %.3f)", g_bodyHeading * 57.2958f, g_calibC * 57.2958f, d * 57.2958f, q[0], q[1], q[2], q[3], r[0], r[1], r[2], r[3]);
 }
 
@@ -510,10 +511,17 @@ static void ApplyHead(void* cam, unsigned totalUpdates) {
         useBody = false;                                   // neste frame nada foi girado: f0 e a base certa
     }
     // Update do jogador pulado neste frame, mas a camera ainda sai do quaternion girado: usa o yaw do corpo sem D.
-    if (!useBody && g_calib && g_bodySelf && std::fabs(Wrap(yaw0 - g_bodyHeading - g_calibC - g_bodyD)) < 0.02f) useBody = true;
-    if (useBody && g_calib) { float Y = g_bodyHeading + g_calibC; fwd[0] = std::cos(Y); fwd[1] = std::sin(Y); fwd[2] = 0; g_bodyOk = false; }
-    else if (g_basePitch) { fwd[0] = f0[0]; fwd[1] = f0[1]; fwd[2] = f0[2]; }
-    else { fwd[0] = f0[0]; fwd[1] = f0[1]; fwd[2] = 0; }
+    bool matched = false;
+    if (!useBody && g_calib && g_bodySelf && std::fabs(Wrap(yaw0 - g_bodyHeading - g_calibC - g_bodyD)) < 0.02f) { useBody = true; matched = true; }
+    if (useBody && g_calib) { float Y = g_bodyHeading + g_calibC; fwd[0] = std::cos(Y); fwd[1] = std::sin(Y); fwd[2] = 0; g_bodyOk = false; if (g_perfLog) ++g_pf.base[matched ? 1 : 0]; }
+    else {
+        if (g_basePitch) { fwd[0] = f0[0]; fwd[1] = f0[1]; fwd[2] = f0[2]; }
+        else { fwd[0] = f0[0]; fwd[1] = f0[1]; fwd[2] = 0; }
+        if (g_perfLog && g_calib) {   // base da camera do jogo: certa se igual ao corpo sem D; se ja traz um D, a cabeca entra duas vezes neste quadro
+            ++g_pf.base[2];
+            const double e = std::fabs(Wrap(yaw0 - g_bodyHeading - g_calibC)) * 57.2958; if (e > g_pf.f0Max) g_pf.f0Max = e; if (e > 0.5) ++g_pf.f0Bad;
+        }
+    }
     if (!Norm(fwd)) return;
     Cross(fwd, up, right); if (!Norm(right)) return;
     Cross(right, fwd, up); Norm(up);
@@ -901,9 +909,9 @@ static HRESULT STDMETHODCALLTYPE H_Present(IDirect3DDevice9* dev, const RECT* a,
         g_frames = 0; g_lastReport = now;
         if (g_perfLog && g_pf.n) {
             const PerfAcc& p = g_pf; const double n = p.n, other = (p.frame - p.scene[0] - p.scene[1] - p.cap - p.mod - p.pres) / n;
-            Log("Perf: %u quadros (%u estereo) | quadro med %.1f max %.1f ms | cena 1a %.1f 2a %.1f | captura %.1f | mod %.1f | Present %.1f | resto %.1f | desenhos/quadro %u+%u, BeginScene %u+%u | clock app %d",
+            Log("Perf: %u quadros (%u estereo) | quadro med %.1f max %.1f ms | cena 1a %.1f 2a %.1f | captura %.1f | mod %.1f | Present %.1f | resto %.1f | desenhos/quadro %u+%u, BeginScene %u+%u | clock app %d | corte %d | giro corpo %u, base corpo/casada/camera %u/%u/%u (camera fora do corpo > 0,5 grau %u, max %.1f graus)",
                 p.n, p.stereo, p.frame / n, p.frameMax, p.scene[0] / n, p.scene[1] / n, p.cap / n, p.mod / n, p.pres / n, other,
-                p.draws[0] / p.n, p.draws[1] / p.n, p.scenes[0] / p.n, p.scenes[1] / p.n, vr::BridgePerfLevel());
+                p.draws[0] / p.n, p.draws[1] / p.n, p.scenes[0] / p.n, p.scenes[1] / p.n, vr::BridgePerfLevel(), cull::State(), p.rot, p.base[0], p.base[1], p.base[2], p.f0Bad, p.f0Max);
         }
         g_pf = PerfAcc();
     }
@@ -1165,6 +1173,7 @@ static void Init(HMODULE self) {
     subs::Init(ini.c_str(), codeOk, g_vr != 0);   // fase 11: legenda 3D ([Subtitles])
     armprobe::Init(ini.c_str(), codeOk);           // fase 7a: [ArmProbe] Enable=1
     doorprobe::Init(ini.c_str(), codeOk);          // antes da fase 7d: [DoorProbe] Enable=1
+    cull::Init(ini.c_str(), codeOk);               // Qp-B: [Cull] corte por distancia (so o ini manda)
     melee::Init(ini.c_str(), codeOk);              // fase 12b: [Melee] (antes da sonda: as duas ganham 0x5ef700)
     meleeprobe::Init(ini.c_str(), codeOk);         // fase 12a: [MeleeProbe] Enable=1
     handuse::Init(ini.c_str(), codeOk, g_vr && g_headTrack);   // fase 7d: dono dos hooks que a sonda de interacao usa

@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <MinHook.h>
 #include "armprobe.h"
+#include "vr.h"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -248,6 +249,7 @@ bool g_on = false;
 // CoCWeapons (0x4e72d0 -> 0x7a4278): +4 registros (0xac bytes, nome de IA em +0x4d), +8 quantidade.
 // Inventario (0x42add0 -> 0x6e6b48)::AddWeapon(nome, municao, flag) = 0x42aad0 (thiscall, ret 0xc); flag 0 = marca como possuida.
 int g_giveKey = VK_F11, g_giveAmmo = 60;     // [ArmProbe] GiveWeaponsKey (0 = desliga), GiveAmmo
+bool g_giveCombo = false;                      // [ArmProbe] GiveWeaponsCombo: os dois analogicos clicados juntos dao as armas (teste; vale sem a sonda)
 typedef void*(__cdecl* Getter_t)();
 typedef char(__fastcall* AddWeapon_t)(void* inv, void* edx, const char* name, unsigned ammo, int flag);
 const BYTE kInvGet[] = {0xb8, 0x01, 0x00, 0x00, 0x00, 0x84, 0x05, 0x70, 0x80, 0x6e, 0x00, 0x75};
@@ -284,13 +286,15 @@ void GiveWeapons() {
 
 void Init(const char* ini, bool codeOk) {
     g_on = GetPrivateProfileIntA("ArmProbe", "Enable", 0, ini) != 0;
+    g_giveAmmo = (int)GetPrivateProfileIntA("ArmProbe", "GiveAmmo", 60, ini);
+    g_giveCombo = codeOk && GetPrivateProfileIntA("ArmProbe", "GiveWeaponsCombo", 0, ini) != 0;
+    if (g_giveCombo) Log("Armas: atalho de teste ligado (os dois analogicos clicados juntos dao todas as armas, %d de municao)", g_giveAmmo);
     if (!g_on) return;
     g_dumpSec = (int)GetPrivateProfileIntA("ArmProbe", "DumpSec", 10, ini);
     g_maxDumps = (int)GetPrivateProfileIntA("ArmProbe", "MaxDumps", 12, ini);
     g_maxShots = (int)GetPrivateProfileIntA("ArmProbe", "MaxShots", 60, ini);
     g_maxDiff = (int)GetPrivateProfileIntA("ArmProbe", "MaxDiffLines", 3000, ini);
     g_giveKey = (int)GetPrivateProfileIntA("ArmProbe", "GiveWeaponsKey", VK_F11, ini);
-    g_giveAmmo = (int)GetPrivateProfileIntA("ArmProbe", "GiveAmmo", 60, ini);
     Log("Sonda dos bracos (fase 7a, so log): DumpSec=%d MaxDumps=%d MaxShots=%d MaxDiffLines=%d; F10 = marca + despejo",
         g_dumpSec, g_maxDumps, g_maxShots, g_maxDiff);
     if (!codeOk) { Log("Sonda: exe nao confere, desligada"); g_on = false; return; }
@@ -309,6 +313,12 @@ void OnArmsUpdate(void* self) { if (!g_on) return; __try { Probe(self); } __exce
 void OnBarrel(void* self, void* ret) { if (g_on) Barrel(self, ret); }
 
 void OnUpdateView(void* cam) {
+    if (g_giveCombo && R<void*>(cam, 0x120)) {        // no thread do jogo, so com a camera do jogador (gameplay)
+        static bool both = false; vr::Pad pad;
+        const bool now = vr::GetPad(&pad) && pad.focused && pad.btn[vr::BtnLStick] && pad.btn[vr::BtnRStick];
+        if (now && !both) { Log("Armas: atalho dos dois analogicos"); GiveWeapons(); vr::Haptic(0, 0.8f, 0.15f); vr::Haptic(1, 0.8f, 0.15f); }
+        both = now;
+    }
     if (!g_on || !R<void*>(cam, 0x120)) return;      // so a camera do jogador (tem no de cena)
     double t = Now();
     if (!g_orderDone) {

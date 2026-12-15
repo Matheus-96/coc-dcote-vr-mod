@@ -833,7 +833,7 @@ void TakeShot(IDirect3DDevice9* dev) {
 
 // ---- Q3 (CoC Standalone): ponte TCP com o app Android (fork do Winlator) no lugar do OpenXR/D3D9On12.
 // A pose e os controles chegam por vrbridge; os olhos vao lado a lado no backbuffer do jogo, com a faixa do quadro na ultima linha.
-bool g_bridge = false; uint32_t g_bridgeSeq = 0; std::atomic<int> g_bridgePerf{-1};   // rodada 20: nivel de clock que o app pediu (bits 5-7 do flags)
+bool g_bridge = false; int g_bridgeWide = 1; uint32_t g_bridgeSeq = 0; std::atomic<int> g_bridgePerf{-1};   // rodada 20: nivel de clock que o app pediu (bits 5-7 do flags)
 
 // Roda na thread da ponte a cada quadro novo do headset: publica pose/olhos/controles e faz o recentrar e o painel (como o XrLoop).
 void BridgeState(const Q3State& s) {
@@ -887,25 +887,66 @@ bool InitBridge() {
     g_bridge = true; g_subOn = 0; g_actionsOk = true;   // legenda 3D fica para a Q6: o jogo mostra a dele
     if (!vrbridge::Start(BridgeState)) return false;
     g_active = true;
-    Log("VR: modo ponte (CoC Standalone): pose e controles pelo app Android em 127.0.0.1:%d; olhos lado a lado na janela; painel %.2f m a %.2f m", Q3_PORT, g_quadW, g_quadDist);
+    Log("VR: modo ponte (CoC Standalone): pose e controles pelo app Android em 127.0.0.1:%d; olhos lado a lado %s; painel %.2f m a %.2f m", Q3_PORT,
+        g_bridgeWide ? "na janela dos olhos 2WxH (BridgeWide=1)" : "espremidos no backbuffer (BridgeWide=0)", g_quadW, g_quadDist);
     return true;
 }
 
-// Present no modo ponte: estereo = os dois olhos (ja com gamma) espremidos lado a lado no backbuffer; senao o quadro do jogo vira painel.
+// Qp-A: janela propria 2W x H com swapchain extra do D3D9: cada olho na largura cheia, sem espremer. O app mostra a maior janela
+// visivel do Wine, que passa a ser esta. Sem a janela (falha ou [VR] BridgeWide=0), o caminho da Q3 (lado a lado no backbuffer do jogo).
+HWND g_wideWnd = nullptr; IDirect3DSwapChain9* g_wideSc = nullptr; bool g_wideOff = false; unsigned g_wideFails = 0;
+LRESULT CALLBACK WideProc(HWND h, UINT m, WPARAM w, LPARAM l) { return m == WM_MOUSEACTIVATE ? MA_NOACTIVATE : DefWindowProcA(h, m, w, l); }
+void DropWide(const char* why) {
+    if (g_wideSc) { g_wideSc->Release(); g_wideSc = nullptr; }
+    if (g_wideWnd) { DestroyWindow(g_wideWnd); g_wideWnd = nullptr; }
+    g_wideOff = true; Log("Ponte: janela dos olhos DESLIGADA (%s); olhos espremidos no backbuffer do jogo", why);
+}
+bool EnsureWide(IDirect3DDevice9* dev, const D3DSURFACE_DESC& sd) {
+    if (g_wideSc) return true;
+    if (g_wideOff || !g_bridgeWide) return false;
+    g_wideOff = true;   // uma tentativa so
+    const UINT w = sd.Width * 2, h = sd.Height;
+    WNDCLASSA wc{}; wc.lpfnWndProc = WideProc; wc.hInstance = GetModuleHandleA(nullptr); wc.lpszClassName = "cocvr_olhos"; wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
+    RegisterClassA(&wc);
+    D3DDEVICE_CREATION_PARAMETERS cp{}; dev->GetCreationParameters(&cp);
+    const HWND fg = GetForegroundWindow();
+    g_wideWnd = CreateWindowExA(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, "cocvr_olhos", "cocvr olhos", WS_POPUP, 0, 0, (int)w, (int)h, nullptr, nullptr, wc.hInstance, nullptr);
+    if (!g_wideWnd) { Log("Ponte: CreateWindow da janela dos olhos falhou (%lu)", GetLastError()); return false; }
+    ShowWindow(g_wideWnd, SW_SHOWNOACTIVATE);
+    SetWindowPos(g_wideWnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);   // atras da janela do jogo: a tela 2D segue mostrando o jogo
+    if (fg && GetForegroundWindow() != fg) { SetForegroundWindow(fg); Log("Ponte: janela dos olhos pegou o foco; devolvido ao jogo"); }
+    D3DPRESENT_PARAMETERS pp{}; pp.BackBufferWidth = w; pp.BackBufferHeight = h; pp.BackBufferFormat = sd.Format; pp.BackBufferCount = 1;
+    pp.SwapEffect = D3DSWAPEFFECT_DISCARD; pp.hDeviceWindow = g_wideWnd; pp.Windowed = TRUE; pp.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;   // a trava de 36 fica no Present do jogo
+    const HRESULT hr = dev->CreateAdditionalSwapChain(&pp, &g_wideSc);
+    RECT rc{}; GetClientRect(g_wideWnd, &rc);
+    if (FAILED(hr)) { g_wideSc = nullptr; Log("Ponte: CreateAdditionalSwapChain %ux%u falhou 0x%08lx", w, h, hr); DestroyWindow(g_wideWnd); g_wideWnd = nullptr; return false; }
+    g_wideOff = false;
+    Log("Ponte: janela dos olhos %ux%u (cliente %ldx%ld, fmt %d, janela do jogo %p): cada olho %ux%u sem espremer", w, h, rc.right, rc.bottom, (int)sd.Format, cp.hFocusWindow, sd.Width, sd.Height);
+    return true;
+}
+
+// Present no modo ponte: estereo = os dois olhos (ja com gamma) lado a lado na janela dos olhos (ou espremidos no backbuffer); senao o quadro do jogo vira painel.
 void BridgePresent(IDirect3DDevice9* dev, const FrameInfo& fi) {
     static unsigned frames = 0, stFrames = 0; static bool stripFail = false;
     IDirect3DSurface9* bb = nullptr;
     if (FAILED(dev->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &bb))) return;
     D3DSURFACE_DESC sd; bb->GetDesc(&sd);
+    IDirect3DSurface9* wb = nullptr;
+    if (EnsureWide(dev, sd) && FAILED(g_wideSc->GetBackBuffer(0, D3DBACKBUFFER_TYPE_MONO, &wb))) wb = nullptr;
+    IDirect3DSurface9* dst = wb ? wb : bb; D3DSURFACE_DESC dd; dst->GetDesc(&dd);
     Q3Frame f{}; f.magic = Q3_FRAME_MAGIC; f.seq = ++g_bridgeSeq;
     bool stereo = false;
     if (fi.stereo && g_eyeSurf[0] && g_eyeSurf[1]) {
         TakeShot(dev);
-        const LONG hw = (LONG)sd.Width / 2;
-        RECT l = {0, 0, hw, (LONG)sd.Height}, r = {hw, 0, 2 * hw, (LONG)sd.Height};
-        HRESULT h0 = dev->StretchRect(g_eyeSurf[0], nullptr, bb, &l, D3DTEXF_LINEAR), h1 = SUCCEEDED(h0) ? dev->StretchRect(g_eyeSurf[1], nullptr, bb, &r, D3DTEXF_LINEAR) : h0;
+        const LONG hw = (LONG)dd.Width / 2;
+        RECT l = {0, 0, hw, (LONG)dd.Height}, r = {hw, 0, 2 * hw, (LONG)dd.Height};
+        HRESULT h0 = dev->StretchRect(g_eyeSurf[0], nullptr, dst, &l, D3DTEXF_LINEAR), h1 = SUCCEEDED(h0) ? dev->StretchRect(g_eyeSurf[1], nullptr, dst, &r, D3DTEXF_LINEAR) : h0;
         stereo = SUCCEEDED(h0) && SUCCEEDED(h1);
         if (!stereo) { static int n = 0; if (n++ < 5) Log("Ponte: StretchRect dos olhos falhou 0x%08lx 0x%08lx", h0, h1); }
+    }
+    if (wb && !stereo) {   // painel: o quadro do jogo esticado na janela dos olhos (o app ajusta o aspecto pelo quadSize)
+        const HRESULT h = dev->StretchRect(bb, nullptr, wb, nullptr, D3DTEXF_LINEAR);
+        if (FAILED(h)) { static int n = 0; if (n++ < 5) Log("Ponte: StretchRect do painel na janela dos olhos falhou 0x%08lx", h); }
     }
     if (stereo) {
         f.mode = Q3_MODE_STEREO; ++stFrames;
@@ -933,9 +974,15 @@ void BridgePresent(IDirect3DDevice9* dev, const FrameInfo& fi) {
     }
     f.vignette = stereo && fi.gameplay ? (float)g_vigTarget : 0.0f;
     vrbridge::SendFrame(f);
-    if (!vrbridge::WriteStrip(dev, bb, sd.Height, f.seq) && !stripFail) { stripFail = true; Log("Ponte: ColorFill da faixa falhou"); }
+    if (!vrbridge::WriteStrip(dev, dst, dd.Width, dd.Height, f.seq) && !stripFail) { stripFail = true; Log("Ponte: ColorFill da faixa falhou"); }
+    if (wb) {
+        wb->Release();
+        const HRESULT h = g_wideSc->Present(nullptr, nullptr, nullptr, nullptr, 0);
+        if (FAILED(h)) { if (g_wideFails < 5) Log("Ponte: Present da janela dos olhos falhou 0x%08lx", h); if (++g_wideFails >= 30) DropWide("Present falhando"); }
+        else g_wideFails = 0;
+    }
     bb->Release();
-    if (frames++ < 3 || (stereo && stFrames <= 3)) Log("Ponte: quadro %u %s | backbuffer %ux%u | tan H=%.3f V=%.3f | conectada=%d", f.seq, stereo ? "ESTEREO" : "painel", sd.Width, sd.Height, f.tanH, f.tanV, (int)vrbridge::Connected());
+    if (frames++ < 3 || (stereo && stFrames <= 3)) Log("Ponte: quadro %u %s | backbuffer %ux%u | destino %ux%u | tan H=%.3f V=%.3f | conectada=%d", f.seq, stereo ? "ESTEREO" : "painel", sd.Width, sd.Height, dd.Width, dd.Height, f.tanH, f.tanV, (int)vrbridge::Connected());
 }
 }  // namespace
 
@@ -1055,6 +1102,7 @@ bool Init(const char* ini) {
     g_lightIni = ini; ReadLight3(ini);
     g_beamGain = GetPrivateProfileIntA("Light", "BeamGain", 75, ini) / 100.0f; g_beamFloor = GetPrivateProfileIntA("Light", "BeamFloor", 1, ini) / 100.0f; g_beamLift = GetPrivateProfileIntA("Light", "BeamLift", 25, ini) / 100.0f; g_beamSat = GetPrivateProfileIntA("Light", "BeamSat", 140, ini) / 100.0f;
     g_dumpDir = ini; g_dumpDir = g_dumpDir.substr(0, g_dumpDir.find_last_of("\\/") + 1);
+    g_bridgeWide = (int)GetPrivateProfileIntA("VR", "BridgeWide", 1, ini);   // Qp-A: so vale no modo ponte
     { char b[16]; GetPrivateProfileStringA("VR", "Backend", "OpenXR", b, sizeof b, ini); if (!_stricmp(b, "Bridge")) return InitBridge(); }   // Q3: Quest sem PC
 
     uint32_t ne = 0; if (XR_FAILED(xrEnumerateInstanceExtensionProperties(nullptr, 0, &ne, nullptr))) { Log("VR: sem runtime OpenXR 32-bit; jogo segue plano"); return false; }

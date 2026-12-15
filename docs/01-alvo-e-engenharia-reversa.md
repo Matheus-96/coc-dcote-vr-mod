@@ -110,6 +110,17 @@ Consequência para o plano: head tracking = pós-processar a view depois do `Upd
 | `0x5d48a0` → `0x5dcda0` → `0x477fa0` | render do mundo (usa os getters de view/proj; copia planos via `0x59c8a0`) | — |
 | `0x5d7e80…0x5d80fc` | câmera espelhada da água: `SetProjection(fov−1,5, 1,3256)` | — |
 
+## Visibilidade dos objetos do mundo (Qp-B; análise estática, 2026-12-15)
+| Endereço | Convenção | O quê |
+|---|---|---|
+| `0x59c8a0` | thiscall(ECX = destino, cam) | copia `cam+0xb0` (0x18 dwords: planos do mundo de `0x434c30`) para o destino; chamado com ECX = `0x8a90a8` por `0x477fa0` e `0x45d290` |
+| `0x8a90a8` | global | planos do frustum em espaço de mundo usados pela coleta |
+| `0x477fa0` | thiscall, `ret 0x10` | render do mundo: copia os planos, chama a coleta e desenha as listas |
+| `0x477a70` | thiscall(`setores`, `cam`, `listas`), `ret 0xc`; único chamador `0x477fa0` | **coleta**: percorre os objetos (`*this`, passo `0x34`, habilitado pelo bitset `this[0x1c]`), pula setor não visível (`+0x2c`, 10 bits, contra o bitset `setores`), esfera pelo virtual `+4` do objeto (`x y z r`), teste do frustum, depois o **corte por tamanho do próprio jogo**: `atan(r/d)·57,3 / 0x4352e0() < 0,0017` (`[0x631ccc]`) descarta. Tipo = `(obj[0x2f] >> 2) & 7` escolhe a lista (`0x474390` ou `0x474410` com a distância) |
+| `0x59c8c0` | thiscall(ECX = `0x8a90a8`; `centro*`, `raio`, `cache*`), `ret 0xc`, resultado em AL; único chamador `0x477a70` (chamada em `0x477b6a`) | esfera contra 4 planos; `cache` = objeto + 4, byte com o plano que falhou da última vez (começa por ele) |
+
+O `cocvr` (`cull.cpp`) engancha a entrada de `0x477a70` (guarda `cam+4`) e troca o `call` de `0x477b6a` por um teste que chama o original e corta pela distância.
+
 ## Entrada (fase 5; análise estática, 2026-12-11)
 Dois `IDirectInput8` próprios, um por device: teclado `HfDX8DeviceKeyboard` (`0x5684e0`; `SetCooperativeLevel` 6 = NONEXCLUSIVE|BACKGROUND) e mouse `HfDX8DeviceMouse` (`0x40c910`; 5 = EXCLUSIVE|FOREGROUND). Sem joystick no PC. Leitura: os dois devices só por `GetDeviceState` (mesma função do dinput8), 60/s, inclusive nos menus; `GetDeviceData` nunca é chamado (medido).
 
