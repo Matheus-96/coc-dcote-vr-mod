@@ -87,7 +87,7 @@ Fase 6 (marco do capítulo 1 completo em estéreo).
 | Qp-B ✔ (aprovada no headset em 2026-12-15; só o ini manda, PC e Quest) | **Corte por distância**: achar o teste de visibilidade dos objetos do jogo e pular o que estiver além de uma distância do ini (chave liga/desliga) | Menos desenhos e mais fps em áreas abertas, sem objeto sumindo perto do jogador |
 | Qp-C | **Um olho renderizado, o outro reconstruído** pela profundidade (chave liga/desliga) | ~metade do custo da cena; bordas aceitáveis para o usuário |
 | Q5 ✔ (aprovada no headset em 2026-12-15: só ligar `[Arms] Enable=1`, sem código novo) | **Braços/IK e armas** | Como 7b/7c no PC |
-| Q6 | **Resto do mod**: roda, legendas 3D, portas, notas, corpo a corpo | Cada recurso igual ao do PC |
+| Q6 ✔ (aprovada no headset em 2026-12-15; legendas 3D pela ponte = código novo, resto só ini) | **Resto do mod**: roda, legendas 3D, portas, notas, corpo a corpo | Cada recurso igual ao do PC |
 | Q7 (opcional) | **Lanterna 8d** (luz sobre a textura, sombras) | Só se a Q3–Q6 deixarem folga de desempenho |
 
 ## Riscos que podem mudar o plano

@@ -79,6 +79,13 @@ bool Connected() { return g_sock != INVALID_SOCKET; }
 void SendFrame(const Q3Frame& f) { if (!SendMsg(Q3_MSG_FRAME, &f, sizeof f)) { static int n = 0; if (Connected() && n++ < 5) Log("Ponte: falha enviando quadro %u", f.seq); } }
 void SendHaptic(int hand, float amplitude, float seconds) { Q3Haptic h{(uint32_t)hand, amplitude, seconds}; SendMsg(Q3_MSG_HAPTIC, &h, sizeof h); }
 
+bool SendSub(const Q3Sub& hdr, const void* img, size_t n) {
+    std::lock_guard<std::mutex> l(g_sendMtx);
+    SOCKET s = g_sock; if (s == INVALID_SOCKET) return false;
+    const char t = Q3_MSG_SUB;
+    return SendAll(s, &t, 1) && SendAll(s, (const char*)&hdr, sizeof hdr) && (n == 0 || SendAll(s, (const char*)img, (int)n));
+}
+
 bool WriteStrip(IDirect3DDevice9* dev, IDirect3DSurface9* dst, UINT dstW, UINT dstH, uint32_t seq) {
     const uint32_t chk = ((seq >> 24) ^ (seq >> 16) ^ (seq >> 8) ^ seq ^ 0x5Au) & 0xFF;
     unsigned char bits[Q3_STRIP_BITS]; int k = 0;

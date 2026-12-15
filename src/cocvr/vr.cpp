@@ -884,7 +884,7 @@ void BridgeState(const Q3State& s) {
 }
 
 bool InitBridge() {
-    g_bridge = true; g_subOn = 0; g_actionsOk = true;   // legenda 3D fica para a Q6: o jogo mostra a dele
+    g_bridge = true; g_actionsOk = true;   // Q6: a legenda 3D vai ao app (SetSubtitle -> vrbridge::SendSub)
     if (!vrbridge::Start(BridgeState)) return false;
     g_active = true;
     Log("VR: modo ponte (CoC Standalone): pose e controles pelo app Android em 127.0.0.1:%d; olhos lado a lado %s; painel %.2f m a %.2f m", Q3_PORT,
@@ -1000,6 +1000,22 @@ void SetVignette(float a) { g_vigTarget = a < 0 ? 0 : a > 1 ? 1 : a; }
 bool SubtitleOk() { return g_subOn && !g_subFailed; }
 void SetSubtitle(const char* who, const char* text, float alpha) {
     alpha = std::floor((alpha < 0 ? 0 : alpha > 1 ? 1 : alpha) * 10 + 0.5f) / 10;   // fade em 10 passos: a imagem e refeita a cada um
+    if (g_bridge) {                                       // Q6: a imagem (so quando o texto muda) e a transparencia vao ao app, que desenha a camada
+        static std::string cw, ct; static float ca = -1; static bool have = false; static unsigned serial = 0;
+        if (!g_subOn || g_subFailed) return;
+        if (who != cw || text != ct) { cw = who; ct = text; have = false; ca = -1; }
+        if (alpha == ca && (have || alpha <= 0 || !*text)) return;
+        std::vector<unsigned char> img;
+        if (!have && alpha > 0 && *text) {
+            if (!subsart::Render(who, text, 1.0f, img)) { g_subFailed = true; Log("Ponte: legenda 3D desligada (falha ao desenhar a imagem)"); return; }
+            have = true;
+        }
+        Q3Sub h{Q3_SUB_MAGIC, ++serial, alpha, (uint32_t)img.size(), (uint32_t)subsart::kW, (uint32_t)subsart::kH, g_subDist, g_subPitch, g_subW, g_subFollow};
+        if (!vrbridge::SendSub(h, img.data(), img.size())) { have = false; ca = -1; return; }   // sem conexao: tenta de novo no proximo pedido
+        ca = alpha;
+        static unsigned logs = 0; if (logs++ < 40) Log("Ponte: legenda 3D enviada [%s] \"%s\" alpha %.1f imagem %u bytes", who, text, alpha, h.bytes);
+        return;
+    }
     std::lock_guard<std::mutex> l(g_subMtx);
     if (g_subWho == who && g_subText == text && g_subAlpha == alpha) return;
     g_subWho = who; g_subText = text; g_subAlpha = alpha; ++g_subSerial;

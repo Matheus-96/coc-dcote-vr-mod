@@ -11,6 +11,8 @@ bool Connected();
 // Dados do quadro que vai ser apresentado (mandar antes de WriteStrip/Present).
 void SendFrame(const Q3Frame& f);
 void SendHaptic(int hand, float amplitude, float seconds);
+// Q6: legenda 3D. img/n = RGBA da imagem nova (n = 0: so a transparencia).
+bool SendSub(const Q3Sub& hdr, const void* img, size_t n);
 // Grava a faixa (marcador + seq) nos quatro cantos de dst (a da Q3: ultimas Q3_STRIP_ROWS linhas, a partir de x = 0).
 bool WriteStrip(IDirect3DDevice9* dev, IDirect3DSurface9* dst, UINT dstW, UINT dstH, uint32_t seq);
 }
