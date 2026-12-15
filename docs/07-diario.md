@@ -1072,3 +1072,8 @@ Usuário: tudo funcionando (já testado). Comitado. Qp-A2 (app: quadro inteiro n
 - Testar (capítulo 1, `Hand=L`): (1) fala de NPC: legenda aparece parada no mundo, legível, a original some; fade suave; cutscene e menu iguais; log `Ponte: legenda 3D enviada` e logcat `legenda 3D pronta`; imagem de cabeça para baixo/espelhada = bug de orientação; (2) porta: mão perto + grip abre; andar contra porta abre; nota/quadro com grip; (3) golpe: faca/pé de cabra pelo gesto, coronhada com pistola, vibração no acerto; nada dispara mexendo devagar; (4) fps (`Perf:` `mod`/`cena`) contra a Q5. Desligar cada um: `Enable=0`.
 
 **Q6 aprovada no headset (usuário: testado e aprovado).** Comitada.
+
+## 2026-12-15 — Instalação sem PC: ícone que prepara e abre o jogo (instalada, só o caminho "já tem rootfs" testado)
+- **Fork** (`winlator-vr`, não comitado): `CocSetupActivity` (launcher, UI simples com progresso), `RootFSInstaller.installBlocking`, assets `coc/` (mod do Quest, `Hand=R`), strings/manifest. Mesmo APK de debug, instalado por `adb install -r`.
+- Testado no Quest (dados antigos mantidos): criou o contêiner 2 "CoC VR", abriu em VR (`CocXR XR pronto`), mod carregou, `cocvr.ini` existente (Hand=L) preservado. **Não testado**: instalação limpa (rootfs do zero, prompt de permissão de armazenamento, `cocvr.ini` novo com Hand=R), jogo ausente/versão errada (mensagens).
+- Para testar limpo: desinstalar o app (backup em `winlator-backup`), instalar o APK, copiar o jogo para `Download/CoC`, abrir o ícone.

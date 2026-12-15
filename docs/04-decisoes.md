@@ -296,3 +296,12 @@ Rodada 20 (2026-12-15): **desempenho e resolução do CoC Standalone** (depois d
 | Qp-A (2026-12-15) | Janela própria do mod 2W×H com swapchain extra do D3D9, atrás da janela do jogo e sem foco; o app segue mostrando a maior janela (sem mudança no app). Chave `[VR] BridgeWide` (padrão 1; 0 = espremido da Q3). Só no modo ponte |
 | Qp-B (usuário, 2026-12-15) | Corte por distância **mandado só pela chave do ini**, em qualquer modo (o código não olha o `Backend`). Padrão desligado; ligado no ini do Quest |
 | Critério do corte | Objeto do mundo (coleta `0x477a70`) some quando **distância − raio > `[Cull] DistCm`** (Quest: 4000 = 40 m); opcional `MinAngleCdeg` pelo tamanho na tela. Ini conferido a cada 2 s e relido se mudou (troca por adb no meio do jogo) |
+
+Rodada 21 (2026-12-15): **instalação sem PC** (pedido do usuário: instalar o APK, copiar o jogo para uma pasta e abrir o ícone).
+| Decisão | Detalhe |
+|---|---|
+| Ícone | `CocSetupActivity` ("Call of Cthulhu VR") é o launcher; a `MainActivity` do Winlator fica como ícone "Winlator" (avançado) |
+| Pasta do jogo | `Download/CoC` (drive D:), GOG 1.0(A) com HD Patch (confere `CoCMainWin32.exe` = 2961408 bytes e `dinput8.dll`) |
+| Preparo | rootfs (se faltar) → contêiner "CoC VR" criado por código (sem `conteiner.tar`) → atalho → mod copiado dos assets (`cocvr.asi`, `torch.obj`, `dxvk.conf`; `cocvr.ini` só se não existir) → `pcvideo_off`, `FilmGrain=0` no `CoCHD.ini` (uma vez, com backup) → abre o jogo em VR. Repetível; depois do 1º preparo entra direto |
+| Mão | **`Hand=R` no `cocvr.ini` padrão da release** (destro é a maioria); o usuário troca para `L` à mão ao jogar. Requisito do `Hand=L` no mod continua. `GiveWeaponsCombo=0` no padrão da release |
+| Limite | O sideload do APK ainda exige PC/celular (SideQuest ou MQDH) |
