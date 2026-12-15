@@ -9,6 +9,7 @@
 #include "input.h"
 #include "armprobe.h"
 #include "doorprobe.h"
+#include "meleeprobe.h"
 #include "handuse.h"
 #include "arms.h"
 #include "wheel.h"
@@ -1135,6 +1136,7 @@ static void Init(HMODULE self) {
     subs::Init(ini.c_str(), codeOk, g_vr != 0);   // fase 11: legenda 3D ([Subtitles])
     armprobe::Init(ini.c_str(), codeOk);           // fase 7a: [ArmProbe] Enable=1
     doorprobe::Init(ini.c_str(), codeOk);          // antes da fase 7d: [DoorProbe] Enable=1
+    meleeprobe::Init(ini.c_str(), codeOk);         // fase 12a: [MeleeProbe] Enable=1
     handuse::Init(ini.c_str(), codeOk, g_vr && g_headTrack);   // fase 7d: dono dos hooks que a sonda de interacao usa
     arms::Init(ini.c_str(), codeOk, g_vr && g_headTrack);   // fase 7b: depois da sonda (dono dos hooks que as duas usam)
     if (arms::Enabled()) g_headNode = 0;           // os bracos seguem os controles, nao a cabeca

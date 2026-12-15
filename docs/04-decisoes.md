@@ -196,10 +196,10 @@ Rodada 16 (2026-12-15): corpo a corpo pelo movimento do controle (fase 12). Rev�
 | Técnica | **Física (opção C)**: a cada quadro em que a arma passa da velocidade mínima, o mod chama o teste de acerto do jogo (`0x4e6db0`) direto, com várias linhas ao longo da lâmina/haste e do caminho da ponta desde o quadro anterior (a linha do jogo tem raio 0). Sem animação de golpe do jogo; a arma segue só a mão |
 | Dano | Fixo, valores do jogo (faca 8, pé de cabra 12); não cresce com a velocidade |
 | Botão | Não ataca com arma branca. Chave de reserva (ini) desliga o gesto e devolve o ataque ao botão |
-| Armas | Faca e pé de cabra; pistola e revólver dão coronhada pela mesma rotina, com o registro 13 (`ranged_melee`) se a sonda confirmar que é a coronhada do jogo; senão, valores do pé de cabra. Gatilho continua atirando |
+| Armas | Faca e pé de cabra; pistola e revólver dão coronhada pela mesma rotina, com o registro 13 (`ranged_melee`, dano 5), **confirmado na 12a** como a coronhada do jogo. Gatilho continua atirando |
 | Parte que acerta | Lâmina/haste, do cabo à ponta. Arma de fogo: a arma inteira + a mão |
 | Direção | Qualquer |
-| Quando conta | Velocidade mínima no ini. Golpe começa ao passar dela; recarga por arma (faca, pé de cabra, coronhada) no ini, contada do início do golpe, padrão = duração da animação de golpe do jogo medida na sonda (provisório 0,5 s). Durante a recarga, cada alvo no máximo um acerto. Sem exigir desaceleração |
+| Quando conta | Velocidade mínima no ini. Golpe começa ao passar dela; recarga por arma no ini, contada do início do golpe, padrão = duração da animação do jogo medida na 12a: **faca 0,67 s, pé de cabra 1,17 s, coronhada 1,0 s** (pistola e revólver). **Um acerto com dano por golpe** (revisto em 2026-12-15: o teste do jogo não identifica o alvo, então o 1º impacto encerra o dano até o fim da recarga). Sem exigir desaceleração |
 | Som | Do jogo. Faca e pé de cabra: som do golpe no ar ao começar (se não for localizado, sem som no ar, nada externo). Coronhada: som só no acerto. Impacto: o do jogo por material |
 | Vibração | Só ao acertar |
 | Ruído para NPCs | O do jogo (`ePlayerMeleeAttack` 300), uma vez por golpe, mesmo sem acerto (o mod refaz: a chamada direta pula o que `0x553900` faz) |

@@ -923,3 +923,28 @@ Fase 9b (controles por ação e captura), restos da 7c (recarga e troca de arma 
 
 ## 2026-12-15 — Grill do corpo a corpo pelo movimento (fase 12 planejada)
 Decisões na rodada 16 de `04`, fase 12 em `09`, endereços em `01` ("Corpo a corpo", RE estática por subagente). Nenhum código alterado; a sonda 12a aguarda autorização.
+
+## 2026-12-15 — Fase 12a: sonda do corpo a corpo (instalada, NÃO testada)
+`meleeprobe.cpp`, `[MeleeProbe] Enable=1` (padrão 0 no repo; ligada no ini do jogo). Só log. Hooks (prólogos conferidos): `0x552d90` atualização dos eventos do estado (`ecx` = estado + 0x40; `[+0]` vetor de eventos de 0x1c bytes, `[+4]` contagem, `[+8]` início do estado; args tempo e duração; loga ao (re)começar, com bruto do estado na 1ª vez), `0x553c30` evento disparado (`+0` tempo, `+4` tipo, `+8`/`+0xc` args, `+0x14` volta; tipo 11 = som, cue em `+0xc`, via `0x4362e0`), `0x4e6db0` Fire (Req e registro `+0x1c`, contagem de impactos), `0x5ef700` impacto (thiscall(seg, alvo, float* poder), devolve float; seg `+0xc` origem, `+0x30` registro; alvo `+0x3c` posição, `+0xd4` material `+4`), `0x512a50` empurrão (5 args, `ret 0x14`), `0x511cb0` `SetBreakStage(short)`. Ganchos só de log também em `0x4362e0` (tocar som: thiscall(out, int* cue, 4, vol, 44100, 1), `ret 0x18`) e `0x542140` (ruído). **Ruído (estático)**: `0x5421b0()` devolve o singleton do ruído do jogador `0x7ab628`; `0x542140(n)` (thiscall, `ret 4`) sobe o nível `+0x30` para a tabela `+0x38 + n×4` se `+0x24` ligado. O golpe (evento tipo 1 com `+8` = 3) chama `0x542140(0xb)` **depois** do Fire e nada mais; tiro (`+8` = 1, 2, 5–9) chama `0x542160(0xa)`, vibração `0x4bccb0`, tremor `0x553460`; porta movida pelo jogador `0x542140(0xf)`. Logo a chamada direta da 12b tem de refazer o `0x542140(0xb)` [hipótese: 0xb = `ePlayerMeleeAttack`, a sonda confirma o valor 300]. Hooks de Fire, empurrão e quebra devolvem o valor original (`0x499a4b` repassa o eax do Fire); Fire/impacto/empurrão só logam dentro de evento do jogador. `0x553600(1)` devolve 13 (`ranged_melee`) e com o modo `0x539fa0()` = 1 devolve 12 (claws). Backup: `build/backup/cocvr_meleeprobe_antes.*`. Roteiro em `11-testes-pendentes.md`.
+
+## 2026-12-15 — Fase 12a: resultado da sonda (1 sessão, sem inimigo)
+Hooks OK, sem crash. Campo `estado+0x14` = ID da animação (bate com `0x551c80`); `+0x10` duração. Eventos de entrada do estado disparam fora do `0x552d90` (estado 0 no log).
+
+| Arma | Estado (anim) | Duração | Eventos |
+|---|---|---|---|
+| Faca | 64 passivequickstab | 0,667 s | som cue 51 em 0; **golpe (t1) em 0**; ruído t15 em 0,06 (tipo 12 = 100). Sem o ruído 300 depois do Fire (`+8` = 4 cai no fim do switch) |
+| Pé de cabra | 59 verticalsmash | 1,167 s | som cue 24 em 0,1; ruído t15 em 0,2 (tipo 12 = 100); **golpe em 0,4**; depois do Fire `0x542140(0xb)` = **tipo 11 = 300** (de `0x553b84`) |
+| Pistola | 16 (coronhada do jogo) | 1,0 s | som cue 67 em 0; ruído t15 em 0,2 (100); **t18 em 0,32 → Fire idx 13** (`ranged_melee`: dano 5, alcance 120, poder 1). Apareceu uma vez, logo antes da recarga (gatilho?) |
+| Pistola | 14 tiro | 0,4 s | t1 + som cue 2 |
+| Revólver | 4 tiro | 0,9 s | t1 + som cue 41; coronhada não apareceu |
+
+Outros: faca 61 parada (laço 3,667 s), 62/63 sacar/guardar (sons 1666/1665); pé de cabra 56 parado, 57/58 sacar/guardar; recarga = estado com t13 (pistola 15, revólver 5).
+
+- **Teste de acerto**: o 1º argumento de `0x5ef700` é uma entrada de um vetor de resultados de colisão (passo 0xd8: `0x1ADE9C`, `0x1ADF74`, `0x1AE04C`), **não** o objeto atingido: não serve de identidade. O segmento atravessa: a faca acertou 3 entradas no mesmo ponto (material 4, a 97 u), poder 1 → 0,9. Distância devolvida = distância até o impacto.
+- **Som de impacto**: nenhum `0x4362e0` dentro do Fire; só os sons dos eventos t11 (`0x55379e`). Se há som de impacto, vai por outro caminho.
+- **Ruído**: dois caminhos, evento t15 (`0x5538ae`, tipo 12 = 100) e, só no pé de cabra, `0x542140(0xb)` = 300 depois do Fire.
+- Nenhum `EMPURRAO` nem `QUEBRA` nesta sessão.
+- **NPC** (o usuário matou um; houve coronhada e tiros): impactos com **material 16** e `+0x7c` ≠ -1 (0x156, 0x98; [hipótese] peça/osso), na altura do tronco, poder 1 → 0 (o tiro para). Parede: material 4, `+0x7c` = -1, poder 1 → 0,9 (atravessa).
+- Usuário: não ouviu som de impacto; os objetos que tentou golpear eram todos estáticos.
+- Decidido depois da sonda: um acerto com dano por golpe (no lugar de um por alvo) e recargas = durações medidas (rodada 16 de `04`).
+- Em aberto: objeto solto, tábua, o que dispara a coronhada do jogo.

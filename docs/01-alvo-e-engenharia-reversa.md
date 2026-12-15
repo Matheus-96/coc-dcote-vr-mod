@@ -334,6 +334,8 @@ Golpe do jogador = segmento de raio 0, 120 u, da **câmera na direção do olhar
 | `0x5ef8c0` / `0x43cfa0` / `0x43f820` | Segmento origem + dir × alcance; consulta de colisão (raio forçado a 0); acerta vários alvos enquanto houver "poder" (`req+0x28` = registro `+0x18`, padrão 0,1) |
 | `0x5ef700` → `0x512a50` | Resposta ao impacto; objetos físicos (atributo 0x29) recebem impulso = dano × 1000 |
 | `0x4e7ec0` | Padrões do registro (`+0x18` 0,1; `+0x1c`/`+0x20` 10000) |
+| `estado+0x10` / `+0x14` | Duração / ID da animação do estado dos braços (medido, 12a). Durações: faca 64 = 0,667 s (golpe em 0), pé de cabra 59 = 1,167 s (golpe em 0,4), coronhada da pistola 16 = 1,0 s (t18 em 0,32) |
+| `0x542140(n)` em `0x7ab628` | Ruído do jogador: nível `+0x30` = máx(nível, tabela `+0x38+n×4`). Medido: 11 = 300 (pé de cabra, depois do Fire), 12 = 100 (evento t15), 13 = 200 (recarga) |
 | `0x551c80` | Tabela de animações (switch `0x551ff0`). Faca: passivequickstab 64, verticalswipe 65, stabraised 67, raised 86. Crowbar: verticalsmash 59, horizontalswipe 60 |
 
 Registro: `+0x20` alcance 120 (faca e crowbar); `+0x28` dano (faca 8, crowbar 12). Dano sem velocidade. Personagens: `DamageModifiersMelee` (cabeça 1,0 … pernas 0,5; ×3 fora da memória de visão) [hipótese]. Tábuas/portas quebráveis [hipótese: script]. Sonda: ganchar `0x553c30` (tipo `ecx+4`, tempo `ecx+0`, animação `anim+0x14`) e `0x512a50`/`SetBreakStage` golpeando uma tábua.
