@@ -90,6 +90,11 @@ typedef void(__fastcall* Frustum_t)(void* self, void* edx);        // 0x434c30: 
 static int g_stereoOn = 1;             // [VR] Stereo
 static float g_worldScale = 100.0f;    // [VR] WorldScale: unidades do jogo por metro (translacao da cabeca/olhos)
 static int g_eyeCacheReset = 1;        // [VR] EyeCacheReset: entre os olhos, zera o cache de estados da engine como o Present faz
+// Rodada 20 (P1): tempo de CPU por quadro, por parte. [VR] PerfLog=1 -> linha "Perf:" por segundo. Tempos em ms do relogio (thread do jogo).
+static int g_perfLog = 0;
+struct PerfAcc { double frame = 0, frameMax = 0, scene[2] = {0, 0}, cap = 0, mod = 0, pres = 0; unsigned n = 0, stereo = 0, draws[2] = {0, 0}, scenes[2] = {0, 0}; };
+static PerfAcc g_pf; static double g_pfInner = 0, g_pfLastPresent = 0;
+static double PerfNow() { static LARGE_INTEGER f = {}; if (!f.QuadPart) QueryPerformanceFrequency(&f); LARGE_INTEGER t; QueryPerformanceCounter(&t); return (double)t.QuadPart * 1000.0 / (double)f.QuadPart; }
 static bool g_stereoHooks = false;     // hooks de cena/Present/texturas instalados
 static bool g_projStereo = false; static float g_projTanH = 1, g_projTanV = 1;
 static float g_playerTanH = 1, g_playerTanV = 1, g_usedTanH = 1, g_usedTanV = 1;   // projecao da camera do jogador (SetProjection) e a do ultimo ApplyHead   // projecao simetrica aplicada neste frame (H_SetProj)
@@ -620,7 +625,9 @@ static HRESULT __fastcall H_DevPresent(void* self, void* edx, void* a, void* b, 
         // O cursor do jogo e desenhado por 0x404f40 dentro deste wrapper, depois da nossa captura: com menu ativo, desenha antes.
         // (0x6c7ff8 != 0 = imagem unica pendente que 0x404f40 consome e zera: nao mexe.)
         if (input::MenuActive() && *(volatile BYTE*)0x6c7ffc && !*(void* volatile*)0x6c7ff8) ((void(__cdecl*)(void*))0x404f40)(self);
-        g_eyeOk[g_passEye] = dev && vr::CaptureEye(dev, g_passEye);
+        { const double t0 = g_perfLog ? PerfNow() : 0;
+          g_eyeOk[g_passEye] = dev && vr::CaptureEye(dev, g_passEye);
+          if (g_perfLog) { const double d = PerfNow() - t0; g_pf.cap += d; g_pfInner += d; } }
         { static int k = 0; float vm[16]; void* pv = nullptr;
           if (k < 6 && ReadFloats(g_frame.cam, 0x114, (float*)&pv, 1) && pv && ReadFloats(pv, 0, vm, 16)) { ++k; Log("Present na passada %d (olho %d): view linha3 = %.2f %.2f %.2f | col0 = %.3f %.3f %.3f", g_pass, g_passEye, vm[12], vm[13], vm[14], vm[0], vm[4], vm[8]); } }
         if (g_pass == 1) {                    // 1o olho: so captura; o Present (e o gamma/limitador do patch HD) fica para o 2o
@@ -749,7 +756,9 @@ static void __fastcall H_SceneRender(void* scene, void* edx, void* dev) {
         { float v[16], pm[16]; void* pProj = nullptr;   // fase 8e-1: vista-projecao da passada para a sonda (so copia)
           const bool ok = ReadFloats(pView, 0, v, 16) && ReadFloats(cam, 0x110, (float*)&pProj, 1) && pProj && ReadFloats(pProj, 0, pm, 16);
           albedo::SetPassCamera(g_pass, e, ok ? v : nullptr, ok ? pm : nullptr); shadow::SetPassCamera(g_pass, e, ok ? v : nullptr, ok ? pm : nullptr); }
+        const double t0 = g_perfLog ? PerfNow() : 0; g_pfInner = 0;
         o_SceneRender(scene, edx, dev);
+        if (g_perfLog) g_pf.scene[k] += PerfNow() - t0 - g_pfInner;   // sem a captura, o mod e o Present que acontecem dentro da passada
     }
     g_pass = 0;
     skyprobe::EndFrame();
@@ -792,7 +801,7 @@ static void ScanStack(const char* tag, void* sp) {
     Log("  %s: %s", tag, line);
 }
 static HRESULT STDMETHODCALLTYPE H_BeginScene(IDirect3DDevice9* d) {
-    ++g_bsInFrame; g_draws = 0;
+    ++g_bsInFrame; g_draws = 0; if (g_perfLog && g_pass) ++g_pf.scenes[g_pass - 1];
     if (g_tracing) { char t[40]; snprintf(t, sizeof t, "BeginScene #%u ret=+%05x", g_bsInFrame, (unsigned)((DWORD)_ReturnAddress() - (DWORD)g_exe)); ScanStack(t, _AddressOfReturnAddress()); Tr("BS "); }
     return o_BeginScene(d);
 }
@@ -801,7 +810,7 @@ typedef HRESULT(STDMETHODCALLTYPE* Draw_t)(IDirect3DDevice9*, ...);
 static HRESULT(STDMETHODCALLTYPE* o_DIP)(IDirect3DDevice9*, D3DPRIMITIVETYPE, INT, UINT, UINT, UINT, UINT);
 static HRESULT(STDMETHODCALLTYPE* o_DP)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UINT, UINT);
 static HRESULT STDMETHODCALLTYPE H_DIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT b, UINT mi, UINT nv, UINT si, UINT pc) {
-    ++g_draws; DWORD c = D3DCULL_NONE;
+    ++g_draws; DWORD c = D3DCULL_NONE; if (g_perfLog && g_pass) ++g_pf.draws[g_pass - 1];
     const bool mir = arms::MirroredDraw(); HRESULT hr; bool flipped = false;
     if (g_pass) skyprobe::Before(d, g_passEye);
     DWORD skyCull = D3DCULL_NONE;
@@ -825,7 +834,7 @@ static HRESULT STDMETHODCALLTYPE H_DIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, 
     return hr;
 }
 static HRESULT STDMETHODCALLTYPE H_DP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT sv, UINT pc) {
-    ++g_draws; const HRESULT hr = o_DP(d, t, sv, pc);
+    ++g_draws; if (g_perfLog && g_pass) ++g_pf.draws[g_pass - 1]; const HRESULT hr = o_DP(d, t, sv, pc);
     if (g_pass) albedo::AfterDraw(d, g_passSerial, g_passEye, false, false, t, 0, 0, 0, sv, pc);
     return hr;
 }
@@ -852,7 +861,14 @@ static HRESULT STDMETHODCALLTYPE H_Present(IDirect3DDevice9* dev, const RECT* a,
         fi.stereo = g_pass == 2 && g_eyeOk[0] && g_eyeOk[1];   // Present real dentro da 2a passada, com os dois olhos capturados
         fi.tanH = g_usedTanH; fi.tanV = g_usedTanV;
         if (fi.stereo) { memcpy(fi.eyes, g_passEyes, sizeof fi.eyes); fi.tanH = g_passTanH; fi.tanV = g_passTanV; }
+        const double t0 = g_perfLog ? PerfNow() : 0;
         vr::OnPresent(dev, fi);
+        if (g_perfLog) { const double d = PerfNow() - t0; g_pf.mod += d; g_pfInner += d; if (fi.stereo) ++g_pf.stereo; }
+    }
+    if (g_perfLog) {
+        const double t = PerfNow();
+        if (g_pfLastPresent > 0) { const double d = t - g_pfLastPresent; g_pf.frame += d; if (d > g_pf.frameMax) g_pf.frameMax = d; ++g_pf.n; }
+        g_pfLastPresent = t;
     }
     g_usedPose.valid = false;
     if (g_exProbe && !g_sharedTested && g_totalFrames >= 120) { g_sharedTested = true; SharedTextureTest(dev); }
@@ -883,8 +899,18 @@ static HRESULT STDMETHODCALLTYPE H_Present(IDirect3DDevice9* dev, const RECT* a,
         }
         LeaveCriticalSection(&g_lock);
         g_frames = 0; g_lastReport = now;
+        if (g_perfLog && g_pf.n) {
+            const PerfAcc& p = g_pf; const double n = p.n, other = (p.frame - p.scene[0] - p.scene[1] - p.cap - p.mod - p.pres) / n;
+            Log("Perf: %u quadros (%u estereo) | quadro med %.1f max %.1f ms | cena 1a %.1f 2a %.1f | captura %.1f | mod %.1f | Present %.1f | resto %.1f | desenhos/quadro %u+%u, BeginScene %u+%u | clock app %d",
+                p.n, p.stereo, p.frame / n, p.frameMax, p.scene[0] / n, p.scene[1] / n, p.cap / n, p.mod / n, p.pres / n, other,
+                p.draws[0] / p.n, p.draws[1] / p.n, p.scenes[0] / p.n, p.scenes[1] / p.n, vr::BridgePerfLevel());
+        }
+        g_pf = PerfAcc();
     }
-    return o_Present(dev, a, b, w, c);
+    const double tp = g_perfLog ? PerfNow() : 0;
+    const HRESULT hr = o_Present(dev, a, b, w, c);
+    if (g_perfLog) { const double d = PerfNow() - tp; g_pf.pres += d; g_pfInner += d; }
+    return hr;
 }
 
 static void SharedTextureTest(IDirect3DDevice9* dev) {
@@ -1048,6 +1074,7 @@ static void Init(HMODULE self) {
     g_bodySign = (int)GetPrivateProfileIntA("VR", "BodySign", 1, ini.c_str());
     g_stereoOn = (int)GetPrivateProfileIntA("VR", "Stereo", 1, ini.c_str());
     g_eyeCacheReset = (int)GetPrivateProfileIntA("VR", "EyeCacheReset", 1, ini.c_str());
+    g_perfLog = (int)GetPrivateProfileIntA("VR", "PerfLog", 0, ini.c_str());
     g_worldScale = (float)GetPrivateProfileIntA("VR", "WorldScale", 100, ini.c_str());
     g_bobMs = (int)GetPrivateProfileIntA("VR", "BobFilterMs", 0, ini.c_str());
     g_eyeOffCm = std::fmax(-60.0f, std::fmin(60.0f, (float)GetPrivateProfileIntA("VR", "EyeOffsetCm", 0, ini.c_str())));

@@ -833,12 +833,13 @@ void TakeShot(IDirect3DDevice9* dev) {
 
 // ---- Q3 (CoC Standalone): ponte TCP com o app Android (fork do Winlator) no lugar do OpenXR/D3D9On12.
 // A pose e os controles chegam por vrbridge; os olhos vao lado a lado no backbuffer do jogo, com a faixa do quadro na ultima linha.
-bool g_bridge = false; uint32_t g_bridgeSeq = 0;
+bool g_bridge = false; uint32_t g_bridgeSeq = 0; std::atomic<int> g_bridgePerf{-1};   // rodada 20: nivel de clock que o app pediu (bits 5-7 do flags)
 
 // Roda na thread da ponte a cada quadro novo do headset: publica pose/olhos/controles e faz o recentrar e o painel (como o XrLoop).
 void BridgeState(const Q3State& s) {
     auto pose = [](const float* a, float q[4], float p[3]) { p[0] = a[0]; p[1] = a[1]; p[2] = a[2]; q[0] = a[3]; q[1] = a[4]; q[2] = a[5]; q[3] = a[6]; };
     Stereo st{}; st.head.q[3] = 1;
+    g_bridgePerf = (int)((s.flags >> 5) & 7) - 1;
     if (s.flags & 1) {
         pose(s.head, st.head.q, st.head.p); st.head.valid = true;
         for (int e = 0; e < 2; ++e) { pose(s.eye[e], st.eye[e].q, st.eye[e].p); memcpy(st.eye[e].fov, s.fov[e], sizeof st.eye[e].fov); }
@@ -940,6 +941,7 @@ void BridgePresent(IDirect3DDevice9* dev, const FrameInfo& fi) {
 
 bool Active() { return g_active; }
 bool Bridge() { return g_bridge; }
+int BridgePerfLevel() { return g_bridgePerf; }
 void Haptic(int hand, float amp, float sec) {
     if (!g_actionsOk || hand < 0 || hand > 1 || !(amp > 0)) return;
     if (g_bridge) { vrbridge::SendHaptic(hand, amp > 1 ? 1.0f : amp, sec); return; }

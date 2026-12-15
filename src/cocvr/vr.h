@@ -32,6 +32,7 @@ bool Init(const char* iniPath);
 void FillOn12Args(D3D9ON12_ARGS* a);
 bool Active();
 bool Bridge();   // Q3: modo ponte (CoC Standalone, sem D3D9On12/OpenXR no processo)
+int BridgePerfLevel();   // rodada 20: nivel de clock pedido pelo app (-1 = nenhum/padrao do sistema, 1..3)
 // Ultima pose da cabeca publicada pela thread OpenXR (prevista para o proximo display). false = ainda sem pose valida.
 bool GetHead(HeadPose* out);
 // Cabeca + olhos da mesma amostra. false = sem pose da cabeca.

@@ -280,3 +280,16 @@ Rodada 19 (2026-12-15): **Q4, controles no Quest**. Fatos: na Q3 o mod já receb
 | `Hand=L` | Lido de `[Arms] Hand` mesmo com os braços desligados (gatilhos trocados, clique dos menus, mão preferida do cursor, mão da lanterna). Com os braços ligados, como antes. **Muda também o PC com `Arms=0`** |
 | Cursor | `BridgePresent` grava `g_panelSnap` do painel plano que manda ao app (mesma pose e tamanho) |
 | Vinheta | Desenhada pelo **app**: quad preso à cabeça (espaço VIEW), mesma textura radial e escala do PC; o mod manda o alvo no `Q3Frame`, o app suaviza (6/s) e só desenha sobre quadro estéreo |
+
+Rodada 20 (2026-12-15): **desempenho e resolução do CoC Standalone** (depois da Q4). Fatos: no capítulo 1 o jogo cai a 16–28 fps em trechos pesados ("warp": o compositor só reprojeta a rotação); headset sempre a 72. Cada olho já é renderizado a 1024x768 e **espremido** para 512x768 no backbuffer: a baixa resolução é do transporte, não do render. O compositor loga por segundo (logcat `VrApi`) níveis/clock de CPU e GPU, `GPU%`, `CPU%` e temperatura.
+
+| Tema | Decisão |
+|---|---|
+| Ordem | **P1** sonda (só medir) → **P2** clocks → **P3** opções gráficas do jogo → **P4** resolução cheia por olho (janela extra 2W×H da rodada 18) e, se sobrar GPU, render mais alto (mais alto que largo, perto do FOV ~1:1). Cada passo comparado no mesmo lugar do mesmo save |
+| P1 | Mod: linha por segundo com ms do quadro, de cada passada da cena, da captura, do Present (inclui a espera da trava de 36) e do resto (lógica). App: logar a extensão `XR_EXT_performance_settings`. Junto com o `VrApi` do logcat |
+| P2 | Clock máximo de CPU e GPU pedido pelo app (`XR_EXT_performance_settings`), **aceito pelo usuário** (calor/bateria). Trocado em tempo real por `adb shell setprop debug.cocxr.perf` para comparar no mesmo lugar |
+| P3 | Baixar opções gráficas do jogo **só se o ganho for claro**, uma por vez; o usuário escolhe quais manter |
+| Box64 | Ajustes do recompilador **fora** (decisão do usuário: risco de travamento) |
+| Resultado P2 (2026-12-15) | Clock máximo ~17% menos CPU por desenho (2419 vs 1862 MHz): **padrão do app**. P3 cai (o jogo não tem menu de gráficos). DXVK 2.x fora (Vortek < Vulkan 1.3). `DXVK_HUD` tirado do contêiner |
+| Regra de qualidade (usuário, 2026-12-15) | **Tudo que reduzir a qualidade do gameplay** (corte por distância, olho reconstruído, etc.) entra com **chave no ini para ligar/desligar** |
+| Próximos (no roadmap, ordem sugerida) | **Qp-A** resolução cheia por olho (janela 2W×H, sem espremer) → **Qp-B** corte por distância (achar o teste de visibilidade do jogo; distância no ini) → **Qp-C** um olho renderizado e o outro reconstruído pela profundidade (maior ganho, maior risco) |
