@@ -240,3 +240,21 @@ Rodada 13 (2026-12-13): lanterna em arma de duas mãos (fase 8g, depois da 7c). 
 | Origem | Ponto de apoio da arma (vem da animação do jogo), sem chave de ajuste no ini. Atravessar parede é aceito |
 | Modelo | Só o feixe: a lanterna não é desenhada na arma |
 | Liga/desliga | Mesmo estado das armas de uma mão; o item da roda deixa de ficar cinza |
+
+Rodada 17 (2026-12-15): **épico CoC Standalone** (versão sem PC no Quest; fases Q1–Q7 no roadmap). Pergunta do usuário: quão difícil é rodar o jogo sem PC. Fatos: exe x86 32-bit Windows D3D9, sem código-fonte; Quest = Android ARM64/Vulkan. O mod depende de MinHook (x86), 9On12 (profundidade da 8d) e VDXR. Headset do usuário: Quest 2 (`hollywood`), Android 14, ABIs `arm64-v8a, armeabi-v7a`, 25 GB livres (2026-12-15).
+
+| Tema | Decisão |
+|---|---|
+| Objetivo | Jogar **sem PC**, no **Quest 2**, só para o usuário (sem distribuição) |
+| Rota | **Emulação**: Wine + Box64 + DXVK (estilo Winlator). Reescrever a engine descartado |
+| Perdas aceitas | Resolução menor, 36 fps com reprojeção, lanterna 8d simplificada ou removida |
+| Q1 (teste descartável, `tools/`) | Winlator por sideload no Quest 2, jogo **original sem o mod** em tela 2D, medir fps numa cena pesada (Innsmouth à noite). Copiar só os arquivos originais do GOG |
+| Critério de parada | Abaixo de **~60 fps em 2D**, parar (estéreo renderiza duas vezes → < 30 por olho) |
+| Se passar | Nova rodada: ponte OpenXR Wine/x86 → runtime nativo do Quest (ninguém fez), e o que do mod sobrevive sem 9On12/VDXR |
+| Prioridade | Mod de PC continua principal; fase Q em paralelo, sem prioridade |
+| Resultado da Q1 (2026-12-15) | **Viável**: 720p ~60 fps/GPU 60%; 640x480 até 80 fps/GPU 50% (limite misto, CPU emulada). Estimativa VR ~36–45 fps → alvo **36 fps com reprojeção**. Vídeos WMV pulados (`pcvideo_off`). Detalhes no diário |
+| Ponte (Q9) | **Fork do Winlator** (`winlator-app` + `vortek`, LGPL-2.1, uso próprio) como app VR imersivo: sessão OpenXR no lado Android (loader da Meta), DLL x86 nossa no Wine no lugar do loader OpenXR que o mod chama, repassando para o lado nativo; comando novo no Vortek para entregar a imagem de cada olho à swapchain. Descartados: modo cinema (tela 2D) e app VR separado (Android não compartilha textura entre apps) |
+| Escopo da Q2 (2026-12-15) | **Imagem real**: o exe de teste x86 desenha vermelho/azul lado a lado na própria janela (D3D9 → DXVK → Vortek); o app pega a imagem da janela (AHardwareBuffer que o Vortek já entrega ao X server) e mostra cada metade num olho. Pose pela DLL ponte por TCP em `127.0.0.1`. **Sem alterar o Vortek** nesta fase (substitui o "comando novo no Vortek" acima, se a Q2 provar o caminho) |
+| Onde fica a Q2 | Fork em `C:\Users\User1\Dev\winlator-vr` (git próprio, clone raso do `winlator-app`); exe de teste e DLL ponte em `tools/q2bridge/` (MSVC x86). Sessão OpenXR **dentro da `XServerDisplayActivity`** (o `onPause` dela suspende o Wine), marcada como imersiva no manifesto (`com.oculus.intent.category.VR`) |
+| Pacote | O fork mantém `com.winlator` (o rootfs tem o caminho fixo); assinatura diferente obriga a desinstalar o oficial. Backup completo dos dados e do APK oficial em `C:\Users\User1\Dev\winlator-backup` (autorizado pelo usuário) |
+| Escopo do mod (Q10) | Em degraus, cada um só depois do anterior aprovado no headset: estéreo + cabeça → controles → braços/IK e armas → resto (roda, legendas, portas, corpo a corpo) → lanterna 8d por último e opcional (depende do 9On12) |

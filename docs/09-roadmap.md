@@ -73,6 +73,18 @@ Fase 6 (marco do capítulo 1 completo em estéreo).
 | 10 ✔ **testada e aprovada no headset em 2026-12-13** | **Roda de armas** (decisões em `04-decisoes.md`, rodada 12): segurar Y, mover a mão e soltar; armas, mãos vazias e lanterna. Passos: (1) confirmar qual tecla de slot equipa qual arma; (2) seleção sem desenho, conferida pelo log; (3) desenho (nomes, depois silhuetas); (4) headset | Cada item seleciona o certo; soltar no centro não muda nada; toque no Y volta à última arma e pula cena; commit só depois de aprovado |
 | 11 (planejada em 2026-12-14, grill concluído; ✔ **testada e aprovada no headset em 2026-12-14**; campos na GUI adicionados) | **Legendas 3D no gameplay** (decisões em `04-decisoes.md`, rodada 15): (1) sonda só de log: texto, nome, duração e prioridade em execução, e o que chega com as legendas desligadas; (2) camada OpenXR com o texto; (3) esconder a legenda original no gameplay; (4) headset | Legenda legível com uma olhada curta, parada no mundo e acompanhando o jogador, sem cortar em parede; cutscenes iguais; commit só depois de aprovado |
 | 12 (planejada em 2026-12-15, grill concluído; 12a testada em 2026-12-15, resultados no diário; falta NPC) | **Corpo a corpo pelo movimento do controle** (decisões em `04-decisoes.md`, rodada 16): **12a** sonda só de log (eventos do golpe e tempos, retorno do teste de acerto, registro 13 = coronhada?, tábua, som do golpe); **12b** golpe físico com faca, pé de cabra e coronhada (pistola, revólver), chamando `0x4e6db0` direto | Golpe em qualquer direção acerta onde a arma passa, uma vez por alvo por golpe; som, ruído e vibração como decidido; nada dispara mexendo devagar; chave de reserva devolve o botão |
+| Q1 ✔ (2026-12-15; **viável**, resultados no diário) | **Standalone no Quest 2, teste de viabilidade** (decisões em `04-decisoes.md`, rodada 17): Winlator (Wine + Box64 + DXVK) por sideload, jogo original sem o mod em 2D, fps numa cena pesada | ≥ ~60 fps em 2D → nova rodada (ponte OpenXR); abaixo → parar |
+
+**Épico CoC Standalone** (fases Q1–Q7): CoC VR rodando sem PC no Quest 2 (planejado em 2026-12-15; experimento em paralelo ao mod de PC, sem prioridade; decisões na rodada 17 de `04`). Fork do Winlator como app VR imersivo, alvo 36 fps com reprojeção. Cada degrau só começa depois do anterior aprovado no headset e com autorização.
+
+| Fase | Objetivo | Critério de aceite |
+|---|---|---|
+| Q2 ✔ (**aprovada no headset em 2026-12-15**; resultados no diário) | **Ponte OpenXR mínima** (protótipo descartável, como a Q6 do PC): fork do Winlator abre sessão OpenXR imersiva; programa x86 de teste no Wine desenha uma cor por metade da janela (D3D9 → DXVK), o app mostra cada metade num olho, e o programa lê a pose da cabeça pela DLL ponte (TCP local). Passos: (1) ferramentas + build base do Winlator rodando o CoC; (2) sessão OpenXR na `XServerDisplayActivity` com cor fixa; (3) janela do Wine nos olhos; (4) pose pela DLL; (5) headset | Cor certa em cada olho, pose da cabeça no log, sem travar |
+| Q3 | **Estéreo + cabeça** com o mod (equivalente às fases 3/4 do PC) sobre DXVK em vez de 9On12 | Profundidade correta nos dois olhos, cabeça controla a câmera, ≥ 36 fps estáveis com reprojeção, sem enjoo |
+| Q4 | **Controles** e mapeamento pelo OpenXR do Quest | Capítulo 1 jogável com cabeça + Touch, `Hand=L` e `Hand=R` |
+| Q5 | **Braços/IK e armas** | Como 7b/7c no PC |
+| Q6 | **Resto do mod**: roda, legendas 3D, portas, notas, corpo a corpo | Cada recurso igual ao do PC |
+| Q7 (opcional) | **Lanterna 8d** (luz sobre a textura, sombras) | Só se a Q3–Q6 deixarem folga de desempenho |
 
 ## Riscos que podem mudar o plano
 1. Passada de cena não reentrante → fallback: duplicar draw calls num proxy D3D9.
