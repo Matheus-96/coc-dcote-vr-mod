@@ -5,6 +5,8 @@ Estéreo, cabeça controlando a câmera, braços e armas nos controles Touch, in
 
 Projeto pessoal em desenvolvimento, sem vínculo com os detentores do jogo. O repositório não inclui o jogo.
 
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/R0A12CH5NW)
+
 ## O que você precisa
 
 ### Hardware
